@@ -1,0 +1,3288 @@
+#!/usr/bin/env python3
+# tramper_pi.py - the Pi's control panel for your phone, over the Pi's own Wi-Fi hotspot (install.sh sets it up).
+#
+# Join the Pi's Wi-Fi and the panel pops up by itself (a captive portal: install.sh points the phone's "is there
+# internet?" check at the Pi). In Safari it is at http://tramper.local (or http://10.42.0.1); Share > Add to Home
+# Screen gives it an icon. Five tabs (a sidebar on an iPad in landscape or a laptop: the screen's width decides):
+#   Summary   the radio, the GPS, the weather and packet at a glance, and what's new
+#   Messages  APRS text messages (the bridge's packet radio: radio_packet.py, packet.py, packet_store.py), voice memos
+#             as packet data or on FM (voice_memo.py, radio_voice.py), and mail through the home station
+#   Pictures  every SSTV picture sent (SENT) and heard on the radio (HEARD, sstv_rx.py), in colour, live while one
+#             comes in; Send a picture: a photo or a test pattern as an SSTV picture with your callsign
+#   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
+#             (radio_link.py, gps_store.py): each day's walk, GPX files to download
+#   More      NZART's repeater maps and band plan; packet radio (a terminal for BBSs, nodes and other stations, your
+#             own mailbox others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS
+#             TNC); Ballistics: the Sight (sight.html, the phone's camera with a reticle: the bearing and the angle to
+#             a target sent to the radio's ballistic calculator, aim.py) and the Kestrel bridge (what the DROP reads,
+#             start and stop it); the radio's firmware and codeplug (radio_panel.py); the callsign and picture
+#             settings, the sound card, mail; the Pi's clock, temperature, storage, restart and shut down
+#
+# SSTV goes two ways. With the programming cable in and Tools > SSTV open on the radio (Tramper Nav Basic), the
+# radio sends the picture itself (the cable's owner, kestrel_serial_bridge.py, hands it over: radio_link.py) and
+# forwards what it hears, decoded here in colour: no PTT to hold, and the weather and GPS copy go on. With the BTECH
+# APRS-K1 cable in instead, SSTV goes out of a USB sound card into the radio's microphone and comes back from its
+# speaker (sstv_rx.py); the DM-32UV's VOX can't be relied on, so the panel counts down and you hold PTT. Send through:
+# Auto takes the radio when it answers on the cable with its SSTV screen open, else the sound card.
+#
+# The Sight needs the camera and the motion sensors, which a phone gives a page only over HTTPS: the panel answers
+# there too (port 443) with a certificate of the Pi's own (certs.py), its authority installed on the phone once.
+#
+#   sudo /opt/tramper-pi/venv/bin/python tramper_pi.py [--port 80] [--https-port 443]
+
+import argparse
+import io
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import wave
+
+import numpy as np
+from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+from pysstv.color import MartinM1, PD120, Robot36, ScottieS1
+from pysstv.sstv import FREQ_BLACK, FREQ_SYNC, byte_to_freq
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import dmr_link     # noqa: E402
+import dmr_store    # noqa: E402
+import gps_store    # noqa: E402
+import mail_filter  # noqa: E402
+import mail_format as mf  # noqa: E402
+import mail_home    # noqa: E402
+import mail_store   # noqa: E402
+import packet_store  # noqa: E402
+import pi_update    # noqa: E402
+import aim          # noqa: E402
+import ball_copy    # noqa: E402
+import ball_profile  # noqa: E402
+import certs        # noqa: E402
+import radio_aprs  # noqa: E402
+import radio_panel  # noqa: E402
+import usb_choice   # noqa: E402
+import voice_memo   # noqa: E402
+import wmm          # noqa: E402
+DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
+RUN = os.environ.get("TRAMPER_PI_RUN", "/run/tramper-pi")
+PHOTOS = os.path.join(DATA, "photos")
+SETTINGS_FILE = os.path.join(DATA, "settings.json")
+BRIDGE_STATUS = os.environ.get("KESTREL_STATUS", "/run/kestrel-bridge/status.json")
+BRIDGE_UNIT = "kestrel-bridge.service"
+RX_UNIT = "sstv-rx.service"
+RX_RUN = os.environ.get("SSTV_RUN", "/run/sstv-rx")
+RECEIVED = os.path.join(DATA, "received")
+SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/kestrel-bridge/sstv")        # radio_link.py takes pictures from here
+RADIO_RX_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/kestrel-bridge/sstv-rx")  # the radio's pictures, coming in
+SENDING_FLAG = os.path.join(RUN, "sending")      # sstv_rx.py doesn't take our own picture for one heard
+GPS_DB = os.environ.get("TRAMPER_GPS_DB", os.path.join(DATA, "gps", "gps.db"))
+PACKET_DB = os.environ.get("TRAMPER_PACKET_DB", os.path.join(DATA, "packet", "packet.db"))
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+RATE = 22050            # SSTV audio samples a second
+
+class Scottie1(ScottieS1):
+    """Scottie 1 with the standard line: PySSTV's puts 3 ms between the scans and shortens each by 1.5 ms, which a
+    decoder timing the standard line shows as the colours a few pixels apart. A Scottie picture also starts with a
+    sync of its own"""
+    SCAN = 138.24
+
+    def gen_image_tuples(self):
+        yield FREQ_SYNC, self.SYNC
+        yield from super().gen_image_tuples()
+
+    def encode_line(self, line):
+        px, ms = self.pixels, self.SCAN / self.WIDTH
+        for c, before in ((1, [(FREQ_BLACK, 1.5)]), (2, [(FREQ_BLACK, 1.5)]), (0, [(FREQ_SYNC, 9.0), (FREQ_BLACK, 1.5)])):
+            yield from before
+            for col in range(self.WIDTH):
+                yield byte_to_freq(px[col, line][c]), ms
+
+
+# The modes to send in (the radio's SSTV screen and sstv_rx.py decode them all), fastest first
+MODES = {
+    "robot36": (Robot36, "Robot 36"),
+    "martin1": (MartinM1, "Martin 1"),
+    "scottie1": (Scottie1, "Scottie 1"),
+    "pd120": (PD120, "PD 120"),
+}
+# The modes a picture is sent in, shortest first: each well under the 2.5 minutes on the air the owner set as the most
+# for anything the Pi sends (PD 120 is 2 min 7 s with its FSK ID). The radio's own time-out is 3 minutes.
+AIR_MAX_S = 150
+SEND_MODES = ("robot36", "scottie1", "martin1", "pd120")
+DEFAULTS = {
+    "callsign": "",
+    "caption": "",
+    "add_weather": True,
+    "mode": "robot36",
+    "level": 40,            # % of full scale out of the sound card: start low, raise it while a friend listens
+    "fsk_id": True,         # the callsign as FSK after the picture (MMSSTV and most apps show it)
+    "countdown": 3,         # seconds to pick up the radio and hold PTT
+    "vox": False,           # the radio keys itself on the sound card's audio (VOX on: a KG-UV8D, a UV-5R): no PTT to hold
+    "send_via": "auto",     # auto, radio (the programming cable), card (the sound card and the APRS-K1 cable)
+}
+VIA = ("auto", "radio", "card")
+
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
+app.register_blueprint(radio_panel.bp)
+lock = threading.Lock()
+
+
+# --- Settings ---------------------------------------------------------------------------------------------------
+
+def load_settings():
+    s = dict(DEFAULTS)
+    try:
+        with open(SETTINGS_FILE) as f:
+            s.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
+    except (OSError, ValueError):
+        pass
+    if s["mode"] not in SEND_MODES:
+        s["mode"] = DEFAULTS["mode"]
+    return s
+
+
+def save_settings(new):
+    s = load_settings()
+    if "callsign" in new:
+        call = str(new["callsign"]).strip().upper()
+        if call and not re.fullmatch(r"[A-Z0-9/]{3,10}", call):
+            raise ValueError("A callsign is 3 to 10 letters, digits or /")
+        s["callsign"] = call
+    if "caption" in new:
+        s["caption"] = str(new["caption"])[:40]
+    if "add_weather" in new:
+        s["add_weather"] = bool(new["add_weather"])
+    if "fsk_id" in new:
+        s["fsk_id"] = bool(new["fsk_id"])
+    if "mode" in new:
+        if new["mode"] not in SEND_MODES:
+            raise ValueError("Unknown mode")
+        s["mode"] = new["mode"]
+    if "level" in new:
+        s["level"] = max(5, min(100, int(new["level"])))
+    if "countdown" in new:
+        s["countdown"] = max(0, min(10, int(new["countdown"])))
+    if "vox" in new:
+        s["vox"] = bool(new["vox"])
+    if "send_via" in new:
+        if new["send_via"] not in VIA:
+            raise ValueError("Send through: auto, radio or card")
+        s["send_via"] = new["send_via"]
+    os.makedirs(DATA, exist_ok=True)
+    tmp = SETTINGS_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(s, f, indent=1)
+    os.replace(tmp, SETTINGS_FILE)
+    return s
+
+
+# --- Commands (systemctl, journalctl, aplay, date): run without a shell -------------------------------------------
+
+def run(*cmd, timeout=10):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+
+
+# --- The weather bridge ------------------------------------------------------------------------------------------
+
+_bridge_cache = (0.0, None)
+
+
+def bridge_status():
+    """What the bridge says it is doing (read at most every half second: a page's poll asks for it more than once)"""
+    global _bridge_cache
+    if time.monotonic() - _bridge_cache[0] < 0.5 and _bridge_cache[1] is not None:
+        return dict(_bridge_cache[1])
+    code, out = run("systemctl", "is-active", BRIDGE_UNIT)
+    st = {"service": out.splitlines()[0] if out else "unknown"}
+    try:
+        with open(BRIDGE_STATUS) as f:
+            st.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+    r = st.get("reading")
+    if r and time.time() - r.get("time", 0) > 600:
+        st["reading"] = None            # as the radio does: a reading 10 minutes old is no reading
+    rf = rangefinder_status()
+    if rf:
+        st["rangefinder"] = rf          # the rangefinder's reader, a service of its own (aim.rangefinder_connected)
+    _bridge_cache = (time.monotonic(), st)
+    return dict(st)
+
+
+RF_RUN = os.environ.get("RANGEFINDER_RUN", "/run/tramper-rangefinder")
+RF_STALE_S = 45                         # the reader rewrites its status every 15 s: older, it isn't running
+
+
+def rangefinder_status():
+    """What the rangefinder's reader (rangefinder.py) says it is doing: looking, connecting or connected, the
+    rangefinder, its last reading; {} when it isn't running"""
+    try:
+        with open(os.path.join(RF_RUN, "status.json")) as f:
+            st = json.load(f)
+        if time.time() - float(st.get("updated", 0)) > RF_STALE_S:
+            return {}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+    return st
+
+
+def weather_caption():
+    r = bridge_status().get("reading")
+    if not r:
+        return ""
+    parts = []
+    if r.get("temp_c") is not None:
+        parts.append("%.1f°C" % r["temp_c"])
+    if r.get("rh") is not None:
+        parts.append("%d%%" % round(r["rh"]))
+    if r.get("press_hpa") is not None:
+        parts.append("%d hPa" % round(r["press_hpa"]))
+    return "  ".join(parts)
+
+
+# --- Photos ------------------------------------------------------------------------------------------------------
+
+def photo_path(pid, kind=""):
+    if not re.fullmatch(r"[0-9a-f]{12}", pid or ""):
+        abort(404)
+    return os.path.join(PHOTOS, pid + kind + ".jpg")
+
+
+def add_photo(stream, text_at="top"):
+    """A photo kept for sending; text_at says where its callsign goes (a picture heard already has the sender's
+    at the top)"""
+    try:
+        im = Image.open(stream)
+        im = ImageOps.exif_transpose(im)        # an iPhone photo stands the way it was taken
+        im = im.convert("RGB")
+    except Exception:
+        raise ValueError("That isn't a photo the Pi can read. On the iPhone: Settings > Camera > Formats > Most Compatible")
+    im.thumbnail((1600, 1600))
+    pid = secrets.token_hex(6)
+    os.makedirs(PHOTOS, exist_ok=True)
+    im.save(photo_path(pid), quality=88)
+    t = im.copy()
+    t.thumbnail((360, 360))
+    t.save(photo_path(pid, "_t"), quality=80)
+    if text_at != "top":
+        with open(os.path.join(PHOTOS, pid + ".json"), "w") as f:
+            json.dump({"text_at": text_at}, f)
+    return pid
+
+
+def photo_meta(pid):
+    try:
+        with open(os.path.join(PHOTOS, pid + ".json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def list_photos():
+    try:
+        names = [n[:-4] for n in os.listdir(PHOTOS) if re.fullmatch(r"[0-9a-f]{12}\.jpg", n)]
+    except OSError:
+        return []
+    names.sort(key=lambda n: os.path.getmtime(os.path.join(PHOTOS, n + ".jpg")), reverse=True)
+    return [{"id": n, "time": os.path.getmtime(os.path.join(PHOTOS, n + ".jpg"))} for n in names]
+
+
+# --- Test patterns: pictures the Pi draws itself, at each mode's size, sent like a photo ------------------------
+
+PATTERNS = {
+    "pat-bars": "Colour bars",
+    "pat-gray": "Gray steps",
+    "pat-grid": "Grid",
+    "pat-card": "Test card",
+}
+BARS = [(255, 255, 255), (255, 255, 0), (0, 255, 255), (0, 255, 0), (255, 0, 255), (255, 0, 0), (0, 0, 255),
+        (0, 0, 0)]
+
+
+def is_pattern(pid):
+    return pid in PATTERNS
+
+
+def _call_band(d, w, y0, y1, s, fill=(0, 0, 0)):
+    """A band across the picture with the callsign in it: sent on every pattern, as on a photo."""
+    d.rectangle((0, y0, w, y1), fill=fill)
+    call = s.get("callsign") or "NOCALL"
+    size = max(8, int((y1 - y0) * 0.7))
+    font = ImageFont.truetype(FONT, size)
+    tw = d.textlength(call, font=font)
+    d.text(((w - tw) / 2, y0 + (y1 - y0 - size) / 2 - size * 0.08), call, font=font, fill=(255, 255, 255))
+
+
+def _steps(d, x0, y0, x1, y1, n=16):
+    for i in range(n):
+        v = round(255 * i / (n - 1))
+        d.rectangle((x0 + (x1 - x0) * i // n, y0, x0 + (x1 - x0) * (i + 1) // n, y1), fill=(v, v, v))
+
+
+def make_pattern(pid, w, h, s):
+    """A test pattern w x h: colour bars, gray steps, a grid (lines and a circle: slant and shape), or a test card."""
+    im = Image.new("RGB", (w, h), (0, 0, 0))
+    d = ImageDraw.Draw(im)
+    if pid == "pat-bars":
+        # Full colour bars, a gray scale under them, the callsign at the foot
+        for i, c in enumerate(BARS):
+            d.rectangle((w * i // 8, 0, w * (i + 1) // 8, h * 64 // 100), fill=c)
+        _steps(d, 0, h * 64 // 100, w, h * 80 // 100)
+        _call_band(d, w, h * 80 // 100, h, s)
+    elif pid == "pat-gray":
+        # 16 steps of gray, a smooth ramp under them
+        _steps(d, 0, 0, w, h * 55 // 100)
+        for x in range(w):
+            v = round(255 * x / (w - 1))
+            d.line((x, h * 55 // 100, x, h * 80 // 100), fill=(v, v, v))
+        _call_band(d, w, h * 80 // 100, h, s)
+    elif pid == "pat-grid":
+        # White lines on black every 1/16 of the width, a circle and a cross: a slanted or squashed picture shows
+        step = w / 16
+        x = 0.0
+        while x <= w:
+            d.line((round(x), 0, round(x), h), fill=(255, 255, 255))
+            x += step
+        y = 0.0
+        while y <= h:
+            d.line((0, round(y), w, round(y)), fill=(255, 255, 255))
+            y += step
+        r = h * 0.42
+        d.ellipse((w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r), outline=(255, 255, 0), width=max(2, h // 120))
+        d.line((w / 2, h / 2 - h * 0.08, w / 2, h / 2 + h * 0.08), fill=(255, 0, 0), width=max(2, h // 120))
+        d.line((w / 2 - h * 0.08, h / 2, w / 2 + h * 0.08, h / 2), fill=(255, 0, 0), width=max(2, h // 120))
+        _call_band(d, w, h * 86 // 100, h, s)
+    else:
+        # The test card: a gray field, a circle, colour bars and gray steps across the middle, fine lines (how much
+        # detail comes through), the callsign big, the mode and the time
+        d.rectangle((0, 0, w, h), fill=(128, 128, 128))
+        step = w / 12
+        for i in range(13):
+            d.line((round(i * step), 0, round(i * step), h), fill=(200, 200, 200))
+        for j in range(int(h / step) + 1):
+            d.line((0, round(j * step), w, round(j * step)), fill=(200, 200, 200))
+        r = h * 0.45
+        d.ellipse((w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r), fill=(40, 40, 40), outline=(255, 255, 255),
+                  width=max(2, h // 100))
+        bx0, bx1 = int(w / 2 - r * 0.85), int(w / 2 + r * 0.85)
+        for i, c in enumerate(BARS):
+            d.rectangle((bx0 + (bx1 - bx0) * i // 8, int(h * 0.20), bx0 + (bx1 - bx0) * (i + 1) // 8, int(h * 0.36)),
+                        fill=c)
+        _steps(d, bx0, int(h * 0.62), bx1, int(h * 0.72), 10)
+        # Line pairs 1, 2, 3 and 4 pixels wide, left to right
+        x = bx0
+        for k in (1, 2, 3, 4):
+            for _ in range(4):
+                d.rectangle((x, int(h * 0.74), x + k - 1, int(h * 0.82)), fill=(255, 255, 255))
+                x += 2 * k
+            x += 6
+        call = s.get("callsign") or "NOCALL"
+        size = max(10, int(h * 0.16))
+        font = ImageFont.truetype(FONT, size)
+        while d.textlength(call, font=font) > (bx1 - bx0) and size > 10:
+            size -= 2
+            font = ImageFont.truetype(FONT, size)
+        d.text(((w - d.textlength(call, font=font)) / 2, h * 0.40), call, font=font, fill=(255, 255, 255))
+        small = ImageFont.truetype(FONT, max(8, h // 22))
+        line = time.strftime("%Y-%m-%d %H:%M")
+        d.text(((w - d.textlength(line, font=small)) / 2, h * 0.86), line, font=small, fill=(255, 255, 255))
+    return im
+
+
+def picture(pid, mode, s):
+    """The photo as the mode's picture, with the callsign, the caption and the weather on it (a test pattern as
+    it is)."""
+    cls = MODES[mode][0]
+    if is_pattern(pid):
+        return make_pattern(pid, cls.WIDTH, cls.HEIGHT, s)
+    im = Image.open(photo_path(pid)).convert("RGB")
+    im = ImageOps.fit(im, (cls.WIDTH, cls.HEIGHT), Image.LANCZOS)
+    d = ImageDraw.Draw(im)
+    h = cls.HEIGHT
+    lines = [(s["callsign"] or "NOCALL", h // 7)]
+    if s["caption"]:
+        lines.append((s["caption"], h // 13))
+    if s["add_weather"]:
+        wx = weather_caption()
+        if wx:
+            lines.append((wx, h // 13))
+    y = max(4, h // 40)
+    if photo_meta(pid).get("text_at") == "bottom":
+        y = h - max(4, h // 40) - sum(int(size * 1.2) for _, size in lines)
+    for text, size in lines:
+        font = ImageFont.truetype(FONT, size)
+        d.text((max(5, h // 32), y), text, font=font, fill=(255, 255, 255),
+               stroke_width=max(2, size // 12), stroke_fill=(0, 0, 0))
+        y += int(size * 1.2)
+    return im
+
+
+# --- Sending -----------------------------------------------------------------------------------------------------
+
+def sound_card():
+    """The plugged-in sound card's ALSA device (not the Pi's own headphone or HDMI output), or the default output
+    when there is none: (device, its name or None). Where tramper-usb chose the card (usb_choice.py: a Pi with other
+    radios' sound cards on USB too) only that one, and with it missing nowhere at all ("null"): the default output
+    there could be an Icom's, and the picture would go into that radio."""
+    code, out = run("aplay", "-l")
+    want = usb_choice.chosen("TRAMPER_SOUND")
+    for line in out.splitlines():
+        m = re.match(r"card (\d+): (\S+) \[([^\]]*)\], device (\d+):", line)
+        if not m:
+            continue
+        if (m.group(2) in want if want is not None else
+                not re.search(r"bcm2835|vc4|hdmi|headphones", m.group(2) + " " + m.group(3), re.I)):
+            return "plughw:%s,%s" % (m.group(1), m.group(4)), m.group(3)
+    return ("null" if want is not None else "default"), None
+
+
+class Sender:
+    """One picture, voice memo or test tone at a time through the sound card: prepare the audio, count down for PTT
+    (none with VOX: the radio keys itself on the sound), play it. A picture may go through the radio instead"""
+
+    def __init__(self):
+        self.st = {"state": "idle"}
+        self.proc = None
+        self.cancel = False
+
+    def status(self):
+        st = dict(self.st)
+        if st["state"] == "sending":
+            st["elapsed"] = round(time.time() - st["start"], 1)
+        elif st["state"] == "countdown":
+            st["left"] = max(0, round(st["start"] - time.time(), 1))
+        return st
+
+    def busy(self):
+        return self.st["state"] in ("preparing", "countdown", "sending")
+
+    def start(self, kind, pid=None, mode=None, memo=None):
+        """kind: "picture" (pid, mode), "tone", or "memo" (pid: the recording, memo: its row in the memos list)"""
+        with lock:
+            if self.busy():
+                raise ValueError("Already sending")
+            self.cancel = False
+            self.st = {"state": "preparing", "kind": kind, "photo": pid, "mode": mode}
+        threading.Thread(target=self._run, args=(kind, pid, mode, memo), daemon=True).start()
+
+    def stop(self):
+        self.cancel = True
+        p = self.proc
+        if p and p.poll() is None:
+            p.terminate()
+
+    def _run(self, kind, pid, mode, memo=None):
+        s = load_settings()
+        if kind == "picture" and send_path(s) == "radio":
+            return self._run_radio(pid, mode, s)
+        im = None
+        try:
+            gain = s["level"] / 100.0
+            if kind == "tone":                          # 1900 Hz, the middle of the picture's tones
+                t = np.arange(int(RATE * 5)) / RATE
+                pcm = np.sin(2 * np.pi * 1900 * t)
+                title = "Test tone"
+            elif kind == "memo":
+                pcm, title = memo_audio(pid, s), "Voice memo"
+                self._memo(memo, state="preparing")
+            else:
+                cls, title = MODES[mode]
+                im = picture(pid, mode, s)
+                sstv = cls(im, RATE, 16)
+                sstv.vox_enabled = True                 # a second of tones first: VOX radios key, decoders ignore it
+                if s["fsk_id"] and s["callsign"]:
+                    sstv.add_fskid_text(s["callsign"])
+                pcm = np.fromiter(sstv.gen_samples(), dtype=np.float64) / 32768.0
+            pcm = (np.clip(pcm * gain, -1, 1) * 32767).astype("<i2")
+            os.makedirs(RUN, exist_ok=True)
+            wav_path = os.path.join(RUN, "tx.wav")
+            with wave.open(wav_path, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(RATE)
+                w.writeframes(pcm.tobytes())
+            seconds = len(pcm) / RATE
+            device, card = sound_card()
+            if device == "null":                    # tramper-usb chose the cards, and the one for this isn't here
+                raise RuntimeError("The sound card chosen for this isn't plugged in"
+                                   if usb_choice.chosen("TRAMPER_SOUND") else
+                                   "No sound card chosen for this yet (sudo tramper-usb on the Pi)")
+            start = time.time() + (0 if s["vox"] else s["countdown"])
+            open(SENDING_FLAG, "w").close()
+            self.st.update(state="countdown", title=title, seconds=round(seconds, 1), start=start, card=card, vox=s["vox"])
+            while time.time() < start:
+                if self.cancel:
+                    raise InterruptedError
+                time.sleep(0.05)
+            self.st.update(state="sending", start=time.time())
+            sent_at = time.time()
+            self._memo(memo, state="sending", done=0, total=round(seconds))
+            self.proc = subprocess.Popen(["aplay", "-q", "-D", device, wav_path],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            while self.proc.poll() is None:         # the memo's progress on the Voice tab, a second at a time
+                try:
+                    self.proc.wait(1.0)
+                except subprocess.TimeoutExpired:
+                    self._memo(memo, done=min(round(seconds), round(time.time() - sent_at)))
+            err = self.proc.stderr.read().decode(errors="replace").strip()
+            if kind == "picture" and (not self.cancel or time.time() - sent_at > seconds / 4):
+                keep_sent(im, title, sent_at, not self.cancel and self.proc.returncode == 0)
+            if self.cancel:
+                raise InterruptedError
+            if self.proc.returncode != 0:
+                raise RuntimeError(err or "aplay failed")
+            self.st.update(state="done", finished=time.time())
+            self._memo(memo, state="sent", done=round(seconds))
+        except InterruptedError:
+            self.st.update(state="stopped", finished=time.time())
+            self._memo(memo, state="stopped", error="Stopped on the panel")
+        except Exception as e:
+            self.st.update(state="error", error=str(e), finished=time.time())
+            self._memo(memo, state="error", error=str(e))
+        finally:
+            self.proc = None
+            try:
+                os.remove(SENDING_FLAG)
+            except OSError:
+                pass
+
+
+    @staticmethod
+    def _memo(mid, **kw):
+        """A memo's row in the memos list (the Voice tab), as it goes through the sound card"""
+        if mid is not None:
+            with pkt_lock:
+                pkt().memo_set(mid, **kw)
+
+    def _run_radio(self, pid, mode, s):
+        """Through the programming cable: the bridge hands the picture to the radio, which keys and sends it"""
+        title = MODES[mode][1]
+        jid = "%d-%s" % (int(time.time() * 1000), secrets.token_hex(3))
+        started = None
+        try:
+            im = picture(pid, mode, s)
+            os.makedirs(SSTV_SPOOL, exist_ok=True)
+            for name in ("cancel", "job.json"):
+                try:
+                    os.remove(os.path.join(SSTV_SPOOL, name))
+                except OSError:
+                    pass
+            im.save(os.path.join(SSTV_SPOOL, "job.png"))
+            tmp = os.path.join(SSTV_SPOOL, "job.json.tmp")
+            with open(tmp, "w") as f:
+                json.dump({"id": jid, "mode": mode, "callsign": s["callsign"], "fsk_id": s["fsk_id"]}, f)
+            os.replace(tmp, os.path.join(SSTV_SPOOL, "job.json"))
+            self.st.update(state="sending", via="radio", radio="starting", title=title, start=time.time(),
+                           seconds=round(MODE_SECONDS.get(mode, 0)))
+            asked = time.time()
+            while True:
+                if self.cancel and not os.path.exists(os.path.join(SSTV_SPOOL, "cancel")):
+                    open(os.path.join(SSTV_SPOOL, "cancel"), "w").close()
+                tx = bridge_status().get("sstv_tx") or {}
+                if tx.get("id") != jid:
+                    if time.time() - asked > 8:
+                        raise RuntimeError("The bridge didn't take the picture: is kestrel-bridge running?")
+                    time.sleep(0.25)
+                    continue
+                state = tx.get("state")
+                if state == "sending" and started is None:
+                    started = time.time()
+                    self.st.update(start=started)
+                self.st.update(radio=state, lines=tx.get("lines", 0), total=tx.get("total", 0))
+                if state == "error":
+                    raise RuntimeError(tx.get("error") or "The radio didn't send it")
+                if state in ("sent", "stopped"):
+                    break
+                time.sleep(0.25)
+            done = state == "sent"
+            if started is not None and (done or tx.get("lines", 0) * 4 >= max(1, tx.get("total", 1))):
+                keep_sent(im, title, started, done)
+            self.st.update(state="done" if done else "stopped", finished=time.time())
+        except Exception as e:
+            self.st.update(state="error", error=str(e), finished=time.time())
+
+
+# --- A voice memo through the sound card (a radio with VOX, or any radio with PTT held): its recording, a tone first
+# for VOX to key on (the first part of what it hears goes before the radio is on the air), then your callsign in Morse
+VOX_LEAD_S = 0.5            # 1 kHz at half the level: VOX keys on it
+MORSE = {"A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.", "G": "--.", "H": "....", "I": "..",
+         "J": ".---", "K": "-.-", "L": ".-..", "M": "--", "N": "-.", "O": "---", "P": ".--.", "Q": "--.-", "R": ".-.",
+         "S": "...", "T": "-", "U": "..-", "V": "...-", "W": ".--", "X": "-..-", "Y": "-.--", "Z": "--..",
+         "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-", "5": ".....", "6": "-....",
+         "7": "--...", "8": "---..", "9": "----.", "/": "-..-."}
+
+
+def morse(text, wpm=20, hz=750, rate=RATE):
+    """Text as Morse at wpm (PARIS timing), a tone with soft edges: float samples"""
+    dot = int(rate * 1.2 / wpm)
+    ramp = np.minimum(1, np.minimum(np.arange(dot), np.arange(dot)[::-1]) / max(1, int(rate * 0.005)))
+    out = []
+    for i, word in enumerate(text.upper().split()):
+        if i:
+            out.append(np.zeros(dot * 4))           # 7 dots between words (3 after the letter, 4 more)
+        for ch in word:
+            for j, sym in enumerate(MORSE.get(ch, "")):
+                n = dot * (3 if sym == "-" else 1)
+                t = np.arange(n) / rate
+                env = np.ones(n)
+                k = min(len(ramp) // 2, n // 2)
+                env[:k], env[n - k:] = ramp[:k], ramp[len(ramp) - k:]
+                out += [np.sin(2 * np.pi * hz * t) * env, np.zeros(dot)]
+            out.append(np.zeros(dot * 2))           # 3 dots between letters
+    return np.concatenate(out) if out else np.zeros(0)
+
+
+def memo_audio(rid, s):
+    """A recording ready for the sound card: VOX's tone (with VOX), the memo at full level, a pause, DE and the
+    callsign in Morse. Float samples at RATE"""
+    if not s["callsign"]:
+        raise ValueError("Put your callsign in first: More > Callsign and pictures")
+    with wave.open(os.path.join(rec_dir(rid), "memo.wav")) as w:
+        rate, raw = w.getframerate(), w.readframes(w.getnframes())
+    pcm = np.frombuffer(raw, dtype="<i2").astype(np.float64) / 32768.0
+    pcm = np.interp(np.arange(int(len(pcm) * RATE / rate)) * rate / RATE, np.arange(len(pcm)), pcm)
+    peak = float(np.max(np.abs(pcm))) if len(pcm) else 0.0
+    if peak > 0:
+        pcm = pcm * (0.9 / peak)
+    parts = []
+    if s["vox"]:
+        t = np.arange(int(RATE * VOX_LEAD_S)) / RATE
+        parts.append(0.5 * np.sin(2 * np.pi * 1000 * t))
+    parts += [pcm, np.zeros(int(RATE * 0.4)), 0.7 * morse("DE " + s["callsign"]), np.zeros(int(RATE * 0.2))]
+    out = np.concatenate(parts)
+    if len(out) / RATE > AIR_MAX_S:
+        raise ValueError("Too long for one go on the air")
+    return out
+
+
+def memo_path(s):
+    """radio or card, for a memo on FM: Auto takes the radio when it answers on the cable and can play memos"""
+    if s["send_via"] != "auto":
+        return s["send_via"]
+    st = bridge_status()
+    up = (st.get("gps") or {}).get("state") in ("connected", "copying", "up to date")
+    return "radio" if up and (st.get("voice") or {}).get("supported") else "card"
+
+
+# How long each mode takes on the air (the panel's progress before the radio says how far it is)
+MODE_SECONDS = {"robot36": 36, "martin1": 114, "scottie1": 110, "pd120": 127}
+
+
+def send_path(s):
+    """radio or card: Auto takes the radio when it answers on the cable with its SSTV screen open"""
+    if s["send_via"] != "auto":
+        return s["send_via"]
+    st = (bridge_status().get("sstv") or {})
+    return "radio" if st.get("supported") and st.get("open") else "card"
+
+
+sender = Sender()
+
+
+# --- Pictures heard (sstv_rx.py, sstv-rx.service) ----------------------------------------------------------------
+
+_rx_unit = {"at": 0.0, "state": None}
+
+
+def rx_unit_state():
+    """sstv-rx.service: active or not (asked at most once a second: the page's poll and the live picture ask)"""
+    now = time.monotonic()
+    if _rx_unit["state"] is None or now - _rx_unit["at"] > 1.0:
+        code, out = run("systemctl", "is-active", RX_UNIT)
+        _rx_unit.update(at=now, state=out.splitlines()[0] if out else "unknown")
+    return _rx_unit["state"]
+
+
+def rx_status():
+    st = {"service": rx_unit_state(), "via": "card"}
+    try:
+        with open(os.path.join(RX_RUN, "status.json")) as f:
+            st.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+    if st["service"] != "active":
+        st["state"] = "off"
+    # The radio's pictures through the programming cable: shown while one comes in, or when the card isn't listening
+    radio = (bridge_status().get("sstv") or {})
+    if radio.get("forwarding"):
+        try:
+            with open(os.path.join(RADIO_RX_RUN, "status.json")) as f:
+                r = json.load(f)
+        except (OSError, ValueError):
+            r = {"state": "listening"}
+        if r.get("state") == "receiving" or st.get("state") != "receiving":
+            r.update(via="radio", service=st["service"], radio_tx=radio.get("tx"), radio_rx=radio.get("rx"))
+            return r
+    return st
+
+
+def received_id(rid):
+    if not re.fullmatch(r"\d{8}-\d{6}(-tx)?", rid or ""):
+        abort(404)
+    return os.path.join(RECEIVED, rid)
+
+
+def keep_sent(im, title, started, complete):
+    """A picture sent, kept with the ones heard (the Pictures tab marks it Sent): exactly what went out."""
+    try:
+        os.makedirs(RECEIVED, exist_ok=True)
+        pid = time.strftime("%Y%m%d-%H%M%S", time.localtime(started)) + "-tx"
+        base = os.path.join(RECEIVED, pid)
+        im.save(base + ".png")
+        t = im.copy()
+        t.thumbnail((360, 360))
+        t.save(base + ".jpg", quality=80)
+        with open(base + ".json", "w") as f:
+            json.dump({"id": pid, "mode": title, "time": started, "complete": complete, "sent": True}, f)
+    except OSError as e:
+        print("Couldn't keep the sent picture:", e, flush=True)
+
+
+def list_received():
+    out = []
+    try:
+        names = sorted((n[:-5] for n in os.listdir(RECEIVED) if n.endswith(".json")), reverse=True)
+    except OSError:
+        return out
+    for n in names:
+        try:
+            with open(os.path.join(RECEIVED, n + ".json")) as f:
+                out.append(json.load(f))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+# --- The radio's GPS copy (radio_link.py in the bridge writes it, gps_store.py) ----------------------------------
+
+def gps_db():
+    return gps_store.Store(GPS_DB)
+
+
+# --- Packet radio (the bridge runs it; both open packet_store.py's file) -----------------------------------------
+
+_pkt = {"db": None}
+pkt_lock = threading.Lock()     # one connection, shared by the server's threads in turn
+
+
+def pkt():
+    if _pkt["db"] is None:
+        _pkt["db"] = packet_store.Store(PACKET_DB)
+    return _pkt["db"]
+
+
+def pkt_unread():
+    with pkt_lock:
+        db = pkt()
+        return db.aprs_unread() + db.mail_unread(db.get("mycall"))
+
+
+def unread():
+    """What hasn't been read yet, for the badges: the Messages tab's (APRS, emails, voice memos), the packet
+    mailbox's (More > Packet radio) and DMR data's (More > DMR data)"""
+    with pkt_lock:
+        db = pkt()
+        out = {"aprs": db.aprs_unread(), "mailbox": db.mail_unread(db.get("mycall")), "memos": db.memo_unread(),
+               "packet_on": bool(db.settings().get("on"))}
+    out["email"] = mail_unread()
+    out["dmr"] = dmr_unread()
+    return out
+
+
+def summary_items(limit=5):
+    """The newest things not read yet, for the Summary: APRS conversations, voice memos heard, the packet mailbox's
+    messages for us"""
+    items = []
+    with pkt_lock:
+        db = pkt()
+        for c in db.aprs_conversations():
+            if c["unread"]:
+                items.append({"kind": "aprs", "who": c["station"], "t": c["last_t"], "ref": c["station"],
+                              "text": "APRS · " + c["last_text"]})
+        for m in db.memo_list(50):
+            if m["dir"] == "in" and not m["read"] and m["file"]:
+                items.append({"kind": "memo", "who": m["peer"] or "?", "t": m["t"], "ref": m["id"],
+                              "text": "Voice memo · %.0f s" % ((m["ms"] or 0) / 1000)})
+        me = (db.get("mycall") or "").split("-")[0]
+        if me:
+            for m in db.list_mail():
+                if not m.get("read") and m["to"].split("-")[0] == me:
+                    items.append({"kind": "mailbox", "who": m["from"], "t": m["t"], "ref": m["id"],
+                                  "text": "Packet mailbox · " + m["subject"]})
+    items += mail_summary_items()
+    items += dmr_summary_items()
+    items.sort(key=lambda x: x["t"] or 0, reverse=True)
+    return items[:limit]
+
+
+# --- Email by radio (mail_store.py's file, shared with the bridge, whose mail_link.py checks in over the radio, and at
+# home with mail_home.py, which reads and sends the Gmail) --------------------------------------------------------
+
+MAIL_DIR = os.path.join(DATA, "mail")
+_mail = {"db": None}
+mail_lock = threading.Lock()    # one connection, shared by the server's threads in turn
+LIVE = ("asked", "starting", "calling", "exchanging", "hello", "relaying")
+
+
+def mail():
+    if _mail["db"] is None:
+        _mail["db"] = mail_store.Store(MAIL_DIR)
+    return _mail["db"]
+
+
+def mail_mycall():
+    """The radio's callsign as the bridge last read it, without its SSID"""
+    with pkt_lock:
+        return pkt().get("mycall")
+
+
+def mail_unread():
+    with mail_lock:
+        return mail().unread()
+
+
+def mail_summary_items():
+    with mail_lock:
+        return [{"kind": "email", "who": m["name"] or m["frm"] or "?", "t": m["t"], "ref": m["id"],
+                 "text": "Email · " + (m["subject"] or "(no subject)")}
+                for m in mail().box("in", limit=20) if not m["read"]]
+
+
+def checkin_now(db):
+    """The check-in as the page shows it. One the radio's side stopped telling about is over: the bridge isn't running
+    (it takes the panel's ask within a second or two), or it stopped partway"""
+    c = db.get("checkin")
+    if c and c.get("state") in LIVE:
+        asked = c["state"] == "asked"
+        # Through a relay, and on the relay, a turn's answer takes three turns' time: longer between steps
+        slow = c.get("via") or c.get("role") == "relay"
+        if time.time() - (c.get("at") or c.get("t0") or 0) > (30 if asked else 150 if slow else 90):
+            why = "The radio's side didn't answer: is the cable's bridge running (More > Ballistics > Weather station)?" if asked \
+                else "The check-in stopped: the radio's side went quiet"
+            c = dict(c, state="failed", error=why, step=why, t=time.time())
+            db.put("checkin", c, bump="checkin")
+            if c.get("role") in ("field", "relay"):
+                db.put("last_checkin", c)
+    return c
+
+
+def mail_public(st, db):
+    """The settings for the page: never the password, only whether there is one"""
+    out = dict(st)
+    out.update(has_password=bool(db.secret()), mycall=mail_mycall(), text_max=mf.TEXT_MAX, file_max=mf.FILE_MAX)
+    return out
+
+
+def mail_status_kw():
+    """For /api/status: how mail stands, in a few words"""
+    with mail_lock:
+        db = mail()
+        st = db.settings()
+        out = {"role": st["role"], "home_call": st["home_call"], "unread": db.unread(), "checkin": checkin_now(db),
+               "last": db.get("last_checkin"), "revs": db.revs(), "outbox": len(db.box("out")),
+               "ready": st["role"] in ("field", "relay") and bool(st["home_call"])}
+        if st["role"] == "home":
+            out.update(ready=bool(st["address"]) and bool(db.secret()), answer=st["answer"],
+                       mailbox=db.get("mailbox"), waiting=len(db.box("wait")))
+    return {"mail": out}
+
+
+def mail_book(db):
+    """Addresses for the To field: those written to and heard from, the newest first"""
+    seen = []
+    for m in db.box("in", "out", "sent", limit=200):
+        for a in ([m["frm"]] if m["box"] == "in" else m["rcpt"]):
+            if a and "@" in a and a not in seen:
+                seen.append(a)
+    return seen[:40]
+
+
+def field_call(db):
+    me = mail_mycall()
+    return "%s-%d" % (me, db.settings()["field_ssid"]) if me else ""
+
+
+def draft_view(db, d):
+    st = db.settings()
+    blob = db.draft_blob(d, field_call(db))
+    return {"draft": d, "bytes": len(blob), "air_s": round(mf.air_s(len(blob)), 1), "max_s": st["email_s"],
+            "room": max(0, mf.bytes_for(st["email_s"]) - len(blob))}
+
+
+@app.route("/api/mail")
+def api_mail():
+    """What the Mail screen shows. In the field: the inbox, what waits at home, the outbox, the check-in. At home: the
+    mailbox, what waits for the field, what's held, what the field sent"""
+    with mail_lock:
+        db = mail()
+        st = db.settings()
+        out = {"settings": mail_public(st, db), "revs": db.revs(), "checkin": checkin_now(db),
+               "last": db.get("last_checkin")}
+        if st["role"] == "home":
+            out["home"] = {"mailbox": db.get("mailbox"), "wait": db.box("wait", limit=50),
+                           "held": db.box("held", limit=50), "sent": db.box("send", "mailed", "failed", limit=50),
+                           "approved": len(db.approved())}
+        else:
+            d = db.draft(create=False)
+            out.update(inbox=db.box("in", limit=100), outbox=list(reversed(db.box("out", limit=50))),
+                       sent=db.box("sent", limit=30), waiting=db.waiting(), want=db.get("want", []),
+                       rest=db.get("rest", []), book=mail_book(db),
+                       draft=bool(d and (d["subject"] or d["body"] or d["rcpt"] or d["atts"])))
+    return jsonify(out)
+
+
+@app.route("/api/mail/<int:mid>")
+def api_mail_get(mid):
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid)
+        if m is None:
+            abort(404)
+        if m["box"] == "in" and not m["read"]:
+            db.mark_read(mid)
+    return jsonify(msg=m)
+
+
+@app.route("/api/mail/<int:mid>", methods=["DELETE"])
+def api_mail_delete(mid):
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid, full=False)
+        if m is not None and m["box"] == "send":
+            raise ValueError("It's on its way to the mailbox")
+        if m is not None:
+            db.delete(mid)
+    return ok()
+
+
+@app.route("/mail/files/<int:mid>/<name>")
+def mail_file(mid, name):
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid, full=False)
+        folder = db.folder_of(mid)
+    a = m and next((a for a in m["atts"] if name in (a.get("file"), a.get("sent_file"))), None)
+    if a is None or (m["box"] == "draft" and a["kind"] != "photo"):
+        abort(404)
+    path = os.path.join(folder, os.path.basename(name))
+    if a["kind"] == "photo":
+        return send_file(path, mimetype="image/webp", max_age=0)
+    return send_file(path, as_attachment=True, download_name=a["name"], max_age=0)
+
+
+# The email being written (one at a time): its text, then photos shrunk to fit its minute on the air and files of
+# 5 KB at most, packed; queued for the next check-in when it's done
+
+@app.route("/api/mail/draft")
+def api_mail_draft():
+    with mail_lock:
+        db = mail()
+        return jsonify(ok=True, **draft_view(db, db.draft()))
+
+
+@app.route("/api/mail/draft", methods=["POST"])
+def api_mail_draft_save():
+    j = request.get_json(force=True) or {}
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        kw = {}
+        if "to" in j:
+            kw["rcpt"] = [a for a in re.split(r"[,;\s]+", str(j["to"]).strip()) if a][:10]
+        if "subject" in j:
+            kw["subject"] = re.sub(r"[\r\n]+", " ", str(j["subject"]))[:120]
+        if "text" in j:
+            kw["body"] = str(j["text"]).replace("\r\n", "\n")[:mf.TEXT_MAX]
+        if "approve" in j:
+            kw["approve"] = 1 if j["approve"] else 0
+        db.set(d["id"], **kw)
+        return jsonify(ok=True, **draft_view(db, db.msg(d["id"])))
+
+
+PHOTO_SIZES = (("small", 2600), ("medium", 4200), ("large", 6000))  # a photo's bytes at most, by the size picked:
+                                                                      # about 24, 38 and 54 s on the air
+
+
+def draft_add(kind, name, data, extra, orig=None):
+    """An attachment into the draft: its file (and for a photo, the photo as it came, for another size), its entry"""
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        folder = db.folder_of(d["id"])
+        os.makedirs(folder, exist_ok=True)
+        k = max([int(a["sent_file"].split("-")[0]) for a in d["atts"]] + [-1]) + 1
+        fn = "%d-%s" % (k, name) + (".z" if kind == "file" else "")
+        with open(os.path.join(folder, fn), "wb") as f:
+            f.write(data)
+        a = {"name": name, "kind": kind, "sent_file": fn, "bytes": len(data)}
+        if orig is not None:
+            a["file"], a["orig_file"] = fn, "%d-orig" % k
+            with open(os.path.join(folder, a["orig_file"]), "wb") as f:
+                f.write(orig)
+        a.update(extra)
+        db.set(d["id"], atts=d["atts"] + [a])
+        v = draft_view(db, db.msg(d["id"]))
+        if v["air_s"] > v["max_s"] + 0.05:          # written meanwhile: too much now
+            db.set(d["id"], atts=d["atts"])
+            for x in (fn, a.get("orig_file")):
+                if x:
+                    os.remove(os.path.join(folder, x))
+            raise ValueError("No room for it in this email's %.0f s on the air" % v["max_s"])
+        return v
+
+
+def photo_sizes(data, room):
+    """The photo at each size that fits in room bytes, as WebP: {size: (bytes, width, height)}"""
+    im = mail_filter.open_image(data)
+    out = {}
+    for name, most in PHOTO_SIZES:
+        got = mail_filter.fit_photo(im, min(most, room))
+        if got is not None and (not out or got[1] > list(out.values())[-1][1]):
+            out[name] = got             # a size only if it's bigger than the one before
+        if most >= room:
+            break
+    return out
+
+
+@app.route("/api/mail/draft/photo", methods=["POST"])
+def api_mail_draft_photo():
+    """A photo: shrunk to the biggest of three sizes that fits what's left of the email's minute (smaller still if
+    none does). The page shrinks a camera's photo to 1280 px before it comes"""
+    f = request.files.get("photo")
+    if f is None:
+        raise ValueError("No photo came")
+    data = f.read()
+    oname = mf.clean_name(request.form.get("name") or f.filename or "photo")
+    stem = os.path.splitext(oname)[0][:40] or "photo"
+    with mail_lock:
+        db = mail()
+        v = draft_view(db, db.draft())
+    budget = v["room"] - len(stem) - 12
+    if budget < 900:
+        raise ValueError("No room for a photo: this email takes %.0f s of its %.0f on the air already" % (
+            v["air_s"], v["max_s"]))
+    try:
+        sizes = photo_sizes(data, budget)
+    except ValueError as ex:
+        raise ValueError("That photo: %s" % ex)
+    if not sizes:
+        raise ValueError("Even shrunk, the photo doesn't fit what's left of this email's %.0f s" % v["max_s"])
+    pick = list(sizes)[-1]
+    webp, w, h = sizes[pick]
+    extra = {"w": w, "h": h, "orig": int(request.form.get("orig_bytes") or len(data)), "orig_name": oname,
+             "size": pick, "sizes": {n: len(b[0]) for n, b in sizes.items()}}
+    return ok(**draft_add("photo", stem + ".webp", webp, extra, orig=data))
+
+
+@app.route("/api/mail/draft/att/<int:k>/size", methods=["POST"])
+def api_mail_draft_photo_size(k):
+    """A photo in the draft at another size"""
+    size = (request.get_json(force=True) or {}).get("size")
+    most = dict(PHOTO_SIZES).get(size)
+    if most is None:
+        raise ValueError("Smaller, medium or larger")
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        if not 0 <= k < len(d["atts"]) or not d["atts"][k].get("orig_file"):
+            raise ValueError("That photo has gone")
+        a = dict(d["atts"][k])
+        folder = db.folder_of(d["id"])
+        with open(os.path.join(folder, a["orig_file"]), "rb") as f:
+            data = f.read()
+        room = draft_view(db, d)["room"] + a["bytes"]
+    got = mail_filter.fit_photo(mail_filter.open_image(data), min(most, room))
+    if got is None:
+        raise ValueError("At that size it doesn't fit this email's minute on the air")
+    webp, w, h = got
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        with open(os.path.join(folder, a["sent_file"]), "wb") as f:
+            f.write(webp)
+        a.update(bytes=len(webp), w=w, h=h, size=size)
+        db.set(d["id"], atts=d["atts"][:k] + [a] + d["atts"][k + 1:])
+        return ok(**draft_view(db, db.msg(d["id"])))
+
+
+@app.route("/api/mail/draft/file", methods=["POST"])
+def api_mail_draft_file():
+    f = request.files.get("file")
+    if f is None:
+        raise ValueError("No file came")
+    data = f.read()
+    name = mf.clean_name(f.filename or "file")
+    packed = mf.pack_file(data)
+    if len(packed) > mf.FILE_MAX:
+        raise ValueError("%s is %s packed: a file can be %d KB at most by radio (photos are shrunk instead)" % (
+            name, mail_filter.size_text(len(packed)), mf.FILE_MAX // 1024))
+    return ok(**draft_add("file", name, packed, {"orig": len(data)}))
+
+
+@app.route("/api/mail/draft/att/<int:k>", methods=["DELETE"])
+def api_mail_draft_att(k):
+    with mail_lock:
+        db = mail()
+        d = db.draft()
+        if 0 <= k < len(d["atts"]):
+            for x in (d["atts"][k]["sent_file"], d["atts"][k].get("orig_file")):
+                try:
+                    if x:
+                        os.remove(os.path.join(db.folder_of(d["id"]), x))
+                except OSError:
+                    pass
+            db.set(d["id"], atts=d["atts"][:k] + d["atts"][k + 1:])
+        return jsonify(ok=True, **draft_view(db, db.msg(d["id"])))
+
+
+@app.route("/api/mail/draft", methods=["DELETE"])
+def api_mail_draft_discard():
+    with mail_lock:
+        db = mail()
+        d = db.draft(create=False)
+        if d is not None:
+            db.delete(d["id"])
+    return ok()
+
+
+@app.route("/api/mail/draft/send", methods=["POST"])
+def api_mail_draft_send():
+    """The draft into the outbox: it goes at the next check-in"""
+    with mail_lock:
+        db = mail()
+        st = db.settings()
+        if st["role"] != "field":
+            raise ValueError("Make this Pi the field station first (More > Mail)")
+        d = db.draft(create=False)
+        if d is None:
+            raise ValueError("Nothing to send")
+        rcpt = mf.parse_addrs(",".join(d["rcpt"]))
+        if not (d["subject"].strip() or d["body"].strip() or d["atts"]):
+            raise ValueError("Write something first")
+        v = draft_view(db, d)
+        if v["air_s"] > v["max_s"] + 0.05:
+            raise ValueError("It takes %.0f s on the air, %.0f at most: take out a photo or some text" % (
+                v["air_s"], v["max_s"]))
+        blob = db.draft_blob(dict(d, rcpt=rcpt), field_call(db))
+        db.set(d["id"], box="out", rcpt=rcpt, blob=blob, bytes=len(blob), air_s=round(mf.air_s(len(blob)), 1),
+               state="out", t=time.time())
+    return ok(id=d["id"])
+
+
+@app.route("/api/mail/<int:mid>/reply", methods=["POST"])
+def api_mail_reply(mid):
+    """A new draft, to whoever sent this one"""
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid)
+        if m is None or m["box"] != "in" or "@" not in (m["frm"] or ""):
+            raise ValueError("There's no address to reply to")
+        old = db.draft(create=False)
+        if old is not None:
+            db.delete(old["id"])
+        subject = m["subject"] or ""
+        d = db.draft()
+        db.set(d["id"], rcpt=[m["frm"]], subject=subject if subject.lower().startswith("re:") else "Re: " + subject)
+        return jsonify(ok=True, **draft_view(db, db.msg(d["id"])))
+
+
+@app.route("/api/mail/<int:mid>/rest", methods=["POST"])
+def api_mail_rest(mid):
+    """The rest of a long email, at the next check-in"""
+    with mail_lock:
+        db = mail()
+        m = db.msg(mid, full=False)
+        if m is None or m["box"] != "in" or not m["more"]:
+            raise ValueError("There's no more of it at home")
+        rest = db.get("rest", [])
+        if m["num"] not in rest:
+            db.put("rest", (rest + [m["num"]])[-5:], bump="waiting")
+    return ok()
+
+
+@app.route("/api/mail/want", methods=["POST"])
+def api_mail_want():
+    """An email waiting at home: get it first at the next check-in, or not"""
+    j = request.get_json(force=True) or {}
+    num = int(j.get("num", -1))
+    with mail_lock:
+        db = mail()
+        want = [n for n in db.get("want", []) if n != num]
+        if j.get("on"):
+            want.append(num)
+        db.put("want", want[-20:], bump="waiting")
+    return ok(want=want)
+
+
+@app.route("/api/mail/checkin", methods=["POST"])
+def api_mail_checkin():
+    with mail_lock:
+        db = mail()
+        st = db.settings()
+        if st["role"] != "field" or not st["home_call"]:
+            raise ValueError("Set mail up first (More > Mail)")
+        if (checkin_now(db) or {}).get("state") in LIVE:
+            raise ValueError("A check-in is under way")
+        db.put("checkin", {"role": "field", "state": "asked", "step": "Asking the radio", "t0": time.time(),
+                           "at": time.time(), "tx_s": 0, "budget": st["checkin_s"]}, bump="checkin")
+        db.add_cmd("checkin")
+    return ok()
+
+
+@app.route("/api/mail/cancel", methods=["POST"])
+def api_mail_cancel():
+    with mail_lock:
+        db = mail()
+        db.add_cmd("cancel")
+        c = db.get("checkin") or {}
+        if c.get("state") == "asked":
+            db.put("checkin", dict(c, state="stopped", step="Stopped", t=time.time()), bump="checkin")
+    return ok()
+
+
+@app.route("/api/mail/settings")
+def api_mail_settings():
+    with mail_lock:
+        db = mail()
+        return jsonify(settings=mail_public(db.settings(), db), approved=db.approved())
+
+
+@app.route("/api/mail/settings", methods=["POST"])
+def api_mail_settings_save():
+    j = request.get_json(force=True) or {}
+    with mail_lock:
+        db = mail()
+        if "password" in j:
+            pw = re.sub(r"\s+", "", str(j.pop("password") or ""))
+            if pw and not 8 <= len(pw) <= 64:
+                raise ValueError("That isn't an app password: Gmail's are 16 letters")
+            db.set_secret(pw)
+        st = db.set_settings({k: v for k, v in j.items() if k in mail_store.DEFAULTS})
+        return ok(settings=mail_public(st, db))
+
+
+@app.route("/api/mail/approved", methods=["POST"])
+def api_mail_approve():
+    """A sender approved: their emails go to the field, and those held for want of it go now"""
+    j = request.get_json(force=True) or {}
+    with mail_lock:
+        db = mail()
+        if j.get("id"):
+            m = db.msg(int(j["id"]), full=False)
+            if m is None or m["box"] != "held":
+                raise ValueError("It's no longer held")
+            addr = db.approve(m["frm"], m["name"] or "", how="by hand")
+        else:
+            addr = db.approve(j.get("addr", ""), j.get("name", ""), how="by hand")
+        n = mail_home.let_through(db, addr)
+        return ok(addr=addr, let=n, approved=db.approved())
+
+
+@app.route("/api/mail/approved", methods=["DELETE"])
+def api_mail_unapprove():
+    with mail_lock:
+        db = mail()
+        db.unapprove(request.args.get("addr", ""))
+        return ok(approved=db.approved())
+
+
+@app.route("/api/mail/home/check", methods=["POST"])
+def api_mail_home_check():
+    """Sign in to the mailbox now, to see the address and app password work"""
+    with mail_lock:
+        db = mail()
+        st, pw = db.settings(), db.secret()
+    good, text = mail_home.check_login(st, pw)
+    return ok(good=good, text=text)
+
+
+@app.route("/api/mail/home/now", methods=["POST"])
+def api_mail_home_now():
+    """Read the mailbox now, not at its next turn"""
+    with mail_lock:
+        mail().put("mailbox_now", time.time(), bump="mailbox_now")
+    return ok()
+
+
+# --- Voice memos (voice_memo.py): recordings from the phone, sent as packet data (the bridge's packet radio) or on FM
+# (the radio plays it: radio_link.py takes it from VOICE_SPOOL); the memos heard (the bridge keeps them) ----------
+
+MEMOS = os.path.join(DATA, "memos")             # the bridge's TRAMPER_DATA/memos: heard-<id>.wav, rec/<id>/
+MEMO_REC = os.path.join(MEMOS, "rec")
+VOICE_SPOOL = os.environ.get("VOICE_SPOOL", "/run/kestrel-bridge/voice")   # radio_link.py takes job.* from here
+REC_RE = re.compile(r"^[0-9a-f]{12}$")
+memo_lock = threading.Lock()                    # one encoding at a time (a Pi has little to spare)
+
+
+def memo_unread():
+    with pkt_lock:
+        return pkt().memo_unread()
+
+
+def rec_dir(rid):
+    if not REC_RE.match(str(rid)):
+        abort(404)
+    path = os.path.join(MEMO_REC, rid)
+    if not os.path.isdir(path):
+        abort(404)
+    return path
+
+
+def list_recordings():
+    out = []
+    try:
+        names = os.listdir(MEMO_REC)
+    except OSError:
+        return out
+    for n in names:
+        try:
+            with open(os.path.join(MEMO_REC, n, "meta.json")) as f:
+                out.append(json.load(f))
+        except (OSError, ValueError):
+            pass
+    return sorted(out, key=lambda m: m.get("t", 0), reverse=True)
+
+
+def memo_bits(folder, mode):
+    """The recording's Codec2 bits in mode, made once"""
+    path = os.path.join(folder, "memo-%s.c2" % mode)
+    if not os.path.exists(path):
+        if not voice_memo.have_codec():
+            raise ValueError("The Pi needs Codec2 for voice memos as data: run the install again")
+        with memo_lock:
+            bits = voice_memo.encode(voice_memo.read_wav(os.path.join(folder, "memo.wav")), mode)
+        with open(path + ".part", "wb") as f:
+            f.write(bits)
+        os.replace(path + ".part", path)
+    return path
+
+
+# --- The Pi ------------------------------------------------------------------------------------------------------
+
+_slow = {"at": 0.0, "v": None}
+
+
+def pi_slow():
+    """The Pi's addresses, whether its clock is set from the internet, its sound card, its Wi-Fi's name: a command
+    each, and they change seldom, so asked every 10 s rather than on each poll of the page (a Pi 3 has little to spare
+    while it sends)"""
+    now = time.monotonic()
+    if _slow["v"] is None or now - _slow["at"] > 10:
+        code, out = run("timedatectl", "show", "-p", "NTPSynchronized", "--value")
+        _slow.update(at=now, v={"addresses": run("hostname", "-I")[1].split(), "clock_synced": out.strip() == "yes",
+                                "card": sound_card()[1], "wifi_name": hotspot_name(),
+                                "read_only": card_read_only()})
+    return dict(_slow["v"])
+
+
+def card_read_only(mounts="/proc/mounts"):
+    """Whether the SD card was made read-only (install.sh --readonly: the root an overlay in memory), so that what is
+    changed lasts only until the Pi restarts"""
+    try:
+        with open(mounts) as f:
+            return any(line.split()[1:3] == ["/", "overlay"] for line in f)
+    except OSError:
+        return False
+
+
+# --- The Pi's own Wi-Fi: the hotspot install.sh makes (NetworkManager's tramper-hotspot). Renamed from the Pi page; an
+# update keeps the name and the password ----------------------------------------------------------------------------
+
+HOTSPOT = "tramper-hotspot"
+_wifi = {"error": None, "t": 0.0}
+
+
+def hotspot_name():
+    """The hotspot's name (its SSID), or None where there is none"""
+    try:
+        p = subprocess.run(("nmcli", "-e", "no", "-g", "802-11-wireless.ssid", "connection", "show", HOTSPOT),
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    name = p.stdout.rstrip("\n")
+    return name if p.returncode == 0 and name else None
+
+
+def hotspot_restart():
+    """The hotspot up again under its new name, if it was up (every phone on it drops off and joins the new one)"""
+    code, out = run("nmcli", "-g", "NAME", "connection", "show", "--active")
+    if code == 0 and HOTSPOT in out.splitlines():
+        code, out = run("nmcli", "connection", "up", HOTSPOT, timeout=60)
+        if code != 0:
+            _wifi.update(error=out or "nmcli connection up failed", t=time.time())
+            print("The hotspot didn't come up again:", out, flush=True)
+
+
+@app.route("/api/wifi", methods=["POST"])
+def api_wifi():
+    """A new name for the Pi's Wi-Fi: set at once, the hotspot started again under it a second and a half after the
+    answer has gone (the phone asking drops off with the rest). Only from the panel (X-Tramper)"""
+    if request.headers.get("X-Tramper") != "1":
+        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+    name = str((request.get_json(force=True) or {}).get("name", "")).strip()
+    if not name:
+        raise ValueError("A name, please")
+    if len(name.encode("utf-8")) > 32:
+        raise ValueError("A Wi-Fi name is 32 bytes at most (fewer letters with accents or emoji)")
+    if any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise ValueError("Letters, numbers, spaces and punctuation only")
+    if hotspot_name() is None:
+        raise ValueError("The Pi has no hotspot to rename: update it (More > The Pi)")
+    code, out = run("nmcli", "connection", "modify", HOTSPOT, "802-11-wireless.ssid", name)
+    if code != 0:
+        raise ValueError("NetworkManager said no: " + (out or "nmcli failed"))
+    _slow["v"] = None                       # the Pi page shows the new name at its next look
+    _wifi.update(error=None, t=time.time())
+    threading.Timer(1.5, hotspot_restart).start()
+    return ok(name=name)
+
+
+def pi_status():
+    st = {"time": time.time()}
+    try:
+        with open("/proc/uptime") as f:
+            st["uptime"] = float(f.read().split()[0])
+    except OSError:
+        pass
+    try:
+        with open("/sys/class/thermal/thermal_zone0/temp") as f:
+            st["cpu_c"] = int(f.read()) / 1000
+    except (OSError, ValueError):
+        pass
+    try:
+        du = shutil.disk_usage(DATA if os.path.isdir(DATA) else "/")
+        st["free_mb"] = du.free // 1048576
+    except OSError:
+        pass
+    st.update(pi_slow())
+    st["name"] = os.uname().nodename + ".local"
+    if _power["error"] and time.time() - _power["t"] < 300:
+        st["power_error"] = ("Didn't restart: " if _power["action"] == "reboot" else "Didn't shut down: ") + _power["error"]
+    if _wifi["error"] and time.time() - _wifi["t"] < 300:
+        st["wifi_error"] = "The hotspot didn't start again: " + _wifi["error"]
+    return st
+
+
+# --- The web page and its API ------------------------------------------------------------------------------------
+
+def ok(**kw):
+    return jsonify(ok=True, **kw)
+
+
+@app.errorhandler(ValueError)
+def bad_request(e):
+    return jsonify(ok=False, error=str(e)), 400
+
+
+# --- The captive portal ----------------------------------------------------------------------------------------
+# install.sh points the names phones ask "is there internet?" (captive.apple.com and the like) at the Pi, on its
+# hotspot only. Such a request isn't for one of the Pi's own names, so it is sent to the panel: the phone takes that
+# for a Wi-Fi with a sign-in page and opens the panel by itself as it joins. The Pi never says "internet here" while it
+# has none, so the phone keeps using its mobile data (on an iPhone: Cancel, then Use Without Internet, when done). At
+# home, with the internet through the Pi's Ethernet, a phone that has seen the panel is told there is internet, so it
+# can use it (its pop-up then shows Done).
+
+HOTSPOT_IP = "10.42.0.1"
+PORTAL_URL = "http://%s/?portal=1" % HOTSPOT_IP
+PORTAL_SEEN_S = 6 * 3600        # a phone that saw the panel this long ago gets the answer "internet here" at home
+portal_seen = {}                # client address -> when it last loaded the panel
+_online = {"at": 0.0, "yes": False}
+_own = {"at": 0.0, "hosts": set()}
+
+
+def own_hosts():
+    """The names and addresses that are the Pi itself (worked out once a minute): anything else came here through
+    the portal's DNS."""
+    now = time.time()
+    if now - _own["at"] > 60:
+        name = os.uname().nodename.lower()
+        hosts = {HOTSPOT_IP, "localhost", "127.0.0.1", name, name + ".local", "tramper.local", "raspberrypi.local"}
+        code, out = run("hostname", "-I")
+        if code == 0:
+            hosts.update(out.split())
+        _own.update(at=now, hosts=hosts)
+    return _own["hosts"]
+
+
+def online():
+    """The Pi reaches the internet: a default route that isn't the hotspot's (checked every 30 s)."""
+    now = time.time()
+    if now - _online["at"] > 30:
+        code, out = run("ip", "-4", "route", "show", "default")
+        _online["yes"] = code == 0 and bool(out.strip())
+        _online["at"] = now
+    return _online["yes"]
+
+
+# The answer each system's check wants when there is internet
+PROBE_OK = {
+    "/hotspot-detect.html": ("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>", 200,
+                             "text/html"),                                           # Apple
+    "/library/test/success.html": ("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>", 200,
+                                   "text/html"),                                     # Apple, older
+    "/generate_204": ("", 204, "text/plain"),                                        # Android
+    "/gen_204": ("", 204, "text/plain"),
+    "/connecttest.txt": ("Microsoft Connect Test", 200, "text/plain"),               # Windows
+    "/ncsi.txt": ("Microsoft NCSI", 200, "text/plain"),
+    "/success.txt": ("success\n", 200, "text/plain"),                                # Firefox
+}
+
+
+@app.before_request
+def captive_portal():
+    host = (request.host or "").split(":")[0].lower()
+    if host in own_hosts():
+        return None
+    client = request.remote_addr or ""
+    seen = portal_seen.get(client)
+    answer = PROBE_OK.get(request.path)
+    if answer and seen is not None and time.time() - seen < PORTAL_SEEN_S and online():
+        body, code, kind = answer
+        return Response(body, status=code, mimetype=kind)
+    return Response('<html><head><meta http-equiv="refresh" content="0;url=%s"></head>'
+                    '<body><a href="%s">Kerchunk</a></body></html>' % (PORTAL_URL, PORTAL_URL),
+                    status=302, headers={"Location": PORTAL_URL, "Cache-Control": "no-store"})
+
+
+@app.before_request
+def from_the_panel_only():
+    """Anything that changes something (a POST or a DELETE to /api/) only from the Pi's own page: it sends X-Tramper,
+    which a page from anywhere else can send only after asking the Pi (CORS), and the Pi never agrees. So no web page
+    open on the phone can make the radio send, or delete anything. The editor's page closing (a beacon, which can't
+    carry it) only gives the cable back"""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/") and \
+            request.path != "/api/link/close" and request.headers.get("X-Tramper") != "1":
+        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+    return None
+
+
+@app.route("/")
+def index():
+    if request.args.get("portal"):
+        portal_seen[request.remote_addr or ""] = time.time()
+    return send_from_directory(HERE, "panel.html")
+
+
+# The GPS page's map: map.js draws it on the phone from the radio's own two map files, kept in maps/ (install.sh puts
+# them beside the panel). They change only with an update, so a phone asks each time whether its copy is current
+MAPS = os.environ.get("TRAMPER_MAPS", os.path.join(HERE, "maps"))
+MAP_FILES = ("basemap.bin", "north-island.topo")
+
+
+@app.route("/map.js")
+def map_js():
+    return send_from_directory(HERE, "map.js", mimetype="text/javascript", max_age=0)
+
+
+@app.route("/maps/<name>")
+def map_file(name):
+    if name not in MAP_FILES:
+        abort(404)
+    return send_from_directory(MAPS, name, mimetype="application/octet-stream", max_age=0)
+
+
+@app.route("/manifest.json")
+def manifest():
+    return jsonify(name="Kerchunk", short_name="Kerchunk", start_url="/", display="standalone",
+                   background_color="#101418", theme_color="#101418",
+                   icons=[{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}])
+
+
+@app.route("/favicon.ico")
+@app.route("/icon.png")
+def icon():
+    path = os.path.join(DATA, "icon.png")
+    if not os.path.exists(path):
+        os.makedirs(DATA, exist_ok=True)
+        im = Image.new("RGB", (180, 180), (16, 20, 24))
+        d = ImageDraw.Draw(im)
+        d.rounded_rectangle((14, 14, 166, 166), 30, outline=(102, 187, 106), width=8)
+        f = ImageFont.truetype(FONT, 46)
+        for i, t in enumerate(("WX", "TV")):
+            w = d.textlength(t, font=f)
+            d.text(((180 - w) / 2, 34 + i * 58), t, font=f, fill=(230, 238, 233))
+        im.save(path)
+    return send_file(path, mimetype="image/png")
+
+
+@app.route("/api/status")
+def api_status():
+    s = load_settings()
+    u = unread()
+    packet_on = u.pop("packet_on")
+    with pkt_lock:
+        aprs_heard = pkt().aprs_count(1.0)     # More > APRS: how many with a position in the last hour
+    with dmr_lock:
+        dmr_on = bool(dmr().settings()["on"])
+    return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
+                   path=send_path(s), modes=[{"id": k, "name": MODES[k][1]} for k in SEND_MODES],
+                   packet_unread=u["aprs"] + u["mailbox"], memos_unread=u["memos"], unread=u, packet_on=packet_on,
+                   aprs_heard=aprs_heard, dmr_on=dmr_on,
+                   radio=radio_panel.status(), **mail_status_kw())
+
+
+@app.route("/api/summary")
+def api_summary():
+    return jsonify(items=summary_items())
+
+
+@app.route("/api/settings", methods=["POST"])
+def api_settings():
+    return ok(settings=save_settings(request.get_json(force=True) or {}))
+
+
+@app.route("/api/photos", methods=["GET"])
+def api_photos():
+    return jsonify(photos=list_photos())
+
+
+@app.route("/api/photos", methods=["POST"])
+def api_photo_add():
+    f = request.files.get("photo")
+    if f is None:
+        raise ValueError("No photo came")
+    return ok(id=add_photo(f.stream))
+
+
+@app.route("/api/photos/<pid>", methods=["DELETE"])
+def api_photo_delete(pid):
+    for path in (photo_path(pid), photo_path(pid, "_t"), os.path.join(PHOTOS, pid + ".json")):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+    return ok()
+
+
+@app.route("/api/patterns")
+def api_patterns():
+    return jsonify(patterns=[{"id": k, "name": v} for k, v in PATTERNS.items()])
+
+
+@app.route("/photos/<pid>/thumb.jpg")
+def photo_thumb(pid):
+    if is_pattern(pid):
+        from io import BytesIO
+        buf = BytesIO()
+        make_pattern(pid, 320, 256, load_settings()).resize((180, 144), Image.LANCZOS).save(buf, "JPEG", quality=85)
+        buf.seek(0)
+        return send_file(buf, mimetype="image/jpeg", max_age=0)
+    path = photo_path(pid, "_t")
+    if not os.path.exists(path):
+        abort(404)
+    return send_file(path, mimetype="image/jpeg", max_age=86400)
+
+
+@app.route("/photos/<pid>/sstv.png")
+def photo_sstv(pid):
+    mode = request.args.get("mode", "robot36")
+    if mode not in MODES or not (is_pattern(pid) or os.path.exists(photo_path(pid))):
+        abort(404)
+    from io import BytesIO
+    buf = BytesIO()
+    picture(pid, mode, load_settings()).save(buf, "PNG")
+    buf.seek(0)
+    return send_file(buf, mimetype="image/png", max_age=0)
+
+
+@app.route("/api/send", methods=["POST"])
+def api_send():
+    j = request.get_json(force=True) or {}
+    s = load_settings()
+    if not s["callsign"]:
+        raise ValueError("Put your callsign in first: More > Callsign and pictures")
+    mode = j.get("mode", s["mode"])
+    pid = j.get("photo")
+    if mode not in SEND_MODES or not (is_pattern(pid) or os.path.exists(photo_path(pid))):
+        raise ValueError("Pick a picture and a mode")
+    sender.start("picture", pid, mode)
+    return ok()
+
+
+@app.route("/api/tone", methods=["POST"])
+def api_tone():
+    sender.start("tone")        # through the sound card always: a tone to set its level by
+    return ok()
+
+
+@app.route("/api/stop", methods=["POST"])
+def api_stop():
+    sender.stop()
+    return ok()
+
+
+@app.route("/api/bridge/<action>", methods=["POST"])
+def api_bridge(action):
+    if action not in ("start", "stop", "restart"):
+        abort(404)
+    if action != "stop" and radio_panel.cable.owner:
+        raise ValueError("The programming cable is in use (%s): the bridge starts again by itself when that is done"
+                         % ("the Codeplug Editor" if radio_panel.cable.owner == "editor" else "a radio job"))
+    global _bridge_cache
+    code, out = run("systemctl", action, BRIDGE_UNIT, timeout=30)
+    _bridge_cache = (0.0, None)
+    if code != 0:
+        raise ValueError(out or "systemctl failed")
+    return ok()
+
+
+@app.route("/api/bridge/log")
+def api_bridge_log():
+    code, out = run("journalctl", "-u", BRIDGE_UNIT, "-n", "40", "--no-pager", "-o", "cat")
+    return jsonify(log=out)
+
+
+@app.route("/api/received")
+def api_received():
+    return jsonify(pictures=list_received())
+
+
+@app.route("/received/<rid>.<kind>")
+def received_file(rid, kind):
+    if kind not in ("jpg", "png"):
+        abort(404)
+    path = received_id(rid) + "." + kind
+    if not os.path.exists(path):
+        abort(404)
+    return send_file(path, mimetype="image/" + ("jpeg" if kind == "jpg" else "png"), max_age=86400,
+                     download_name="sstv-%s.%s" % (rid, kind))
+
+
+@app.route("/api/received/<rid>", methods=["DELETE"])
+def api_received_delete(rid):
+    for ext in (".png", ".jpg", ".json"):
+        try:
+            os.remove(received_id(rid) + ext)
+        except FileNotFoundError:
+            pass
+    return ok()
+
+
+@app.route("/api/received/<rid>/use", methods=["POST"])
+def api_received_use(rid):
+    """A picture heard, to send on or back: into the photos"""
+    path = received_id(rid) + ".png"
+    if not os.path.exists(path):
+        abort(404)
+    with open(path, "rb") as f:
+        return ok(id=add_photo(io.BytesIO(f.read()), text_at="bottom"))
+
+
+@app.route("/live.jpg")
+def live_jpg():
+    path = os.path.join(RADIO_RX_RUN if rx_status().get("via") == "radio" else RX_RUN, "live.jpg")
+    if not os.path.exists(path):
+        abort(404)
+    return send_file(path, mimetype="image/jpeg", max_age=0)
+
+
+@app.route("/api/rx/<action>", methods=["POST"])
+def api_rx(action):
+    if action not in ("start", "stop"):
+        abort(404)
+    code, out = run("systemctl", action, RX_UNIT, timeout=30)
+    _rx_unit["state"] = None            # asked again at the page's next poll
+    if code != 0:
+        raise ValueError(out or "systemctl failed")
+    return ok()
+
+
+def gps_waiting(db, link):
+    """The days deleted here that a radio hasn't deleted from its own track yet: {"here": {"days", "spans"} (the radio
+    on the cable now), "away": {...} (any other), "firmware": the radio on the cable can't (its firmware is from
+    before the radio could)}"""
+    radio = link.get("radio") or {}
+    out = db.waiting(radio.get("id"))
+    out["firmware"] = bool(radio) and not radio.get("forgets")
+    return out
+
+
+@app.route("/api/gps")
+def api_gps():
+    db = gps_db()
+    try:
+        link = bridge_status().get("gps") or {"state": "off"}
+        return jsonify(link=link, forgets=gps_waiting(db, link), **db.summary())
+    finally:
+        db.close()
+
+
+@app.route("/api/gps/delete", methods=["POST"])
+def api_gps_delete():
+    """Days of the track deleted: {"days": ["2026-12-20", ...]}. They go from the Pi's copy now, and from the radio's
+    own track too: the cable's owner asks it to (radio_link.py), now if the radio is on the cable, else when it next
+    is. Waypoints and courses stay. Answers how many days and points went, and what still waits for a radio"""
+    days = (request.get_json(silent=True) or {}).get("days")
+    if not isinstance(days, list) or not days or len(days) > 5000 or \
+            not all(isinstance(d, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", d) for d in days):
+        raise ValueError("Which days?")
+    db = gps_db()
+    try:
+        out = db.delete_days(days)
+        if not out["days"]:
+            raise ValueError("Those days aren't on the Pi any more")
+        gps_store.nudge()
+        return ok(deleted=out["days"], points=out["points"],
+                  forgets=gps_waiting(db, bridge_status().get("gps") or {}))
+    finally:
+        db.close()
+
+
+@app.route("/api/gps/day/<day>")
+def api_gps_day(day):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        abort(404)
+    db = gps_db()
+    try:
+        pts = db.day_points(day, max_points=1200)
+        if not pts:
+            abort(404)
+        lats = [p[1] for p in pts]
+        lons = [p[2] for p in pts]
+        pad = 3000      # waypoints within about 300 m of the day's track
+        box = (min(lats) - pad, max(lats) + pad, min(lons) - pad, max(lons) + pad)
+        wpts = [{"t": w[0], "lat": w[1], "lon": w[2], "name": w[3], "alt": w[5], "symbol": w[6], "on_radio": w[7]}
+                for w in db.waypoints(box)]
+        summary = next((d for d in db.summary()["days"] if d["day"] == day), None)
+        return jsonify(day=day, summary=summary, points=[list(p) for p in pts], waypoints=wpts)
+    finally:
+        db.close()
+
+
+@app.route("/gps/<name>.gpx")
+def gps_gpx(name):
+    if name != "all" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", name):
+        abort(404)
+    db = gps_db()
+    try:
+        text = db.gpx(None if name == "all" else name, "Tramper Nav " + name)
+    finally:
+        db.close()
+    return Response(text, mimetype="application/gpx+xml",
+                    headers={"Content-Disposition": 'attachment; filename="tramper-%s.gpx"' % name})
+
+
+@app.route("/api/packet")
+def api_packet():
+    """What the Packet tab shows: the bridge's packet status, the settings, the terminal's lines after ?term=, the
+    monitor's after ?mon= (when asked), the lists' counters (a list is read again when its counter moves)"""
+    after = int(request.args.get("term", 0) or 0)
+    with pkt_lock:
+        db = pkt()
+        mycall = db.get("mycall")
+        br = bridge_status()
+        out = {"status": br.get("packet"), "service": br.get("service"), "aprs_radio": br.get("aprs_radio"),
+               "aprs_beacon": br.get("aprs_beacon"),
+               "settings": db.settings(), "mycall": mycall, "revs": db.revs(), "recent": db.get("recent", []),
+               "unread": {"aprs": db.aprs_unread(), "mail": db.mail_unread(mycall)},
+               "term": db.term_after(after, 400 if after else 300)}
+        if "mon" in request.args:
+            out["mon"] = db.frames_after(int(request.args.get("mon") or 0), 200)
+    return jsonify(out)
+
+
+@app.route("/api/packet/settings", methods=["POST"])
+def api_packet_settings():
+    with pkt_lock:
+        return ok(settings=pkt().set_settings(request.get_json(force=True) or {}))
+
+
+@app.route("/api/packet/connect", methods=["POST"])
+def api_packet_connect():
+    j = request.get_json(force=True) or {}
+    call, via = packet_store.norm_call(j.get("call")), packet_store.norm_path(j.get("via", ""))
+    with pkt_lock:
+        db = pkt()
+        recent = [r for r in db.get("recent", []) if r != [call, via]]
+        db.put("recent", ([[call, via]] + recent)[:6])
+        db.add_cmd("connect", {"call": call, "via": via})
+    return ok()
+
+
+@app.route("/api/packet/disconnect", methods=["POST"])
+def api_packet_disconnect():
+    with pkt_lock:
+        pkt().add_cmd("disconnect")
+    return ok()
+
+
+@app.route("/api/packet/line", methods=["POST"])
+def api_packet_line():
+    text = str((request.get_json(force=True) or {}).get("text", ""))[:2000]     # empty: Enter alone, on a link
+    with pkt_lock:
+        pkt().add_cmd("line", {"text": text})
+    return ok()
+
+
+@app.route("/api/packet/term", methods=["DELETE"])
+def api_packet_term_clear():
+    with pkt_lock:
+        pkt().term_clear()
+    return ok()
+
+
+@app.route("/packet/terminal.txt")
+def packet_terminal_txt():
+    with pkt_lock:
+        text = pkt().term_text()
+    return Response(text, mimetype="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="packet-terminal-%s.txt"' %
+                             time.strftime("%Y%m%d-%H%M")})
+
+
+@app.route("/api/packet/heard")
+def api_packet_heard():
+    with pkt_lock:
+        return jsonify(heard=pkt().heard_list(200))
+
+
+@app.route("/api/packet/heard", methods=["DELETE"])
+def api_packet_heard_clear():
+    with pkt_lock:
+        pkt().heard_clear()
+    return ok()
+
+
+@app.route("/api/aprs")
+def api_aprs():
+    """The APRS page: the stations heard in the last ?hours= (24 unless asked, 48 at most), each with its trail; when
+    our own beacon last came back through a digipeater; the radio's position and callsign (the map's "you")"""
+    try:
+        hours = min(max(float(request.args.get("hours") or 24), 0.25), 48.0)
+    except ValueError:
+        hours = 24.0
+    with pkt_lock:
+        db = pkt()
+        stations, echo, rev = db.aprs_stations(hours), db.get("aprs_echo"), db.revs().get("stations", 0)
+    br = bridge_status()
+    info = (br.get("gps") or {}).get("info") or {}
+    fix = info.get("fix")
+    me = {"lat": fix["lat"], "lon": fix["lon"], "now": "fix" in (info.get("flags") or [])} if fix else None
+    return jsonify(stations=stations, echo=echo, rev=rev, me=me, call=(br.get("packet") or {}).get("call"))
+
+
+def from_panel():
+    """A request that puts something on the air comes from the panel only (X-Tramper, which a page from anywhere else
+    can't send without asking the Pi first, and the Pi never agrees)"""
+    if request.headers.get("X-Tramper") != "1":
+        abort(403)
+
+
+@app.route("/api/aprs/beacon", methods=["POST"])
+def api_aprs_beacon():
+    """The radio's own APRS beacon, now (radio_aprs.py): on its APRS frequency, with this SSID (0-15) and the weather in
+    it or not ("comment", "off", "station"; none: as the radio has it). The bridge asks the radio, and says how it went
+    in its status (aprs_beacon)"""
+    from_panel()
+    j = request.get_json(force=True) or {}
+    ssid, wx = j.get("ssid"), j.get("wx")
+    if ssid is not None:
+        ssid = int(ssid)
+        if not 0 <= ssid <= 15:
+            raise ValueError("The SSID is 0 to 15")
+    if wx is not None and wx not in radio_aprs.WX:
+        raise ValueError("Weather: off, in the beacon or a weather station")
+    with pkt_lock:
+        pkt().add_cmd("aprs_beacon", {"ssid": ssid, "wx": wx})
+    return ok()
+
+
+@app.route("/api/aprs/region", methods=["POST"])
+def api_aprs_region():
+    """The radio's APRS frequency to New Zealand's (144.575 MHz), as Tools > APRS > Frequency sets it"""
+    from_panel()
+    with pkt_lock:
+        pkt().add_cmd("aprs_region", {})
+    return ok()
+
+
+@app.route("/api/aprs", methods=["DELETE"])
+def api_aprs_clear():
+    with pkt_lock:
+        pkt().aprs_clear()
+    return ok()
+
+
+@app.route("/api/packet/aprs")
+def api_packet_aprs():
+    with pkt_lock:
+        return jsonify(conversations=pkt().aprs_conversations())
+
+
+@app.route("/api/packet/aprs", methods=["POST"])
+def api_packet_aprs_send():
+    j = request.get_json(force=True) or {}
+    with pkt_lock:
+        mid = pkt().aprs_queue(j.get("to"), j.get("text"), bool(j.get("ack", True)), bool(j.get("pos", False)))
+    return ok(id=mid, station=packet_store.norm_call(j.get("to")))
+
+
+@app.route("/api/packet/aprs/<station>")
+def api_packet_thread(station):
+    station = packet_store.norm_call(station)
+    with pkt_lock:
+        return jsonify(station=station, messages=pkt().aprs_thread(station))
+
+
+@app.route("/api/packet/aprs/<station>/read", methods=["POST"])
+def api_packet_thread_read(station):
+    with pkt_lock:
+        return ok(marked=pkt().aprs_read(packet_store.norm_call(station)))
+
+
+@app.route("/api/packet/aprs/<station>", methods=["DELETE"])
+def api_packet_thread_delete(station):
+    with pkt_lock:
+        pkt().aprs_delete(station=packet_store.norm_call(station))
+    return ok()
+
+
+@app.route("/api/packet/aprs/msg/<int:mid>", methods=["DELETE"])
+def api_packet_msg_delete(mid):
+    with pkt_lock:
+        pkt().aprs_delete(mid=mid)
+    return ok()
+
+
+@app.route("/api/packet/aprs/msg/<int:mid>/again", methods=["POST"])
+def api_packet_msg_again(mid):
+    with pkt_lock:
+        return ok(id=pkt().aprs_again(mid))
+
+
+@app.route("/api/packet/mail")
+def api_packet_mail():
+    with pkt_lock:
+        db = pkt()
+        return jsonify(owner=db.get("mycall"), mail=db.list_mail()[::-1])
+
+
+@app.route("/api/packet/mail/<int:mid>")
+def api_packet_mail_get(mid):
+    with pkt_lock:
+        db = pkt()
+        m = db.get_mail(mid)
+        if m is None:
+            abort(404)
+        owner = db.get("mycall") or ""
+        if not m["read"] and owner and m["to"].split("-")[0] == owner:
+            db.mark_mail(mid, True)     # for the owner, read on the phone
+    return jsonify(m)
+
+
+@app.route("/api/packet/mail", methods=["POST"])
+def api_packet_mail_add():
+    j = request.get_json(force=True) or {}
+    to = packet_store.norm_call(j.get("to"))
+    subject = " ".join(str(j.get("subject", "")).split())[:60]
+    body = str(j.get("body", "")).replace("\r\n", "\n").replace("\r", "\n").strip("\n")[:4000]
+    if not body.strip():
+        raise ValueError("Write the message first")
+    with pkt_lock:
+        db = pkt()
+        owner = db.get("mycall")
+        if not owner:
+            raise ValueError("The Pi doesn't know your callsign yet: plug in the radio with its callsign set")
+        return ok(id=db.add_mail(owner, to, subject, body))
+
+
+@app.route("/api/packet/mail/<int:mid>", methods=["DELETE"])
+def api_packet_mail_delete(mid):
+    with pkt_lock:
+        pkt().delete_mail(mid)
+    return ok()
+
+
+@app.route("/api/memos")
+def api_memos():
+    """The Voice tab: the recordings, the memos sent and heard (the list read again when rev moves), what the Pi can do"""
+    with pkt_lock:
+        db = pkt()
+        memos, rev, mycall = db.memo_list(), db.revs().get("memos", 0), db.get("mycall")
+    st = bridge_status()
+    s = load_settings()
+    return jsonify(recordings=list_recordings(), memos=memos, rev=rev, mycall=mycall, codec=voice_memo.have_codec(),
+                   ffmpeg=voice_memo.have_ffmpeg(), packet=st.get("packet"), voice=st.get("voice_tx"),
+                   radio_voice=st.get("voice"), max_s=voice_memo.MAX_S, fm_via=memo_path(s), vox=s["vox"],
+                   callsign=s["callsign"])
+
+
+@app.route("/api/memos", methods=["POST"])
+def api_memo_add():
+    f = request.files.get("audio")
+    if f is None:
+        raise ValueError("No recording came")
+    if not voice_memo.have_ffmpeg():
+        raise ValueError("The Pi needs ffmpeg to read recordings: run the install again")
+    rid = secrets.token_hex(6)
+    folder = os.path.join(MEMO_REC, rid)
+    os.makedirs(folder, exist_ok=True)
+    src = os.path.join(folder, "upload")
+    try:
+        f.save(src)
+        with memo_lock:
+            pcm, cut, ms = voice_memo.load_audio(src)
+        voice_memo.write_wav(os.path.join(folder, "memo.wav"), pcm)
+    except ValueError:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    finally:
+        try:
+            os.remove(src)
+        except OSError:
+            pass
+    name = os.path.splitext(os.path.basename(f.filename or ""))[0][:60] or time.strftime("Recording %H:%M")
+    meta = {"id": rid, "name": name, "ms": ms, "cut": cut, "t": time.time()}
+    with open(os.path.join(folder, "meta.json"), "w") as out:
+        json.dump(meta, out)
+    return ok(recording=meta)
+
+
+@app.route("/memos/rec/<rid>.wav")
+def memo_rec_wav(rid):
+    return send_file(os.path.join(rec_dir(rid), "memo.wav"), mimetype="audio/wav", max_age=0)
+
+
+@app.route("/memos/heard/<int:mid>.wav")
+def memo_heard_wav(mid):
+    with pkt_lock:
+        db = pkt()
+        m = db.memo_get(mid)
+        if m is None or m["dir"] != "in" or not m["file"]:
+            abort(404)
+        if not m["read"]:
+            db.memo_set(mid, read=1)
+    return send_file(os.path.join(MEMOS, os.path.basename(m["file"])), mimetype="audio/wav", max_age=0)
+
+
+@app.route("/api/memos/rec/<rid>", methods=["DELETE"])
+def api_memo_rec_delete(rid):
+    shutil.rmtree(rec_dir(rid), ignore_errors=True)
+    return ok()
+
+
+@app.route("/api/memos/rec/<rid>/packet", methods=["POST"])
+def api_memo_packet(rid):
+    """Send a recording as packet data: to a station (its Kerchunk plays it), or to anyone. Packet mode goes on for it
+    and off after, unless you had it on"""
+    folder = rec_dir(rid)
+    j = request.get_json(force=True) or {}
+    to = packet_store.norm_call(j["to"]) if str(j.get("to") or "").strip() else None
+    mode = j.get("mode", "1300")
+    if mode not in voice_memo.MODES:
+        raise ValueError("Pick Clear or Short")
+    with open(os.path.join(folder, "meta.json")) as f:
+        meta = json.load(f)
+    memo_bits(folder, mode)
+    with pkt_lock:
+        db = pkt()
+        mid = db.memo_add("out", "packet", peer=to, rec=rid, mode=mode, ms=meta["ms"], state="queued")
+        db.add_cmd("memo", {"id": mid})
+    return ok(id=mid)
+
+
+@app.route("/api/memos/rec/<rid>/fm", methods=["POST"])
+def api_memo_fm(rid):
+    """Send a recording on FM: the radio plays it on its channel, then its callsign in Morse (radio_voice.py); or,
+    with no DM-32UV on the cable (or Send through set to the sound card), the sound card plays it into whichever radio
+    is on the APRS-K1 cable, keyed by its VOX or your PTT, the Morse from here"""
+    folder = rec_dir(rid)
+    with open(os.path.join(folder, "meta.json")) as f:
+        meta = json.load(f)
+    s = load_settings()
+    if memo_path(s) == "card":
+        if not s["callsign"]:
+            raise ValueError("Put your callsign in first: More > Callsign and pictures")
+        if sender.busy():
+            raise ValueError("The sound card is sending already")
+        with pkt_lock:
+            mid = pkt().memo_add("out", "fm", rec=rid, ms=meta["ms"], state="queued")
+        try:
+            sender.start("memo", pid=rid, memo=mid)
+        except ValueError:                  # the sound card taken meanwhile: this one never was
+            with pkt_lock:
+                pkt().memo_delete(mid)
+            raise
+        return ok(id=mid, via="card", vox=s["vox"])
+    os.makedirs(VOICE_SPOOL, exist_ok=True)
+    if os.path.exists(os.path.join(VOICE_SPOOL, "job.json")):
+        raise ValueError("A memo is waiting to go on FM already: Stop it, or wait till it has gone")
+    try:
+        os.remove(os.path.join(VOICE_SPOOL, "cancel"))     # a Stop left from before: not for this one
+    except OSError:
+        pass
+    with pkt_lock:
+        mid = pkt().memo_add("out", "fm", rec=rid, ms=meta["ms"], state="queued")
+    shutil.copyfile(os.path.join(folder, "memo.wav"), os.path.join(VOICE_SPOOL, "job.wav"))
+    with open(os.path.join(VOICE_SPOOL, "job.json.part"), "w") as f:
+        json.dump({"id": mid, "rec": rid, "ms": meta["ms"]}, f)
+    os.replace(os.path.join(VOICE_SPOOL, "job.json.part"), os.path.join(VOICE_SPOOL, "job.json"))
+    return ok(id=mid, via="radio")
+
+
+@app.route("/api/memos/fm/stop", methods=["POST"])
+def api_memo_fm_stop():
+    """Stop the memo on FM: through the sound card, or through the radio. One the bridge hasn't taken yet is taken
+    back here (with the radio off the cable, or the bridge stopped, it never would); one the bridge has, it stops"""
+    if sender.busy() and sender.st.get("kind") == "memo":
+        sender.stop()
+    os.makedirs(VOICE_SPOOL, exist_ok=True)
+    path = os.path.join(VOICE_SPOOL, "job.json")
+    try:
+        with open(path) as f:
+            job = json.load(f)
+        os.remove(path)                     # before the bridge took it: the bridge finds it gone and leaves it
+    except (OSError, ValueError):
+        job = None
+    if job is None:
+        with open(os.path.join(VOICE_SPOOL, "cancel"), "w"):
+            pass
+        return ok()
+    try:
+        os.remove(os.path.join(VOICE_SPOOL, "job.wav"))
+    except OSError:
+        pass
+    if job.get("id") is not None:
+        with pkt_lock:
+            pkt().memo_set(job["id"], state="stopped", error="Stopped before it went to the radio")
+    return ok()
+
+
+@app.route("/api/memos/<int:mid>", methods=["DELETE"])
+def api_memo_delete(mid):
+    with pkt_lock:
+        m = pkt().memo_delete(mid)
+    if m and m["dir"] == "in" and m["file"]:
+        try:
+            os.remove(os.path.join(MEMOS, os.path.basename(m["file"])))
+        except OSError:
+            pass
+    return ok()
+
+
+# --- DMR data (the bridge runs it; both open dmr_store.py's file): messages and files between your two stations, each
+# acknowledged ----------------------------------------------------------------------------------------------------
+
+DMR_DIR = os.path.join(DATA, "dmr")
+_dmr = {"db": None}
+dmr_lock = threading.Lock()     # one connection, shared by the server's threads in turn
+# A photo over DMR data, by the size picked: its bytes at most (about 30 s, 1 minute and 2 minutes on the air at rate
+# 1/2, as the DM-32UV sends data)
+DMR_PHOTO = (("small", 4000), ("medium", 8000), ("large", dmr_link.FILE_MAX - 200))
+DMR_WIDTHS = (800, 720, 640, 560) + mail_filter.WIDTHS
+DMR_UPLOAD_MAX = 30 << 20       # what the phone may send the Pi to shrink or pack
+
+
+def dmr():
+    if _dmr["db"] is None:
+        _dmr["db"] = dmr_store.Store(DMR_DIR)
+    return _dmr["db"]
+
+
+def dmr_unread():
+    with dmr_lock:
+        return dmr().unread()
+
+
+def dmr_summary_items():
+    """What came over DMR data and hasn't been seen, for the Summary"""
+    with dmr_lock:
+        return [{"kind": "dmr", "who": m["call"] or str(m["peer"]), "t": m["t"], "ref": m["id"],
+                 "text": "DMR data · " + ((m["text"] or "").split("\n")[0][:80] if m["kind"] == "text" else m["name"])}
+                for m in dmr().list(50) if m["dir"] == "in" and not m["read"] and m["state"] == "received"]
+
+
+def dmr_block(br=None):
+    """The bytes of a datagram one block carries on this radio, for the times on the air the page shows: what the
+    radio last said (10 at rate 1/2, 16 at rate 3/4), or the DM-32UV's"""
+    block = ((br if br is not None else bridge_status()).get("dmr") or {}).get("block")
+    return block if block in dmr_link.BLOCKS else dmr_link.BLOCK
+
+
+def dmr_view(m, block=None):
+    """A message or file as the page shows it"""
+    v = {k: m[k] for k in ("id", "t", "dir", "peer", "call", "kind", "text", "name", "bytes", "orig", "ftype", "w", "h",
+                           "state", "error", "pieces", "done", "t_sent", "t_ack", "t_rcpt", "rcpt", "air_ms", "read")}
+    v["has_file"] = bool(m["file"]) and (m["dir"] == "in" or m["ftype"] == dmr_link.KIND_PHOTO)
+    if m["kind"] == "file" and m["dir"] == "out":
+        v["est_s"] = round(dmr_link.air_s(m["bytes"] or 0, block or dmr_block()))
+    return v
+
+
+def dmr_ready(db):
+    """The other station's DMR ID, with DMR data on: ValueError saying what's missing"""
+    st = db.settings()
+    if not st["peer_id"]:
+        raise ValueError("Set your other station's DMR ID first")
+    if not st["on"]:
+        raise ValueError("Turn DMR data on first")
+    return st["peer_id"]
+
+
+@app.route("/api/dmr")
+def api_dmr():
+    """What the DMR data page shows: the bridge's status, the settings, the test, and the messages and files when
+    their counter isn't the one the page has (?msgs=)"""
+    with dmr_lock:
+        db = dmr()
+        if request.args.get("read"):
+            db.mark_read()
+        br = bridge_status()
+        block = dmr_block(br)
+        revs = db.revs()
+        out = {"status": br.get("dmr"), "service": br.get("service"), "settings": db.settings(), "revs": revs,
+               "test": db.get("test"), "unread": db.unread(),
+               "limits": {"text": dmr_link.TEXT_MAX, "file": dmr_link.FILE_MAX, "air_s": dmr_link.AIR_MAX_S,
+                          "file_s": round(dmr_link.air_s(dmr_link.FILE_MAX, block)),
+                          "test_s": round(dmr_link.SPEED_PIECES * dmr_link.dgram_s(dmr_link.PAYLOAD_MAX, block=block)),
+                          "test_bytes": dmr_link.SPEED_PIECES * dmr_link.PAYLOAD_MAX,
+                          "photo": {n: {"bytes": b, "air_s": round(dmr_link.air_s(b, block))} for n, b in DMR_PHOTO}}}
+        if request.args.get("msgs") != str(revs.get("msgs", 0)):
+            out["msgs"] = [dmr_view(m, block) for m in db.list(200)]
+    return jsonify(out)
+
+
+@app.route("/api/dmr/settings", methods=["POST"])
+def api_dmr_settings():
+    with dmr_lock:
+        return ok(settings=dmr().set_settings(request.get_json(force=True) or {}))
+
+
+@app.route("/api/dmr/send", methods=["POST"])
+def api_dmr_send():
+    text = str((request.get_json(force=True) or {}).get("text", "")).replace("\r\n", "\n").strip()
+    if not text:
+        raise ValueError("Type a message first")
+    size = len(text.encode("utf-8"))
+    if size > dmr_link.TEXT_MAX:
+        raise ValueError("That is %d bytes: a message is %d at most" % (size, dmr_link.TEXT_MAX))
+    with dmr_lock:
+        db = dmr()
+        return ok(id=db.add("out", dmr_ready(db), "text", "queued", text=text, bytes=size))
+
+
+@app.route("/api/dmr/file", methods=["POST"])
+def api_dmr_file():
+    """A photo or a file for the other station. A photo is shrunk to the size picked (WebP); another file goes as it
+    is or packed, if it is 16 KB or less that way (dmr_link.FILE_MAX)"""
+    f = request.files.get("file")
+    if f is None:
+        raise ValueError("No file came")
+    data = f.read(DMR_UPLOAD_MAX + 1)
+    if len(data) > DMR_UPLOAD_MAX:
+        raise ValueError("That is too big for the Pi to take")
+    if not data:
+        raise ValueError("That file is empty")
+    name = dmr_link.clean_name(request.form.get("name") or f.filename or "file")
+    with dmr_lock:
+        peer = dmr_ready(dmr())
+    extra = {}
+    photo = (f.mimetype or "").lower() in mail_filter.PHOTO_TYPES or \
+        name.lower().rsplit(".", 1)[-1] in ("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
+    if photo:
+        most = dict(DMR_PHOTO).get(request.form.get("size") or "medium")
+        if most is None:
+            raise ValueError("Small, medium or large")
+        try:
+            got = mail_filter.fit_photo(mail_filter.open_image(data), most, DMR_WIDTHS)
+        except ValueError as ex:
+            raise ValueError("That photo: %s" % ex)
+        if got is None:
+            raise ValueError("Even shrunk, that photo doesn't fit")
+        blob, extra["w"], extra["h"] = got
+        name = dmr_link.clean_name((os.path.splitext(name)[0][:30] or "photo") + ".webp")
+        kind = dmr_link.KIND_PHOTO
+    else:
+        kind, blob = dmr_link.pack_file(name, data)
+        if len(blob) > dmr_link.FILE_MAX:
+            raise ValueError("%s is %s%s: a file can be %d KB at most over DMR data (photos are shrunk instead)" % (
+                name, mail_filter.size_text(len(blob)), " packed" if kind == dmr_link.KIND_PACKED else "",
+                dmr_link.FILE_MAX // 1024))
+    with dmr_lock:
+        db = dmr()
+        orig = request.form.get("orig_bytes") or ""     # the photo's size on the phone, before it was shrunk
+        mid = db.add("out", peer, "file", "queued", name=name, file=db.save_file(name, blob), ftype=kind,
+                     bytes=len(blob), orig=int(orig) if orig.isdigit() else len(data),
+                     pieces=dmr_link.pieces(len(blob)), **extra)
+        return ok(**dmr_view(db.msg(mid)))
+
+
+@app.route("/api/dmr/msg/<int:mid>/again", methods=["POST"])
+def api_dmr_again(mid):
+    with dmr_lock:
+        db = dmr()
+        dmr_ready(db)
+        return ok(id=db.again(mid))
+
+
+@app.route("/api/dmr/msg/<int:mid>", methods=["DELETE"])
+def api_dmr_delete(mid):
+    with dmr_lock:
+        dmr().delete(mid)
+    return ok()
+
+
+@app.route("/api/dmr/msgs", methods=["DELETE"])
+def api_dmr_clear():
+    with dmr_lock:
+        dmr().clear()
+    return ok()
+
+
+@app.route("/api/dmr/test", methods=["POST"])
+def api_dmr_test():
+    kind = (request.get_json(force=True) or {}).get("kind")
+    if kind not in ("link", "speed"):
+        raise ValueError("A link test or a speed test")
+    with dmr_lock:
+        db = dmr()
+        dmr_ready(db)
+        if (db.get("test") or {}).get("state") in ("queued", "running", "waiting"):
+            raise ValueError("A test is under way")
+        db.add_cmd("test", {"kind": kind})
+    return ok()
+
+
+@app.route("/api/dmr/test/stop", methods=["POST"])
+def api_dmr_test_stop():
+    with dmr_lock:
+        dmr().add_cmd("test_stop")
+    return ok()
+
+
+@app.route("/dmr/file/<int:mid>")
+def dmr_file(mid):
+    """A file that came, or a photo of ours as it went: a photo to look at, anything else to save"""
+    with dmr_lock:
+        db = dmr()
+        m = db.msg(mid)
+        if m is None or not m["file"] or not (m["dir"] == "in" or m["ftype"] == dmr_link.KIND_PHOTO):
+            abort(404)
+        path = db.path(m["file"])
+    if not os.path.exists(path):
+        abort(404)
+    if m["ftype"] == dmr_link.KIND_PHOTO:
+        with open(path, "rb") as f:
+            head = f.read(16)
+        if head[:4] == b"RIFF" and head[8:12] == b"WEBP":       # a picture only if it is one: else it is saved
+            return send_file(path, mimetype="image/webp")
+    return send_file(path, mimetype="application/octet-stream", as_attachment=True,
+                     download_name=dmr_link.clean_name(m["name"]))
+
+
+@app.route("/api/clock", methods=["POST"])
+def api_clock():
+    """The phone's clock, for a Pi with no internet and no clock of its own: set when it is a minute out."""
+    phone = float((request.get_json(force=True) or {}).get("time", 0))
+    if phone < 1.7e9:
+        raise ValueError("No time")
+    if pi_status()["clock_synced"] or abs(phone - time.time()) < 60:
+        return ok(set=False)
+    code, out = run("date", "-s", "@%d" % int(phone))
+    return ok(set=code == 0)
+
+
+_power = {"action": None, "error": None, "t": 0.0}
+
+
+def power(action):
+    """Restart or shut down: systemctl, as root (the panel's service). If it didn't, why, for the Pi page"""
+    code, out = run("systemctl", action)
+    if code != 0:
+        _power.update(action=action, error=out or "systemctl %s failed" % action, t=time.time())
+        print("The Pi: systemctl %s didn't: %s" % (action, out), flush=True)
+
+
+@app.route("/api/system/<action>", methods=["POST"])
+def api_system(action):
+    """Restart or shut down the Pi, a second after the answer has gone. Only from the panel (X-Tramper, as on the
+    radio's routes): a page from anywhere else can't send that without asking the Pi first, and the Pi never agrees"""
+    if action not in ("reboot", "poweroff"):
+        abort(404)
+    if request.headers.get("X-Tramper") != "1":
+        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+    _power.update(action=action, error=None, t=time.time())
+    threading.Timer(1.0, power, args=(action,)).start()
+    return ok()
+
+
+# --- Updates: Kerchunk updating itself from GitHub (pi_update.py), from More > The Pi > Updates. GitHub is asked for the
+# newest at most every 10 minutes; the update runs as a unit of its own (systemd-run), so it outlives the panel, which
+# install.sh restarts on the way -------------------------------------------------------------------------------------
+
+UPDATE_UNIT = "tramper-update"
+NEWEST_S = 600
+_newest = {"at": None, "v": None, "error": None}
+
+
+def pi_newest(again=False):
+    """The newest version on GitHub ({sha, date, subject}) and why there's none, asked at most every NEWEST_S"""
+    now = time.monotonic()
+    if again or _newest["at"] is None or now - _newest["at"] > NEWEST_S:
+        try:
+            _newest.update(v=pi_update.newest(), error=None)
+        except pi_update.UpdateError as e:
+            _newest.update(error=str(e))
+        _newest["at"] = now
+    return _newest["v"], _newest["error"]
+
+
+def update_run():
+    """The last update: how it went or where it is (one said running whose unit has gone counts as failed), and the
+    end of its log when it failed"""
+    st = pi_update.status()
+    running = st.get("state") in pi_update.RUNNING
+    if running and time.time() - float(st.get("updated", 0)) > 20:
+        code, out = run("systemctl", "is-active", UPDATE_UNIT + ".service")
+        if out.strip() not in ("active", "activating"):
+            st = dict(st, state="failed", error="It stopped before it finished (did the Pi restart?)")
+            running = False
+    st["running"] = running
+    if st.get("state") == "failed":
+        st["log"] = pi_update.log_tail(15)
+    return st
+
+
+@app.route("/api/system/update", methods=["GET", "POST"])
+def api_update():
+    """GET: what is installed, the newest on GitHub (?check=1: asked again now), the last update. POST {sha}: update to
+    that version, only from the panel (X-Tramper, as for a restart)"""
+    if request.method == "POST":
+        if request.headers.get("X-Tramper") != "1":
+            return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+        sha = str((request.get_json(silent=True) or {}).get("sha") or "")
+        if sha and not pi_update.SHA.match(sha):
+            raise ValueError("A version is 7 to 40 hex digits")
+        if card_read_only():
+            raise ValueError("The SD card is read-only: an update would be gone at the next restart. Undo that first "
+                             "(the README says how)")
+        if update_run()["running"]:
+            raise ValueError("An update is running already")
+        pi_update.set_status(state="starting", sha=sha or None, subject=None, started=time.time(), finished=None,
+                             error=None)
+        code, out = run("systemd-run", "--unit=" + UPDATE_UNIT, "--collect", "--quiet", "/usr/bin/python3",
+                        os.path.join(HERE, "pi_update.py"), *(["--sha", sha] if sha else []), timeout=30)
+        if code != 0:
+            why = out or "systemd-run failed"
+            pi_update.set_status(state="failed", finished=time.time(), error="It didn't start: " + why)
+            raise ValueError("The update didn't start: " + why)
+        return ok()
+    v, err = pi_newest(request.args.get("check") == "1")
+    return jsonify(ok=True, installed=pi_update.installed(), newest=v, newest_error=err, run=update_run(),
+                   read_only=card_read_only())
+
+
+# --- Ballistics: the Sight page (sight.html, sight.js) and its aim to the radio (aim.py), the magnetic declination
+# (wmm.py), and HTTPS for it (certs.py): a phone gives a web page its camera and motion sensors only over HTTPS --------
+
+TLS_DIR = os.path.join(DATA, "tls")
+_tls = {"on": False, "port": None, "error": None, "ctx": None, "mtime": 0.0}
+def radio_fix():
+    """Where the radio is, from its last fix the GPS copy read: (lat, lon), or None"""
+    fix = ((bridge_status().get("gps") or {}).get("info") or {}).get("fix")
+    if fix and fix.get("lat") is not None and fix.get("lon") is not None:
+        return fix["lat"], fix["lon"]
+    return None
+
+
+def declination(lat=None, lon=None):
+    """The declination where the phone is (its position, when it gives one) or else where the radio is: (degrees east,
+    "phone" or "radio"), or (None, None) with neither"""
+    if lat is not None and lon is not None:
+        if not (-90 <= lat <= 90 and -180 <= lon <= 360):
+            raise ValueError("Not a position")
+        return round(wmm.declination(lat, lon), 2), "phone"
+    fix = radio_fix()
+    if fix is None:
+        return None, None
+    return round(wmm.declination(*fix), 2), "radio"
+
+
+def number(j, key):
+    v = j.get(key)
+    if v is None or v == "":
+        return None
+    v = float(v)
+    if v != v or v in (float("inf"), float("-inf")):
+        raise ValueError("Not a number: " + key)
+    return v
+
+
+def tls_info():
+    info = {"on": _tls["on"], "port": _tls["port"], "error": _tls["error"]}
+    if os.path.exists(os.path.join(TLS_DIR, "ca.crt")):
+        try:
+            info.update(ca=certs.ca_name(TLS_DIR), fingerprint=certs.fingerprint(TLS_DIR))
+        except Exception as e:      # openssl gone or the file spoilt: the page says HTTPS isn't there
+            info.update(on=False, error=str(e))
+    return info
+
+
+@app.route("/sight")
+def sight_page():
+    return send_from_directory(HERE, "sight.html", max_age=0)
+
+
+@app.route("/sight.js")
+def sight_js():
+    return send_from_directory(HERE, "sight.js", mimetype="text/javascript", max_age=0)
+
+
+@app.route("/tramper-ca.crt")
+def tls_ca():
+    """The Pi's certificate authority for the phone to install (iPhone: a profile; Android: Settings > Security)"""
+    if not os.path.exists(os.path.join(TLS_DIR, "ca.crt")):
+        abort(404)
+    return Response(certs.ca_der(TLS_DIR), mimetype="application/x-x509-ca-cert",
+                    headers={"Content-Disposition": 'attachment; filename="tramper-pi-ca.crt"',
+                             "Cache-Control": "no-store"})
+
+
+def part(what, fn, default=None):
+    """One part of a page's answer, or `default` when working it out failed (said in the log): the rest of the page
+    still shows. A ValueError is the request's own fault, and goes back as one"""
+    try:
+        return fn()
+    except ValueError:
+        raise
+    except Exception as e:
+        print("%s: %r" % (what, e), flush=True)
+        return default
+
+
+def chrono_summary():
+    stats = chrono_string()["stats"]
+    return {"listening": chrono_listening() is not None, "state": chrono_status().get("state"),
+            "avg": stats and stats["avg"], "n": stats and stats["n"]}
+
+
+@app.route("/api/ballistics")
+def api_ballistics():
+    """For the Ballistics page and the Sight page: the declination (at ?lat=&lon=, the phone's, or where the radio is),
+    whether the radio takes aims, the last aim and what came of it, the rangefinder, HTTPS, the chronograph's string"""
+    lat, lon = request.args.get("lat", type=float), request.args.get("lon", type=float)
+    d, src = part("The declination", lambda: declination(lat, lon), (None, None))
+    st = bridge_status()
+    radio = (st.get("gps") or {}).get("radio")
+    return jsonify(ok=True, declination=d, declination_from=src, aim=st.get("aim"),
+                   rangefinder=aim.rangefinder_connected(st), rf=st.get("rangefinder") or None,
+                   radio={"answering": radio is not None, "takes_aims": bool(radio and radio.get("aims")),
+                          "cable": st.get("cable"), "service": st.get("service"),
+                          "copy": ball_away(st) is not None},
+                   tls=part("HTTPS", tls_info, {"on": _tls["on"], "port": _tls["port"], "error": None}),
+                   chrono=part("The chronograph", chrono_summary))
+
+
+@app.route("/api/ballistics/aim", methods=["POST"])
+def api_aim():
+    """An aim from the Sight page: the bearing from magnetic north (the phone's compass) and the angle; the bearing
+    made true by the declination where the phone is, or else where the radio is (magnetic if neither is known), the
+    angle left out while a rangefinder is connected (its own is the one the radio takes), left for the cable's owner
+    to send"""
+    j = request.get_json(force=True) or {}
+    mag, incline = number(j, "magnetic"), number(j, "incline")
+    d, src = declination(number(j, "lat"), number(j, "lon"))
+    bearing, ref = None, "T"
+    if mag is not None:
+        if not 0 <= mag <= 360:
+            raise ValueError("A bearing is 0 to 360 degrees")
+        bearing, ref = ((mag + d) % 360.0, "T") if d is not None else (mag % 360.0, "M")
+    st = bridge_status()
+    lrf = aim.rangefinder_connected(st)
+    if lrf:
+        incline = None
+    if ball_away(st) is not None:       # the radio away: into the Pi's copy, to wait for it there
+        aim.check(bearing, incline, None)
+        ball_copy.apply([{"kind": "aim", "source": "P", "bearing": bearing, "ref": ref, "incline": incline,
+                          "range": None}], ball_engine(), ball_copy.weather_now(st))
+        seq = None
+    else:
+        seq = aim.put("P", bearing, ref, incline)
+    return ok(seq=seq, kept=seq is None, bearing=None if bearing is None else round(bearing, 1), ref=ref,
+              incline=None if incline is None else round(incline, 1), angle_from="rangefinder" if lrf else "phone",
+              declination=d, declination_from=src)
+
+
+# --- Ballistics settings: the radio's calculator's profile, shown and changed from the phone (ball_profile.py). The
+# cable's owner reads it (CPKV GET) and sends the changes; the last one read is kept here for the radio off the cable --
+
+BALL_DIR = os.path.join(DATA, "ballistics")
+ball_copy.DIR = BALL_DIR            # the Pi's own copy of the calculator: kept with the rest (the cable's owner's too)
+
+
+def ball_description():
+    """(the profile described, where from): the radio's own build's, else the newest build's, else the copy"""
+    return ball_profile.description(ball_copy.release_dirs())
+
+
+_engine_kept = {"at": -1e9, "path": None}
+
+
+def ball_engine():
+    """The calculator built for the Pi (ball_copy.engine: the radio's build's, else the newest's), looked for again
+    every half a minute: the settings page asks ten times a second"""
+    if time.monotonic() - _engine_kept["at"] > 30:
+        _engine_kept.update(at=time.monotonic(), path=ball_copy.engine())
+    return _engine_kept["path"]
+
+
+def ball_away(st):
+    """The radio isn't answering on the cable, and the Pi has its own copy of the calculator to work with instead
+    (ball_copy.py: the radio read once, the calculator built for the Pi there): the copy, else None"""
+    if (st.get("gps") or {}).get("radio"):
+        return None
+    c = ball_copy.load()
+    return c if c["record"] is not None and ball_engine() else None
+
+
+def copy_got(c):
+    """The Pi's copy as the page has the radio's state: the values, the texts, counters that move with each change"""
+    s = c.get("state") or {}
+    serial = (c["rev"] * 1000003 + int((c.get("worked") or 0) * 10)) % 0x7FFFFFFF
+    return {"values": s.get("values"), "main": s.get("main"), "effect": s.get("effect"), "sensor": s.get("sensor"),
+            "serial": serial, "flags": s.get("flags"), "unit": s.get("unit"), "read": c.get("worked"),
+            "rows": {"serial": serial, "rows": c.get("rows") or []}, "rec": c["record"]}
+
+
+def copy_book(c):
+    """The copy's saved profiles as the radio's are kept here (ball_book)"""
+    return {"book": c["rev"], "slots": [h or None for h in c["book"]], "read": c.get("worked"), "radio": c.get("radio")}
+
+
+def bridge_file():
+    """The bridge's status file alone (no systemctl): what the settings page's long poll reads ten times a second"""
+    try:
+        with open(BRIDGE_STATUS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+_ball_kept = {"key": None, "at": 0.0, "data": None}
+
+
+def ball_cached(st):
+    """The calculator as last read from the radio: the bridge's newest, kept here (a radio off the cable shows it
+    still); written when it changes, or half a minute on"""
+    path = os.path.join(BALL_DIR, "profile.json")
+    now = st.get("ballistics")
+    if now and (now.get("rec") is not None or now.get("live")):
+        key = (now.get("radio"), now.get("serial"), now.get("flags"), now.get("rec"),
+               (now.get("rows") or {}).get("serial"))
+        if key != _ball_kept["key"] or time.monotonic() - _ball_kept["at"] > 30:
+            os.makedirs(BALL_DIR, exist_ok=True)
+            with open(path + ".part", "w") as f:
+                json.dump(now, f)
+            os.replace(path + ".part", path)
+            _ball_kept.update(key=key, at=time.monotonic())
+        _ball_kept["data"] = now
+        return now
+    if _ball_kept["data"] is None:
+        try:
+            with open(path) as f:
+                _ball_kept["data"] = json.load(f)
+        except (OSError, ValueError):
+            return None
+    return _ball_kept["data"]
+
+
+_book_kept = {"key": None, "data": None}
+
+
+def ball_book(st):
+    """The radio's saved profiles as last read (the bridge's newest, kept here for a radio off the cable): {book,
+    slots: [record hex or None] x 8, read, radio}, or None before the first read"""
+    path = os.path.join(BALL_DIR, "book.json")
+    now = st.get("ball_book")
+    if now and isinstance(now.get("slots"), list):
+        key = (now.get("radio"), now.get("book"), tuple(now["slots"]))
+        if key != _book_kept["key"]:
+            os.makedirs(BALL_DIR, exist_ok=True)
+            with open(path + ".part", "w") as f:
+                json.dump(now, f)
+            os.replace(path + ".part", path)
+            _book_kept["key"] = key
+        _book_kept["data"] = now
+        return now
+    if _book_kept["data"] is None:
+        try:
+            with open(path) as f:
+                _book_kept["data"] = json.load(f)
+        except (OSError, ValueError):
+            return None
+    return _book_kept["data"]
+
+
+def book_view(desc, values, bk):
+    """The saved profiles for the page: each slot's name, a line of what it is (its calibre or the shotgun, its load
+    and zero) or None when free; the one in use and whether a value it keeps differs from it now"""
+    if bk is None or not desc.get("profiles"):
+        return None
+    by = {v["key"]: v["index"] for v in desc["values"]}
+    cals = {c["value"]: c["text"] for c in desc["calibres"]}
+    loads = {lo["value"]: lo["text"] for lo in desc["loads"]}
+    slots = []
+    for n, h in enumerate(bk.get("slots") or []):
+        got = ball_profile.decode_book(bytes.fromhex(h)) if h else None
+        if got is None:
+            slots.append(None)
+            continue
+        v = got["values"]
+        if v.get(by.get("gun")) == 1:
+            what = ["Shotgun 12 ga"]
+        else:
+            what = [cals.get(v.get(by.get("cal")), "")]
+            load = v.get(by.get("load"))
+            what.append(desc.get("own_load", "Own load") if load == -1 else loads.get(load, ""))
+        if by.get("zero") in v:
+            what.append("zero %d m" % v[by["zero"]])
+        slots.append({"slot": n + 1, "name": got["name"], "what": ", ".join(w for w in what if w),
+                      "values": v})
+    active = values[by["profile"]] if values and "profile" in by and by["profile"] < len(values) else 0
+    mine = slots[active - 1] if 1 <= active <= len(slots) else None
+    changed = bool(mine and values and any(i < len(values) and values[i] != val for i, val in mine["values"].items()
+                                           if i in desc["profiles"]["values"]))
+    for s in slots:
+        if s:
+            del s["values"]
+    return {"slots": slots, "active": active if mine else 0, "changed": changed, "book": bk.get("book"),
+            "read": bk.get("read"), "max": desc["profiles"]["slots"], "name_max": desc["profiles"]["name_max"]}
+
+
+def ball_values(desc, got):
+    """Every described value as the radio has it: as it is now (BALL), else its record, the radio's defaults for what
+    neither holds"""
+    if got and got.get("live"):
+        if got.get("values") is None:
+            return None
+        vals = got["values"]
+        return [vals[v["index"]] if v["index"] < len(vals) else v["def"] for v in desc["values"]]
+    return ball_profile.values_of(desc, bytes.fromhex(got["rec"]) if got and got.get("rec") is not None else None)
+
+
+KESTREL_FRESH_S = 90            # the DROP's reading this recent: the bridge sends one to the radio every 15 s
+
+
+def sensor_from(st, text):
+    """Where the radio's weather reading comes from, when the Pi can tell: "Kestrel" while the bridge has the DROP's
+    reading fresh and the radio's reads the same (the bridge sends it on; a radio taking an APRS station's instead
+    reads another), else None. text: the radio's, as "22.6° 59% 1012hPa" (each part only when it has it)"""
+    r = st.get("reading") or {}
+    if not text or not st.get("drop") or time.time() - (r.get("time") or 0) > KESTREL_FRESH_S:
+        return None
+    for pattern, key, near in ((r"(-?\d+(?:\.\d+)?)\u00b0", "temp_c", 0.3), (r"(\d+)%", "rh", 1.5),
+                               (r"(\d+)hPa", "press_hpa", 1.5)):
+        m = re.search(pattern, text)
+        if m and r.get(key) is not None:
+            return "Kestrel" if abs(float(m.group(1)) - r[key]) <= near else None
+    return None
+
+
+BALL_WAIT_S = 8.0              # the page's long poll: an answer at once when something changes, else after this
+
+
+@app.route("/api/ballistics/profile")
+def api_ball_profile():
+    """The settings page: the profile described (unless ?desc=0), the values as the radio has them now (or as last
+    read), the solution, Coriolis's effect and the sensor's reading as the radio shows them, the chart's rows
+    (?dope=1), whether they can be changed from here, and what is waiting to go. With ?since=<serial>&flags=<flags>
+    &wait=1 it answers when the radio's calculator changes from that, or after BALL_WAIT_S"""
+    wants = ball_profile.WANT_EFFECT | (ball_profile.WANT_DOPE if request.args.get("dope") == "1" else 0)
+    ball_profile.watch(wants)
+    since, sflags = request.args.get("since", type=int), request.args.get("flags", type=int)
+    srows, sbook = request.args.get("rows", type=int), request.args.get("book", type=int)
+    pend = len(ball_profile.peek())
+    end = time.monotonic() + (BALL_WAIT_S if request.args.get("wait") == "1" and since is not None else 0)
+    while True:
+        st = bridge_file()
+        away = ball_away(st)
+        if away is not None:                # the radio away: the Pi's copy, worked out again for a new reading
+            away = ball_copy.fresh(ball_engine(), ball_copy.weather_now(st))
+            b, bk = copy_got(away), copy_book(away)
+        else:
+            b = ball_cached(st) or {}       # the radio's now, else as last read: what the page has is one of them
+            bk = ball_book(st) or {}        # ... and its saved profiles as last read
+        rows = (b.get("rows") or {}).get("serial", -1)
+        if time.monotonic() >= end or b.get("serial") != since or b.get("flags") != sflags or \
+                (wants & ball_profile.WANT_DOPE and rows != (-1 if srows is None else srows)) or \
+                (sbook is not None and bk.get("book") != sbook) or len(ball_profile.peek()) != pend:
+            break
+        time.sleep(0.1)
+        ball_profile.watch(wants)
+    radio = (st.get("gps") or {}).get("radio")
+    desc, source = ball_description()
+    if desc is None:
+        raise ValueError("The calculator's description isn't on the Pi: update it (More > The Pi)")
+    got = b if away is not None else ball_cached(st)
+    rec = bytes.fromhex(got["rec"]) if got and got.get("rec") else None
+    live = bool(radio and got and got.get("radio") == radio.get("id") and st.get("ballistics"))
+    newer = rec is not None and len(rec) >= 1 and rec[0] > desc["record"]["version"]
+    has = (away or {}).get("has") or {}
+    takes, keeps = (has.get("sets"), has.get("book")) if away is not None else \
+        (radio and radio.get("sets"), radio and radio.get("book"))
+    values = (got["values"] or ball_profile.values_of(desc, rec)) if away is not None else \
+        ball_values(desc, got) if got else None
+    out = {"ok": True, "values": values, "read": got and got.get("read"),
+           "live": live, "answering": radio is not None, "takes": bool(takes) and not newer,
+           "newer": newer, "pending": len(ball_profile.peek()), "sent": st.get("ball_set"), "source": source,
+           "serial": got and got.get("serial"), "flags": got and got.get("flags"), "unit": got and got.get("unit"),
+           "main": got and got.get("main"), "effect": got and got.get("effect"), "sensor": got and got.get("sensor"),
+           "sensor_from": sensor_from(st, got and got.get("sensor")),
+           "keeps": bool(keeps) and not newer, "copy": away is not None,
+           "waiting": len(ball_copy.waiting()["changes"]), "notes": ball_copy.notes()}
+    out["book"] = book_view(desc, values, bk if away is not None else ball_book(st)) if got else None
+    if wants & ball_profile.WANT_DOPE:
+        out["rows"] = got and got.get("rows")
+    if request.args.get("desc") != "0":
+        out["description"] = desc
+    return jsonify(out)
+
+
+@app.route("/api/ballistics/set", methods=["POST"])
+def api_ball_set():
+    """Changes from the settings page, [{key, value as stored}], each checked as the radio's row or picker takes it,
+    queued for the cable's owner. A calibre with the firearm changed with it is checked against that firearm"""
+    j = request.get_json(force=True) or {}
+    return ok(seqs=ball_queue(j.get("changes")))
+
+
+@app.route("/api/ballistics/profiles", methods=["POST"])
+def api_ball_profiles():
+    """An operation on the radio's saved profiles: {op: save, load, rename, delete; slot: 1-8, 0 a new one; name},
+    checked as the radio takes it and queued in turn with the settings for the cable's owner"""
+    j = request.get_json(force=True) or {}
+    st = bridge_status()
+    radio = (st.get("gps") or {}).get("radio")
+    away = ball_away(st)
+    if away is not None:
+        if not (away.get("has") or {}).get("book"):
+            raise ValueError("The radio's firmware doesn't keep saved profiles yet: update it (More > Firmware)")
+        slots = copy_book(away)["slots"]
+    else:
+        if not radio:
+            raise ValueError("The radio isn't answering on the programming cable")
+        if not radio.get("book"):
+            raise ValueError("The radio's firmware doesn't keep saved profiles yet: update it (More > Firmware)")
+        slots = (ball_book(st) or {}).get("slots") or [None] * ball_profile.BOOK_SLOTS
+    op, slot = str(j.get("op")), j.get("slot")
+    if op == "save" and slot == 0 and all(slots):
+        raise ValueError("%d profiles at most: delete one first" % ball_profile.BOOK_SLOTS)
+    if op in ("load", "rename", "delete") and isinstance(slot, int) and 1 <= slot <= len(slots) and not slots[slot - 1]:
+        raise ValueError("No such profile")
+    if away is None:
+        return ok(seq=ball_profile.put_op(op, slot, j.get("name") or ""))
+    entry = ball_profile.op_entry(op, slot, j.get("name") or "")      # checked as the radio takes it
+    said = ball_copy.apply([dict(entry, kind="op")], ball_engine(), ball_copy.weather_now(st))
+    return ok(seq=None, kept=True, said=said[0] if said else "")
+
+
+def ball_queue(changes):
+    """Changes to the radio's calculator, [{key, value as stored}], checked against what it has now and queued for the
+    cable's owner: their sequence numbers"""
+    if not isinstance(changes, list) or not 1 <= len(changes) <= 8:
+        raise ValueError("One to eight changes")
+    st = bridge_status()
+    radio = (st.get("gps") or {}).get("radio")
+    away = ball_away(st)
+    if away is None and not radio:
+        raise ValueError("The radio isn't answering on the programming cable")
+    if not (radio or away.get("has") or {}).get("sets"):
+        raise ValueError("The radio's firmware doesn't take settings yet: update it (More > Firmware)")
+    desc, _ = ball_description()
+    if away is not None:
+        values = (away.get("state") or {}).get("values") or \
+            ball_profile.values_of(desc, bytes.fromhex(away["record"]) if away["record"] else None)
+        values = list(values)
+    else:
+        values = ball_values(desc, ball_cached(st)) or [v["def"] for v in desc["values"]]
+    keys = [v["key"] for v in desc["values"]]
+    out = []
+    for c in changes:
+        if not isinstance(c, dict):
+            raise ValueError("A change is a key and a value")
+        index, value = ball_profile.check(desc, values, str(c.get("key")), c.get("value"))
+        values[keys.index(c["key"])] = value        # what follows is checked against it (a firearm, then its calibre)
+        out.append((index, value))
+    if away is not None:                # the radio away: into the Pi's copy, to wait for it there
+        ball_copy.apply([{"kind": "set", "index": i, "value": v} for i, v in out], ball_engine(),
+                        ball_copy.weather_now(st))
+        return []
+    return ball_profile.put(out)
+
+
+# --- Ballistics: a radar chronograph (chrono.py, tramper-chrono.service). It listens while the page asks and logs
+# each shot; here, the string the page shows (the shots since New string, less those dropped), and its average put in
+# the radio's Velocity with the temperature it was measured at, as the settings page's changes go ----------------------
+
+CHRONO_UNIT = "tramper-chrono.service"
+CHRONO_RUN = os.environ.get("CHRONO_RUN", "/run/tramper-chrono")
+CHRONO_SHOTS = os.path.join(os.environ.get("CHRONO_DIR", os.path.join(DATA, "chrono")), "shots.jsonl")
+CHRONO_STRING = os.path.join(BALL_DIR, "chrono.json")
+LISTEN_S = 4 * 3600             # Listen: a day at the bench, then it stops by itself
+_chrono_log = {"key": None, "shots": []}
+
+
+def chrono_log():
+    """Every shot the listener logged, oldest first (read again only when the log changes)"""
+    try:
+        st = os.stat(CHRONO_SHOTS)
+    except OSError:
+        return []
+    key = (st.st_size, st.st_mtime)
+    if key != _chrono_log["key"]:
+        shots = []
+        with open(CHRONO_SHOTS) as f:
+            for line in f:
+                try:
+                    s = json.loads(line)
+                    if isinstance(s.get("t"), (int, float)) and isinstance(s.get("fps"), (int, float)):
+                        shots.append(s)
+                except ValueError:
+                    pass
+        _chrono_log.update(key=key, shots=shots)
+    return _chrono_log["shots"]
+
+
+def chrono_string_state():
+    try:
+        with open(CHRONO_STRING) as f:
+            s = json.load(f)
+        return {"from": float(s.get("from", 0)), "dropped": [float(t) for t in s.get("dropped", [])],
+                "used": s.get("used")}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {"from": 0.0, "dropped": [], "used": None}
+
+
+def chrono_string_save(s):
+    os.makedirs(BALL_DIR, exist_ok=True)
+    with open(CHRONO_STRING + ".part", "w") as f:
+        json.dump(s, f)
+    os.replace(CHRONO_STRING + ".part", CHRONO_STRING)
+
+
+def chrono_stats(fps):
+    """n, the average, the standard deviation (of a sample: n - 1), the spread (extreme spread) and the ends"""
+    n = len(fps)
+    if not n:
+        return None
+    avg = sum(fps) / n
+    sd = (sum((v - avg) ** 2 for v in fps) / (n - 1)) ** 0.5 if n > 1 else None
+    return {"n": n, "avg": round(avg, 1), "sd": None if sd is None else round(sd, 1),
+            "es": round(max(fps) - min(fps), 1), "lo": min(fps), "hi": max(fps)}
+
+
+def chrono_string():
+    """The string: its shots (oldest first, each numbered, those dropped marked), what counts of it, when it began"""
+    s = chrono_string_state()
+    drop = s["dropped"]
+    shots = [dict(x) for x in chrono_log() if x["t"] >= s["from"]][-200:]
+    for i, x in enumerate(shots):
+        x["i"] = i + 1
+        x["dropped"] = any(abs(x["t"] - d) < 0.0005 for d in drop)
+    return {"from": s["from"] or None, "shots": shots, "used": s["used"],
+            "stats": chrono_stats([x["fps"] for x in shots if not x["dropped"]])}
+
+
+def chrono_status():
+    try:
+        with open(os.path.join(CHRONO_RUN, "status.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def chrono_listening():
+    """Until when the listener is asked to listen (seconds since 1970), or None"""
+    try:
+        with open(os.path.join(CHRONO_RUN, "listen.json")) as f:
+            until = float(json.load(f).get("until", 0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return until if until > time.time() else None
+
+
+def chrono_temp(st, desc, values):
+    """The temperature to say the velocity was measured at: the weather station's (the Kestrel DROP, a reading under
+    ten minutes old), else the radio's calculator's: {c, from}, or None"""
+    r = st.get("reading")
+    if r and r.get("temp_c") is not None:
+        return {"c": round(r["temp_c"], 1), "from": "station"}
+    if values is not None:
+        keys = [v["key"] for v in desc["values"]]
+        if "temp" in keys:
+            return {"c": values[keys.index("temp")], "from": "radio"}
+    return None
+
+
+@app.route("/api/ballistics/chrono")
+def api_chrono():
+    """The Chronograph page: what the listener is doing, whether it is asked to listen, the string and its numbers,
+    the temperature to put with it, and what the radio has now"""
+    st = bridge_status()
+    radio = (st.get("gps") or {}).get("radio")
+    desc, _ = ball_description()
+    away = ball_away(st)                # the radio away: the Pi's copy of its calculator in its place
+    got = copy_got(away) if away is not None else ball_cached(st)
+    values = ((got["values"] if away is not None else ball_values(desc, got)) if (desc and got) else None)
+    keys = [v["key"] for v in desc["values"]] if desc else []
+    have = {k: values[keys.index(k)] for k in ("mv", "mvtemp", "tsens") if values is not None and k in keys}
+    code, out = run("systemctl", "is-active", CHRONO_UNIT)
+    return jsonify(ok=True, service=out.splitlines()[0] if out else "unknown", status=chrono_status(),
+                   listening=chrono_listening(), string=chrono_string(),
+                   temp=chrono_temp(st, desc, values) if desc else None,
+                   radio={"answering": radio is not None, "copy": away is not None,
+                          "takes": bool(radio.get("sets") if radio else (away or {}).get("has", {}).get("sets")),
+                          **have})
+
+
+@app.route("/api/ballistics/chrono", methods=["POST"])
+def api_chrono_do():
+    """listen (on: true or false), passkey (code: the Pro's 6 digits), new (a new string), drop (t: a shot's time; back:
+    true to count it again), use (temp: °C, or none: the string's average to the radio's Velocity)"""
+    j = request.get_json(force=True) or {}
+    op = j.get("op")
+    if op in ("listen", "passkey"):
+        if not os.path.isdir(CHRONO_RUN):
+            raise ValueError("The chronograph's listener isn't running: update the Pi (More > The Pi)")
+        if op == "listen":
+            path = os.path.join(CHRONO_RUN, "listen.json")
+            if j.get("on"):
+                with open(path + ".part", "w") as f:
+                    json.dump({"until": time.time() + LISTEN_S}, f)
+                os.replace(path + ".part", path)
+            elif os.path.exists(path):
+                os.remove(path)
+            return ok(listening=chrono_listening())
+        code = re.sub(r"\D", "", str(j.get("code", "")))
+        if len(code) != 6:
+            raise ValueError("The code is the 6 digits the chronograph's About screen shows")
+        path = os.path.join(CHRONO_RUN, "passkey")
+        fd = os.open(path + ".part", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(code)
+        os.replace(path + ".part", path)
+        return ok()
+    s = chrono_string_state()
+    if op == "new":
+        chrono_string_save({"from": time.time(), "dropped": [], "used": None})
+        return ok()
+    if op == "drop":
+        t = number(j, "t")
+        if t is None:
+            raise ValueError("Which shot?")
+        s["dropped"] = [d for d in s["dropped"] if abs(d - t) >= 0.0005] + ([] if j.get("back") else [t])
+        chrono_string_save(s)
+        return ok()
+    if op == "use":
+        stats = chrono_string()["stats"]
+        if stats is None:
+            raise ValueError("No shots in this string")
+        temp = number(j, "temp")
+        desc, _ = ball_description()
+        if desc is None:
+            raise ValueError("The calculator's description isn't on the Pi: update it (More > The Pi)")
+        mv = ball_profile.by_key(desc, "mv")
+        if not mv["lo"] <= round(stats["avg"]) <= mv["hi"]:
+            raise ValueError("The radio's calculator takes %d to %d fps" % (mv["lo"], mv["hi"]))
+        changes = [{"key": "mv", "value": int(round(stats["avg"]))}]
+        if temp is not None:
+            changes.append({"key": "mvtemp", "value": int(round(temp))})
+        seqs = ball_queue(changes)
+        s["used"] = {"t": time.time(), "fps": changes[0]["value"], "temp": None if temp is None else int(round(temp)),
+                     "n": stats["n"]}
+        chrono_string_save(s)
+        return ok(seqs=seqs, fps=changes[0]["value"])
+    raise ValueError("Not something the chronograph does")
+
+
+TLS_HELLO_S = 10.0              # a connection's TLS handshake: done in this long, or it goes
+TLS_IDLE_S = 60.0               # a connection kept open between requests
+
+
+def tls_server(host, port, ctx):
+    """The panel over HTTPS, each connection's TLS handshake in its own thread with a time limit. Werkzeug's own
+    server makes the handshake as it accepts, with none: one client that connects and says nothing (a phone's
+    speculative connection, one cut off) holds up every other for good, and the Sight never opens"""
+    import socket
+    from werkzeug.serving import ThreadedWSGIServer
+
+    class Server(ThreadedWSGIServer):
+        def finish_request(self, request, client_address):
+            request.settimeout(TLS_HELLO_S)
+            try:
+                conn = ctx.wrap_socket(request, server_side=True)
+            except OSError:         # no hello in time, not TLS, or the phone gave up: let it go
+                return
+            try:
+                conn.settimeout(TLS_IDLE_S)
+                super().finish_request(conn, client_address)
+            finally:
+                try:
+                    conn.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                conn.close()
+
+    srv = Server(host, port, app)
+    srv.ssl_context = ctx           # its requests are HTTPS ones (werkzeug reads this): the listening socket stays plain
+    return srv
+
+
+def start_https(host, port):
+    """The same panel over HTTPS beside it, with the Pi's own certificate (certs.py), checked every two minutes for
+    the Pi's names and addresses: when they change it is made again and new connections take it"""
+    import logging
+    import ssl
+    try:
+        cert, key = certs.ensure(TLS_DIR, own_hosts())
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(cert, key)
+        srv = tls_server(host, port, ctx)
+    except Exception as e:          # no openssl, the port taken: the panel goes on over HTTP, the page says why
+        _tls.update(on=False, error=str(e))
+        print("HTTPS: not started:", e, flush=True)
+        return
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    _tls.update(on=True, port=port, error=None, ctx=ctx, mtime=os.path.getmtime(cert))
+    threading.Thread(target=srv.serve_forever, daemon=True, name="https").start()
+
+    def watch():
+        while True:
+            time.sleep(120)
+            try:
+                c, k = certs.ensure(TLS_DIR, own_hosts())
+                if os.path.getmtime(c) != _tls["mtime"]:
+                    ctx.load_cert_chain(c, k)
+                    _tls["mtime"] = os.path.getmtime(c)
+                    print("HTTPS: a new certificate for the Pi's addresses", flush=True)
+            except Exception as e:
+                print("HTTPS: the certificate:", e, flush=True)
+    threading.Thread(target=watch, daemon=True, name="https-cert").start()
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="The Pi's phone control panel")
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=80)
+    ap.add_argument("--https-port", type=int, default=443, help="the same over HTTPS, for the Sight page (0: none)")
+    a = ap.parse_args()
+    os.makedirs(PHOTOS, exist_ok=True)
+    if a.https_port:
+        start_https(a.host, a.https_port)
+    try:
+        from waitress import serve
+        serve(app, host=a.host, port=a.port, threads=6)
+    except ImportError:
+        app.run(host=a.host, port=a.port, threaded=True)

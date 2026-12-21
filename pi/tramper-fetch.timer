@@ -1,0 +1,12 @@
+# /etc/systemd/system/tramper-fetch.timer - tramper-fetch.service three minutes after the Pi starts, then every hour
+# (install.sh puts it here)
+[Unit]
+Description=Fetch the radio's firmware builds and NZART's repeater maps, hourly
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

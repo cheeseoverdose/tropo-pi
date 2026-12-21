@@ -1,0 +1,1062 @@
+// map.js - the GPS and APRS pages' map (panel.html): the North Island as the radio's own map draws it, from the same
+// two files the radio has: the firmware's built-in basemap (coast, water, rivers, roads, DOC's tracks and huts, towns,
+// peaks and spot heights) and the height map its contour lines come from. The Pi keeps both in maps/ and only serves
+// them; the phone draws the map, and fetches and reads the files once for both pages. On top: the radio's tracks,
+// waypoints and position; on the APRS page the stations heard, their trails, a tap picking one. Drag to pan, pinch or
+// scroll to zoom, double-tap to zoom in.
+//
+// The files' formats are the firmware's (cheeseoverdose/tramper-nav-basic, docs/spec/navigate.md 7 and 9): the
+// readers here do what its basemap.c and topo.c do, and tests/test_map_js.py checks them against what the radio's
+// readers give. The map is drawn on the NZTM2000 grid, as the Topo50 maps are, so the height map needs no turning.
+//
+// Sources, as the firmware credits them: Toitū Te Whenua LINZ (the 8 m DEM, the Gazetteer, Topo50's lakes, rivers and
+// streams) and the Department of Conservation (huts, tracks), CC BY 4.0; Natural Earth (rivers, roads, towns), public
+// domain.
+"use strict";
+(function (root) {
+
+// The map's credits, as its sources ask for them (maps/README.md): always in its corner, the whole of them a tap away
+const CREDIT = "Sourced from LINZ, DOC. CC BY 4.0 ⓘ";
+const CREDITS =
+  "<p><b>Map data</b></p>" +
+  "<p>Sourced from the LINZ Data Service and licensed by Toitū Te Whenua Land Information New Zealand for re-use " +
+  "under the Creative Commons Attribution 4.0 International licence: the heights and contour lines (NZ " +
+  "Contour-Interpolated 8m DEM), the coast, lakes, rivers and streams, peak and town names (NZ Gazetteer).</p>" +
+  "<p>Crown Copyright: Department of Conservation Te Papa Atawhai 2026, licensed under the Creative Commons " +
+  "Attribution 4.0 International licence: huts and tracks (DOC Huts, DOC Walking Experiences), as DOC listed them " +
+  "in December 2026. They may now be out of date: check with DOC before you count on a hut or a track.</p>" +
+  "<p>Natural Earth (public domain): rivers away from the tracks, roads, the larger towns.</p>" +
+  "<p>Changed from the originals: simplified, cut to the North Island, put on the NZTM2000 grid and packed in the " +
+  "radio's map formats; contour lines and spot heights worked out from the heights. Not endorsed by LINZ or DOC.</p>" +
+  "<p>Licence: creativecommons.org/licenses/by/4.0</p>" +
+  "<p>An overview, not a map to navigate by: carry the 1:50,000 map and a compass, and don't rely on a GPS alone.</p>";
+
+// --- NZTM2000: the transverse Mercator projection as LINZ publishes it (LINZG25700), as the radio's nav_nz.c ---
+const OX = 1800000, OY = 5800000;      // the map's own origin on the grid: coordinates near it keep their precision
+const GA = 6378137, GF = 1 / 298.257222101, E2 = 2 * GF - GF * GF, K0 = 0.9996, FE = 1600000, FN = 10000000, LON0 = 173;
+const E4 = E2 * E2, E6 = E4 * E2;
+const MA0 = 1 - E2 / 4 - 3 * E4 / 64 - 5 * E6 / 256, MA2 = 3 / 8 * (E2 + E4 / 4 + 15 * E6 / 128),
+  MA4 = 15 / 256 * (E4 + 3 * E6 / 4), MA6 = 35 * E6 / 3072;
+// Degrees to [east, north] in meters on the grid, less the map's origin
+function grid(latDeg, lonDeg) {
+  const phi = latDeg * Math.PI / 180, w = (lonDeg - LON0) * Math.PI / 180;
+  const s = Math.sin(phi), c = Math.cos(phi), t2 = (s / c) * (s / c);
+  const den = 1 - E2 * s * s, nu = GA / Math.sqrt(den), psi = den / (1 - E2);
+  const m = GA * (MA0 * phi - MA2 * Math.sin(2 * phi) + MA4 * Math.sin(4 * phi) - MA6 * Math.sin(6 * phi));
+  const w2 = w * w, c2 = c * c, p2 = psi * psi, p3 = p2 * psi;
+  const e = nu * w * c * (1 + w2 * c2 / 6 * (psi - t2) +
+    w2 * w2 * c2 * c2 / 120 * (4 * p3 * (1 - 6 * t2) + p2 * (1 + 8 * t2) - 2 * psi * t2 + t2 * t2));
+  const n = m + nu * s * c * w2 / 2 * (1 + w2 * c2 / 12 * (4 * p2 + psi - t2) +
+    w2 * w2 * c2 * c2 / 360 * (8 * p2 * p2 * (11 - 24 * t2) - 28 * p3 * (1 - 6 * t2) + p2 * (1 - 32 * t2) - 2 * psi * t2 + t2 * t2));
+  return [FE + K0 * e - OX, FN + K0 * n - OY];
+}
+
+// --- The basemap (navigate.md 7.2): its lines, named points and spot heights ---
+const BM = { COAST: 0, LAKE: 1, RIVER: 2, HIGHWAY: 3, ROAD: 4, TRACK: 5, EDGE: 6, TOWN: 0, PEAK: 1, HUT: 2 };
+
+// Every line's vertices in the blob's order, as the radio's basemap_lines gives them: vertex(kind, cls, first, lat,
+// lon, chunk) with lat and lon in 1e-7 degree (first: a line starts; chunk: so does one of the blob's chunks); then
+// every named point, as basemap_points: point(kind, cls, lat, lon, height, name); then the spot heights, spot(cls, lat,
+// lon, height)
+function walkBasemap(buf, vertex, point, spot) {
+  const b = new Uint8Array(buf), dv = new DataView(buf instanceof ArrayBuffer ? buf : b.buffer, b.byteOffset, b.length);
+  const u16 = o => b[o] | (b[o + 1] << 8), u32 = o => dv.getUint32(o, true);
+  if (b.length < 64 || u32(0) !== 0x4D424E54 || b[4] !== 3 || u16(6) !== 64 || u16(16) === 0)
+    throw new Error("that isn't a basemap of version 3");
+  const LAT = dv.getInt32(8, true), LON = dv.getInt32(12, true), U = u16(16);
+  const lo = u32(28), ll = u32(32), po = u32(36), pl = u32(40), se = u32(44), so = u32(60);
+  if (lo < 64 || lo + ll > b.length || po < 64 || po + pl > b.length) throw new Error("the basemap is damaged");
+  // Lines: chunks of a 16-byte header and Exp-Golomb deltas
+  for (let p = lo, end = lo + ll; end - p >= 16;) {
+    const kc = b[p], kind = kc & 15, cls = kc >> 4, k = b[p + 1] & 7, next = p + 16 + u16(p + 2);
+    if (next > end) break;
+    let la = u16(p + 12), ln = u16(p + 14), q = p + 16, byte = 0, left = 0;
+    vertex(kind, cls, true, LAT + la * U, LON + ln * U, true);
+    const bit = () => {
+      if (left === 0) {
+        if (q >= next) return -1;
+        byte = b[q++]; left = 8;
+      }
+      left--;
+      return (byte >> left) & 1;
+    };
+    const eg = () => {      // a zig-zag Exp-Golomb code of order k, or null at the end
+      let z = 0, c;
+      while ((c = bit()) === 0) if (++z > 24) return null;
+      if (c < 0) return null;
+      let w = 1;
+      for (let i = z + k; i > 0; i--) {
+        if ((c = bit()) < 0) return null;
+        w = w * 2 + c;
+      }
+      const v = w - (1 << k);
+      return v % 2 ? -(v + 1) / 2 : v / 2;
+    };
+    let up = false;
+    for (;;) {
+      const dla = eg();
+      if (dla === null) break;
+      const dlo = eg();
+      if (dlo === null) break;
+      if (!up && dla === 0 && dlo === 0) { up = true; continue; }    // the pen lifts: the next pair moves
+      la += dla; ln += dlo;
+      vertex(kind, cls, up, LAT + la * U, LON + ln * U, false);
+      up = false;
+    }
+    p = next;
+  }
+  // Named points: kind and class, latitude and longitude in steps, a peak's height, the name
+  for (let p = po, end = po + pl; end - p >= 5;) {
+    const kind = b[p] & 15, cls = b[p] >> 4, la = u16(p + 1), ln = u16(p + 3);
+    let q = p + 5, height = 0;
+    if (kind === BM.PEAK) {
+      if (end - q < 2) break;
+      height = u16(q); q += 2;
+    }
+    let name = "";
+    while (q < end && b[q] !== 0) name += String.fromCharCode(b[q++]);
+    if (q >= end) break;
+    point(kind, cls, LAT + la * U, LON + ln * U, height, name);
+    p = q + 1;
+  }
+  // Spot heights: class 2's, then class 3's, each by latitude
+  if ((b[5] & 2) && so >= po + pl && so + 4 <= se && se <= b.length) {
+    let s = so + 4;
+    for (const [cls, n] of [[2, u16(so)], [3, u16(so + 2)]]) {
+      let la = 0;
+      for (let i = 0; i < n && s < se; i++) {
+        let v = 0, sh = 0;
+        for (; s < se && sh <= 28; sh += 7) {
+          const c = b[s++];
+          v += (c & 0x7f) * Math.pow(2, sh);
+          if (!(c & 0x80)) break;
+        }
+        la += v;
+        if (se - s < 3) break;
+        const w = b[s] | (b[s + 1] << 8) | (b[s + 2] << 16);
+        s += 3;
+        spot(cls, LAT + la * U, LON + (w & 0x7fff) * U, (w >>> 15) * 10);
+      }
+    }
+  }
+}
+
+// The basemap as the map draws it: on the grid, each of the blob's chunks with its box, and the water's rings whole
+// (the blob has them in pieces: a ring goes on from one chunk to the next, and a wide river's ring has pieces of two
+// kinds, which the blob keeps apart)
+function readBasemap(buf) {
+  const lines = [], points = [], spots = [], pieces = [];
+  let cur = null, piece = null;
+  const end = () => {
+    if (cur) { cur.xy = Float32Array.from(cur.xy); cur.start = Int32Array.from(cur.start); cur.box = boxOf(cur.xy); lines.push(cur); }
+    cur = null;
+  };
+  walkBasemap(buf, (kind, cls, first, lat, lon, chunk) => {
+    const [x, y] = grid(lat * 1e-7, lon * 1e-7);
+    if (chunk) { end(); cur = { kind, cls, xy: [], start: [], n: 0 }; }
+    if (first) cur.start.push(cur.n);
+    cur.xy.push(x, y); cur.n++;
+    if (kind === BM.COAST || kind === BM.LAKE || kind === BM.EDGE) {
+      const key = lat + "," + lon;
+      if (first) { piece = { kind, cls, xy: [], first: key }; pieces.push(piece); }
+      piece.xy.push(x, y); piece.last = key;
+    } else piece = null;
+  }, (kind, cls, lat, lon, h, name) => {
+    const [x, y] = grid(lat * 1e-7, lon * 1e-7);
+    points.push({ kind, cls, x, y, h, name });
+  }, (cls, lat, lon, h) => {
+    const [x, y] = grid(lat * 1e-7, lon * 1e-7);
+    spots.push({ cls, x, y, h });
+  });
+  end();
+  return { lines, rings: stitch(pieces), points, spots };
+}
+
+// Pieces of rings into whole rings: each piece goes on with the one of its class that starts where it ends
+function stitch(pieces) {
+  const rings = [], open = new Map();
+  const ring = (xy, cls, outline) => { const a = Float32Array.from(xy); rings.push({ cls, outline, xy: a, box: boxOf(a) }); };
+  for (const p of pieces) {
+    if (p.first === p.last && p.xy.length >= 8) { ring(p.xy, p.cls, p.kind === BM.EDGE && p.cls === 0); continue; }
+    const k = p.cls + ":" + p.first;
+    if (!open.has(k)) open.set(k, []);
+    open.get(k).push(p);
+  }
+  for (const list of open.values()) {
+    for (const p of list) {
+      if (p.used) continue;
+      p.used = true;
+      const xy = p.xy.slice();
+      let last = p.last, outline = p.kind === BM.EDGE && p.cls === 0;
+      for (let guard = 0; last !== p.first && guard < 100000; guard++) {
+        const q = (open.get(p.cls + ":" + last) || []).find(c => !c.used);
+        if (!q) break;
+        q.used = true;
+        for (let i = 2; i < q.xy.length; i++) xy.push(q.xy[i]);
+        last = q.last;
+        outline = outline || (q.kind === BM.EDGE && q.cls === 0);
+      }
+      if (xy.length >= 6) ring(xy, p.cls, outline);
+    }
+  }
+  return rings;
+}
+
+function boxOf(xy) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < xy.length; i += 2) {
+    const x = xy[i], y = xy[i + 1];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return [x0, y0, x1, y1];
+}
+
+// --- The height map (navigate.md 9): blocks of 2.4 km on the NZTM2000 grid, each a base tile of 160 m squares and up
+// to nine fine tiles of 32 m squares, each tile's heights in a code of its own ---
+const T_BASE = 15, T_SUB = 3, T_FINE = 25, T_RATIO = 5, T_MAX = 4095;
+const RUN_BITS = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+const UNIT = [1, 1, 1, 1, 3, 5, 7, 9];
+const START = [[0, 4, 8, 16, 12, 10, 10, 10, 4, 8, 12, 24, 16, 12, 12, 12, 8], [0, 2, 3, 5, 3, 2, 2, 2, 5, 5, 5, 10, 6, 5, 4, 4, 1]];
+const EDGE = 8, AFTER_RUN = 16, MODELS = 17;
+const roughClass = r => r === 0 ? 0 : r < 3 ? 1 : r < 6 ? 2 : r < 11 ? 3 : r < 22 ? 4 : r < 34 ? 5 : r < 45 ? 6 : 7;
+const clamp = v => v < 0 ? 0 : v > T_MAX ? T_MAX : v;
+
+class Topo {
+  constructor(buf) {
+    const b = this.b = new Uint8Array(buf);
+    const g32 = o => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+    this.g24 = o => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16);
+    if (b.length < 64 || String.fromCharCode(b[0], b[1], b[2], b[3]) !== "TNTP" || b[4] !== 1 || b[18] !== T_BASE ||
+        b[19] !== T_SUB || b[22] !== T_FINE || b[5] === 0)
+      throw new Error("that isn't a height map of version 1");
+    this.step = b[5];
+    this.cell = b[6] | (b[7] << 8);
+    this.west = g32(8) | 0; this.north = g32(12) | 0;
+    this.sx = b[16]; this.sy = b[17]; this.across = b[20]; this.down = b[21];
+    this.length = g32(24); this.data = g32(36);
+    if (this.length > b.length || this.cell % T_RATIO || this.data > this.length) throw new Error("the height map is damaged");
+    this.bx = this.across * this.sx; this.by = this.down * this.sy;
+    this.blockM = this.cell * T_BASE;
+    this.fineM = this.cell / T_RATIO;
+    this.blocks = new Map();    // block index -> its tables (null: sea, or none)
+  }
+  // A block's tiles: which fine ones it has, each tile's code (offset, length); null for sea
+  block(bx, by) {
+    if (bx < 0 || by < 0 || bx >= this.bx || by >= this.by) return null;
+    const key = by * this.bx + bx;
+    if (this.blocks.has(key)) return this.blocks.get(key);
+    let out = null;
+    const b = this.b, g24 = this.g24;
+    const sheet = Math.floor(by / this.sy) * this.across + Math.floor(bx / this.sx);
+    const t = 64 + sheet * 4, table = (b[t] | (b[t + 1] << 8) | (b[t + 2] << 16) | (b[t + 3] << 24)) >>> 0;
+    const blocks = this.sx * this.sy, k = (by % this.sy) * this.sx + bx % this.sx;
+    if (table && table <= this.data && this.data - table >= (blocks + 1) * 3) {
+      const at = g24(table + k * 3), end = g24(table + k * 3 + 3);
+      if (at >= this.data && end <= this.length && end > at && end - at >= 4) {
+        const mask = b[at] | (b[at + 1] << 8), len = [b[at + 2] | (b[at + 3] << 8)];
+        let n = 0;
+        for (let i = 0; i < 9; i++) if ((mask >> i) & 1) n++;
+        if (!(mask >> 9) && end - at >= 4 + 2 * n) {
+          let sum = len[0];
+          for (let i = 0, j = 0; i < 9; i++) {
+            let l = 0;
+            if ((mask >> i) & 1) { l = b[at + 4 + 2 * j] | (b[at + 5 + 2 * j] << 8); j++; }
+            len.push(l); sum += l;
+          }
+          if (sum <= end - at - 4 - 2 * n) out = { bx, by, mask, len, codes: at + 4 + 2 * n, tiles: new Map() };
+        }
+      }
+    }
+    this.blocks.set(key, out);
+    return out;
+  }
+  // A tile's heights, row by row from the north, in steps (tile -1 the base tile, 0 to 8 the fine ones): a
+  // Uint16Array of side by side, or null
+  tile(blk, tile) {
+    if (!blk || !blk.len[tile + 1]) return null;
+    if (blk.tiles.has(tile)) return blk.tiles.get(tile);
+    let at = blk.codes;
+    for (let i = 0; i < tile + 1; i++) at += blk.len[i];
+    const out = decodeTile(this.b, at, at + blk.len[tile + 1], tile < 0 ? T_BASE + 1 : T_FINE + 1, tile >= 0);
+    blk.tiles.set(tile, out);
+    return out;
+  }
+}
+
+// A tile's code back into its heights: what topo.c's topo_tile does, with topo_code.h's guesses and models
+function decodeTile(b, at, end, side, fine) {
+  let p = at, cur = 0, left = 0, bad = false;
+  const bit = () => {
+    if (left === 0) {
+      if (p >= end) { bad = true; return 0; }
+      cur = b[p++]; left = 8;
+    }
+    left--;
+    return (cur >> left) & 1;
+  };
+  const bits = n => { let v = 0; while (n-- > 0) v = v * 2 + bit(); return v; };
+  const rice = k => {
+    let q = 0;
+    while (q < 20 && bit()) q++;
+    return q === 20 ? bits(13) : q * (1 << k) + bits(k);
+  };
+  const sum = START[fine ? 1 : 0].slice(), count = new Array(MODELS).fill(4);
+  let run = 0;
+  const kOf = c => { let k = 0; while (count[c] * (1 << k) < sum[c] && k < 12) k++; return k; };
+  const learn = (c, size) => {
+    sum[c] += size > 2047 ? 2047 : size;
+    if (++count[c] >= 32) { sum[c] >>= 1; count[c] >>= 1; }
+  };
+  const countOf = v => v % 2 ? -(v + 1) / 2 : v / 2;
+  const s = new Uint16Array(side * side), last = side - 1;
+  for (let y = 0; y < side; y++) {
+    const r = y * side, u = r - side, u2 = r - 2 * side;
+    let x = 0;
+    if (y === 0) s[x++] = clamp(bits(12));
+    while (x < side) {
+      let guess, model, unit, flat = 0;
+      if (x === 0 || y === 0 || x === last || y === last) {
+        let p1, p2, corner;
+        if (x === 0 || (x === last && y !== 0 && y !== last)) {
+          p1 = s[u + x]; p2 = y >= 2 ? s[u2 + x] : p1; corner = y === last;
+        } else {
+          p1 = s[r + x - 1]; p2 = x >= 2 ? s[r + x - 2] : p1; corner = x === last;
+        }
+        const c = roughClass(3 * Math.abs(p1 - p2));
+        guess = clamp(p1 + Math.trunc(7 * (p1 - p2) / 8));
+        model = EDGE + c; unit = corner ? 1 : UNIT[c];
+      } else {
+        const w = s[r + x - 1], n = s[u + x], nw = s[u + x - 1], ne = s[u + x + 1];
+        const ww = x >= 2 ? s[r + x - 2] : w, nn = y >= 2 ? s[u2 + x] : n;
+        const c = roughClass(Math.abs(w - nw) + Math.abs(n - nw) + Math.abs(ne - n));
+        const g = 14 * w + 9 * n - 4 * nw + 4 * ne - 3 * ww - 4 * nn + 8;
+        guess = g < 0 ? 0 : clamp(g >> 4);
+        model = c; unit = UNIT[c]; flat = w;
+      }
+      if (model !== 0) {
+        const cnt = countOf(rice(kOf(model)));
+        s[r + x++] = clamp(guess + cnt * unit);
+        learn(model, Math.abs(cnt));
+        continue;
+      }
+      // Flat ground inside the tile: a run at that height
+      const room = side - 1 - x;
+      let len = 0, cut = false;
+      while (len < room) {
+        const block = 1 << RUN_BITS[run];
+        if (bit()) {
+          if (len + block > room) len = room;
+          else { len += block; if (run < 31) run++; }
+          continue;
+        }
+        len += bits(RUN_BITS[run]);
+        if (run > 0) run--;
+        cut = true;
+        break;
+      }
+      if (len > room || (cut && len === room)) { bad = true; len = room; cut = false; }
+      while (len-- > 0) s[r + x++] = flat;
+      if (cut) {
+        const down = bit(), size = rice(kOf(AFTER_RUN));
+        s[r + x++] = clamp(down ? flat - size - 1 : flat + size + 1);
+        learn(AFTER_RUN, size);
+      }
+    }
+    if (bad) return null;
+  }
+  return s;
+}
+
+// The contour lines of a tile's heights (marching squares, navigate.md 9.4): segments as x0, y0, x1, y1 in the map's
+// meters, lines every `every` meters, those on a multiple of five times that apart. A sample of s steps stands for
+// s + 1/2, so no corner is ever on a line; a saddle is told by the mean of its four corners. skip(i, j) leaves a
+// square out
+function contours(h, side, x0, y0, cell, step, every, skip) {
+  const lines = [], index = [];
+  const H = i => h[i] * step + step / 2;
+  for (let j = 0; j < side - 1; j++) {
+    for (let i = 0; i < side - 1; i++) {
+      if (skip && skip(i, j)) continue;
+      const a = H(j * side + i), bb = H(j * side + i + 1), c = H((j + 1) * side + i + 1), d = H((j + 1) * side + i);
+      const lo = Math.min(a, bb, c, d), hi = Math.max(a, bb, c, d);
+      let L = Math.ceil(lo / every) * every;
+      if (L > hi) continue;
+      const xa = x0 + i * cell, xb = xa + cell, ya = y0 - j * cell, yb = ya - cell;
+      for (; L < hi; L += every) {
+        const cs = (a > L ? 8 : 0) | (bb > L ? 4 : 0) | (c > L ? 2 : 0) | (d > L ? 1 : 0);
+        if (cs === 0 || cs === 15) continue;
+        const out = L % (5 * every) === 0 ? index : lines;
+        const top = () => [xa + (L - a) / (bb - a) * cell, ya], right = () => [xb, ya - (L - bb) / (c - bb) * cell];
+        const bottom = () => [xa + (L - d) / (c - d) * cell, yb], leftE = () => [xa, ya - (L - a) / (d - a) * cell];
+        const seg = (p, q) => out.push(p[0], p[1], q[0], q[1]);
+        switch (cs) {
+          case 1: case 14: seg(leftE(), bottom()); break;
+          case 2: case 13: seg(bottom(), right()); break;
+          case 3: case 12: seg(leftE(), right()); break;
+          case 4: case 11: seg(top(), right()); break;
+          case 6: case 9: seg(top(), bottom()); break;
+          case 7: case 8: seg(top(), leftE()); break;
+          case 5: case 10: {
+            const above = (a + bb + c + d) / 4 > L;
+            // b and d above (5), a and c (10): joined through the middle when it is above
+            if ((cs === 5) === above) { seg(top(), leftE()); seg(bottom(), right()); }
+            else { seg(top(), right()); seg(leftE(), bottom()); }
+            break;
+          }
+        }
+      }
+    }
+  }
+  return { lines: Float32Array.from(lines), index: Float32Array.from(index) };
+}
+
+// --- The map ---
+const COL = {
+  nodata: "#0b0f12", land: "#151b18", water: "#10304a", shore: "#2d6e9c", river: "#3d8fd1", highway: "#d7d2c4",
+  road: "#9d9a90", track: "#efe6cf", contour: "#70481E", index: "#B07634", text: "#e6eee9", dim: "#9fb0a8",
+  halo: "rgba(10,14,12,0.85)", peak: "#d8d3c6", hut: "#ffb454", town: "#ffffff", trk: "#ff5c8a", wpt: "#ffd23f",
+  fix: "#4da3ff",
+};
+const TILE = 256, RES0 = 0.5, ZMAX = 13;     // a tile's side in CSS pixels; meters a pixel at zoom 0
+const NORTH_ISLAND = [-300000, -500000, 450000, 450000];  // where the view may go (its middle), on the map's grid
+// The two files, fetched and read once for every map on the page (the height map is 6 MB)
+const FILES = new Map();
+function once(key, make) {
+  if (!FILES.has(key)) FILES.set(key, make().catch(e => { FILES.delete(key); throw e; }));
+  return FILES.get(key);
+}
+// What each scale draws (meters a pixel; the radio's scales a little closer in, for a bigger screen)
+const lineClass = r => r <= 40 ? 3 : r <= 200 ? 2 : r <= 1000 ? 1 : 0;     // lines, rings, towns
+const markClass = r => r <= 40 ? 3 : r <= 100 ? 2 : r <= 400 ? 1 : 0;      // peaks, huts, spot heights
+const contourEvery = r => r <= 8 ? 20 : r <= 16 ? 50 : r <= 32 ? 100 : r <= 64 ? 200 : 0;
+
+class TramperMap {
+  // opts: onNoFix() (the ◎ button with nothing to show), onPick(id or null) (a tap on a station, or off them),
+  // key (where the view is kept between visits), bounds ([x0, y0, x1, y1]: where its middle may go)
+  constructor(el, opts = {}) {
+    this.el = el; this.opts = opts;
+    this.key = opts.key || "tmap.view"; this.bounds = opts.bounds || NORTH_ISLAND;
+    el.classList.add("tmap");
+    el.innerHTML = '<canvas></canvas><div class="tm-btns"><button data-a="in" aria-label="Zoom in">+</button>' +
+      '<button data-a="out" aria-label="Zoom out">−</button><button data-a="me" aria-label="The radio">◎</button>' +
+      '<button data-a="full" aria-label="Full screen">⤢</button></div><div class="tm-note"></div>' +
+      '<button class="tm-credit" aria-label="Where the map comes from">' + CREDIT + '</button>' +
+      '<div class="tm-about" hidden><button class="tm-x" aria-label="Close">✕</button>' + CREDITS + '</div>';
+    this.cv = el.querySelector("canvas"); this.ctx = this.cv.getContext("2d");
+    this.credit = el.querySelector(".tm-credit"); this.about = el.querySelector(".tm-about");
+    this.credit.addEventListener("click", () => { this.about.hidden = !this.about.hidden; });
+    el.querySelector(".tm-x").addEventListener("click", () => { this.about.hidden = true; });
+    this.note = el.querySelector(".tm-note");
+    this.base = null; this.topo = null;
+    this.tiles = new Map(); this.queue = []; this.cont = new Map();
+    this.view = this.restore();
+    this.restored = !!this.view;
+    if (!this.view) this.view = { x: 60000, y: -50000, r: 900 };      // the North Island, near enough
+    this.over = { tracks: [], waypoints: [], fix: null, stations: [], sel: null };
+    this.ptrs = new Map(); this.widths = new Map();
+    this.dirty = true; this.frame = 0;
+    this.bind();
+    this.resize();
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.resize()).observe(el);
+    else addEventListener("resize", () => this.resize());
+  }
+
+  // The two files: the basemap first (the map is there at once), then the height map's 6 MB (the contour lines)
+  async load(baseUrl, topoUrl) {
+    this.say("Loading the map…");
+    try {
+      this.base = await once("base " + baseUrl, async () => readBasemap(await (await this.fetchOk(baseUrl)).arrayBuffer()));
+      // A first look with no day picked: where the radio is, else the whole North Island
+      const o = this.base.rings.find(g => g.outline);
+      if (!this.restored && !this.over.tracks.length && !this.fitted) {
+        if (this.over.fix) this.center(this.over.fix[0], this.over.fix[1], 32);
+        else if (o) this.fitBox(...o.box, 5000);
+      }
+      this.flush(); this.say("");
+    } catch (e) { this.say("No map: " + e.message); return; }
+    try {
+      this.say("Loading the contour lines…");
+      this.topo = await once("topo " + topoUrl, async () => new Topo(await (await this.fetchOk(topoUrl)).arrayBuffer()));
+      this.flush(); this.say("");
+    } catch (e) { this.say("No contour lines: " + e.message); }
+  }
+  async fetchOk(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(r.status === 404 ? "the Pi has no " + url.split("/").pop() : "HTTP " + r.status);
+    return r;
+  }
+  say(t) { this.note.textContent = t; this.note.hidden = !t; }
+
+  // What goes on top: tracks as lists of [lat, lon, new segment] (1e-7 degree), waypoints {lat, lon, name} (1e-7
+  // degree), the radio's fix {lat, lon} (degrees) or null; APRS stations {id, name, lat, lon (degrees), icon (a
+  // picture: an emoji or a character), code (the symbol's, when there's no picture), overlay, color, faded, course
+  // (degrees, while it moves), trail [[lat, lon], ...]} and the one picked (sel: its id)
+  setOverlay(o) {
+    if (o.tracks) {
+      this.over.tracks = o.tracks.map(t => {
+        const xy = new Float32Array(t.length * 2), brk = new Uint8Array(t.length);
+        t.forEach((p, i) => { const g = grid(p[0] * 1e-7, p[1] * 1e-7); xy[2 * i] = g[0]; xy[2 * i + 1] = g[1]; brk[i] = p[2] ? 1 : 0; });
+        return { xy, brk, box: boxOf(xy) };
+      });
+    }
+    if (o.waypoints) this.over.waypoints = o.waypoints.map(w => { const g = grid(w.lat * 1e-7, w.lon * 1e-7); return { x: g[0], y: g[1], name: w.name }; });
+    if ("fix" in o) this.over.fix = o.fix ? grid(o.fix.lat, o.fix.lon) : null;
+    if (o.stations) {
+      const on = g => isFinite(g[0]) && isFinite(g[1]) && Math.abs(g[0]) < 3e6 && Math.abs(g[1]) < 3e6;
+      this.over.stations = [];
+      for (const st of o.stations) {
+        if (st.lat === null || st.lat === undefined) continue;
+        const g = grid(st.lat, st.lon), xy = [];
+        if (!on(g)) continue;           // far off the map (the grid is New Zealand's)
+        for (const p of st.trail || []) { const q = grid(p[0], p[1]); if (on(q)) xy.push(q[0], q[1]); }
+        this.over.stations.push(Object.assign({}, st, { x: g[0], y: g[1], xy }));
+      }
+      // Drawn in an order that doesn't change as they're heard again (the page's list's does, the one heard last at
+      // its top): the faded under the rest, then by name, the first on top. So where pictures overlap, the same one
+      // stays on top rather than the one heard last
+      this.over.stations.sort((a, b) => (b.faded ? 1 : 0) - (a.faded ? 1 : 0) || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
+    }
+    if ("sel" in o) this.over.sel = o.sel;
+    this.dirty = true; this.kick();
+  }
+  // Zoom to the tracks (and waypoints), or to the fix
+  fit() {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
+    for (const t of this.over.tracks) { add(t.box[0], t.box[1]); add(t.box[2], t.box[3]); }
+    for (const w of this.over.waypoints) add(w.x, w.y);
+    const st = this.over.stations;
+    for (const s of st) add(s.x, s.y);
+    if ((x0 === Infinity || st.length) && this.over.fix) add(...this.over.fix);
+    if (x0 === Infinity) return false;
+    if (st.length) {                    // stations: at least 3 km across, so one alone isn't the whole screen
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = Math.max((x1 - x0) / 2, 1500), hy = Math.max((y1 - y0) / 2, 1500);
+      x0 = cx - hx; x1 = cx + hx; y0 = cy - hy; y1 = cy + hy;
+      this.fitBox(x0, y0, x1, y1, 4000, [44, 40, 96, 56]);     // their pictures and names clear of the buttons
+    } else this.fitBox(x0, y0, x1, y1, 400, [30, 30, 80, 44]);  // a track clear of the buttons and the scale
+    return true;
+  }
+  // The view on a box of the grid, the box within the screen less pad ([left, top, right, bottom] pixels)
+  fitBox(x0, y0, x1, y1, most, pad = [30, 30, 30, 30]) {
+    const w = this.w || 360, h = this.h || 400, fw = Math.max(w - pad[0] - pad[2], 50), fh = Math.max(h - pad[1] - pad[3], 50);
+    const r = Math.min(Math.max((x1 - x0) / fw, (y1 - y0) / fh, 2), most);
+    const dx = (pad[0] + (w - pad[2])) / 2 - w / 2, dy = (pad[1] + (h - pad[3])) / 2 - h / 2;
+    this.view = { x: (x0 + x1) / 2 - dx * r, y: (y0 + y1) / 2 + dy * r, r };
+    this.fitted = true;                 // (the first look, once the basemap is in, leaves this view alone)
+    this.moved();
+  }
+  // A view asked for (a station shown, the radio): the first look, once the basemap is in, leaves it alone too
+  center(x, y, r) { this.view = { x, y, r: r || this.view.r }; this.fitted = true; this.moved(); }
+
+  // --- The canvas ---
+  resize() {
+    const w = this.el.clientWidth, h = this.el.clientHeight;
+    if (!w || !h) return;
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.w = w; this.h = h;
+    this.cv.width = Math.round(w * this.dpr); this.cv.height = Math.round(h * this.dpr);
+    this.cv.style.width = w + "px"; this.cv.style.height = h + "px";
+    if (this.tdpr !== this.dpr) { this.tdpr = this.dpr; this.flush(); }
+    this.dirty = true; this.kick();
+  }
+  flush() { this.tiles.clear(); this.queue = []; this.dirty = true; this.kick(); }
+  kick() { if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); }); }
+  moved() {
+    const v = this.view;
+    v.r = Math.min(Math.max(v.r, RES0), RES0 * Math.pow(2, ZMAX));
+    const b = this.bounds;
+    v.x = Math.min(Math.max(v.x, b[0]), b[2]); v.y = Math.min(Math.max(v.y, b[1]), b[3]);
+    this.dirty = true; this.kick();
+    clearTimeout(this.saveT); this.saveT = setTimeout(() => this.save(), 500);
+  }
+  save() { try { localStorage.setItem(this.key, JSON.stringify(this.view)); } catch (e) { /* no storage here */ } }
+  restore() {
+    try { const v = JSON.parse(localStorage.getItem(this.key)); return v && isFinite(v.x) && isFinite(v.r) ? v : null; }
+    catch (e) { return null; }
+  }
+  // Screen pixels (CSS) of a point on the map, and back
+  sx(x) { return (x - this.view.x) / this.view.r + this.w / 2; }
+  sy(y) { return (this.view.y - y) / this.view.r + this.h / 2; }
+  mx(px) { return this.view.x + (px - this.w / 2) * this.view.r; }
+  my(py) { return this.view.y - (py - this.h / 2) * this.view.r; }
+
+  draw() {
+    if (!this.w) return;
+    const ctx = this.ctx, v = this.view, d = this.dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = COL.nodata; ctx.fillRect(0, 0, this.cv.width, this.cv.height);
+    if (this.base) {
+      const z = Math.max(0, Math.min(ZMAX, Math.round(Math.log2(v.r / RES0)))), tr = RES0 * Math.pow(2, z), T = TILE * tr;
+      const x0 = this.mx(0), x1 = this.mx(this.w), y0 = this.my(this.h), y1 = this.my(0);
+      const want = [];
+      for (let ty = Math.floor(y0 / T); ty <= Math.floor(y1 / T); ty++)
+        for (let tx = Math.floor(x0 / T); tx <= Math.floor(x1 / T); tx++) want.push([tx, ty]);
+      // Tiles not drawn yet: those of the next zoom out stand in, scaled, until they are
+      for (const [tx, ty] of want) {
+        const t = this.tiles.get(z + "/" + tx + "/" + ty);
+        if (t && t.done) { this.blit(t, tx, ty, T); continue; }
+        if (!t) this.ask(z, tx, ty);
+        for (const dz of [1, 2, -1]) {
+          const zz = z + dz;
+          if (zz < 0 || zz > ZMAX) continue;
+          const TT = TILE * RES0 * Math.pow(2, zz);
+          const p = this.tiles.get(zz + "/" + Math.floor(tx * T / TT) + "/" + Math.floor(ty * T / TT));
+          if (p && p.done) { ctx.save(); this.clipTo(tx, ty, T); this.blit(p, Math.floor(tx * T / TT), Math.floor(ty * T / TT), TT); ctx.restore(); break; }
+        }
+      }
+      this.work(z, want);
+    }
+    // The radio's tracks and the stations' trails, then the map's marks and names over them (the stations' and the
+    // waypoints' first), then the waypoints, the stations and the radio's position on top
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    this.tracks();
+    this.trails();
+    if (this.base || this.over.stations.length) this.marks();
+    this.pins();
+    this.scale();
+    this.dirty = false;
+  }
+  clipTo(tx, ty, T) {
+    const ctx = this.ctx, d = this.dpr;
+    const xa = Math.round(this.sx(tx * T) * d), xb = Math.round(this.sx((tx + 1) * T) * d);
+    const ya = Math.round(this.sy((ty + 1) * T) * d), yb = Math.round(this.sy(ty * T) * d);
+    ctx.beginPath(); ctx.rect(xa, ya, xb - xa, yb - ya); ctx.clip();
+  }
+  blit(t, tx, ty, T) {
+    const d = this.dpr;
+    const xa = Math.round(this.sx(tx * T) * d), xb = Math.round(this.sx((tx + 1) * T) * d);
+    const ya = Math.round(this.sy((ty + 1) * T) * d), yb = Math.round(this.sy(ty * T) * d);
+    this.ctx.drawImage(t.cv, xa, ya, xb - xa, yb - ya);
+  }
+  ask(z, tx, ty) {
+    const key = z + "/" + tx + "/" + ty;
+    this.tiles.set(key, { z, tx, ty, done: false, used: performance.now() });
+    this.queue.push(key);
+  }
+  // Tiles drawn a few at a time, the ones in view first; old ones dropped past a hundred or so
+  work(z, want) {
+    const inView = new Set(want.map(([tx, ty]) => z + "/" + tx + "/" + ty));
+    this.queue = this.queue.filter(k => {
+      if (inView.has(k)) return true;
+      const t = this.tiles.get(k);
+      if (t && !t.done) this.tiles.delete(k);     // gone from view before it was drawn
+      return false;
+    });
+    const t0 = performance.now();
+    let drawn = 0;
+    while (this.queue.length && performance.now() - t0 < 14) {
+      const key = this.queue.shift(), t = this.tiles.get(key);
+      if (t) { this.render(t); drawn++; }
+    }
+    const now = performance.now();
+    for (const k of inView) { const t = this.tiles.get(k); if (t) t.used = now; }
+    if (this.tiles.size > 120) {
+      const old = [...this.tiles.entries()].filter(e => e[1].done).sort((a, b) => a[1].used - b[1].used);
+      for (const [k] of old.slice(0, this.tiles.size - 100)) this.tiles.delete(k);
+    }
+    if (this.queue.length || drawn) this.kick();
+  }
+
+  // --- A tile: the water, the contour lines, then the lines, as the radio draws them ---
+  render(t) {
+    const r = RES0 * Math.pow(2, t.z), T = TILE * r, d = this.tdpr, px = Math.round(TILE * d);
+    const cv = t.cv || (t.cv = document.createElement("canvas"));
+    cv.width = cv.height = px;
+    const ctx = cv.getContext("2d"), k = d / r, X0 = t.tx * T, Y1 = (t.ty + 1) * T;
+    const box = [X0, Y1 - T, X0 + T, Y1], pad = 30 * r;
+    const near = b => b[2] >= box[0] - pad && b[0] <= box[2] + pad && b[3] >= box[1] - pad && b[1] <= box[3] + pad;
+    ctx.fillStyle = COL.nodata; ctx.fillRect(0, 0, px, px);
+    ctx.setTransform(k, 0, 0, -k, -X0 * k, Y1 * k);
+    const lc = lineClass(r), B = this.base;
+    // The water: the region's outline is land, then the sea, the lakes and the wide rivers inside an odd number of
+    // rings
+    const rings = B.rings.filter(g => g.cls <= lc && near(g.box));
+    const ringPath = list => {
+      const p = new Path2D();
+      for (const g of list) {
+        p.moveTo(g.xy[0], g.xy[1]);
+        for (let i = 2; i < g.xy.length; i += 2) p.lineTo(g.xy[i], g.xy[i + 1]);
+        p.closePath();
+      }
+      return p;
+    };
+    const outline = rings.filter(g => g.outline);
+    if (outline.length) { ctx.fillStyle = COL.land; ctx.fill(ringPath(outline), "nonzero"); }
+    if (rings.length) { ctx.fillStyle = COL.water; ctx.fill(ringPath(rings), "evenodd"); }
+    // The contour lines, over the land and under everything else
+    const every = this.topo ? contourEvery(r) : 0;
+    if (every) this.contourTile(ctx, box, r, every);
+    // The lines
+    const stroke = (kinds, maxCls, color, width, dash, cap) => {
+      const p = new Path2D();
+      let any = false;
+      for (const l of B.lines) {
+        if (!kinds.includes(l.kind) || l.cls > maxCls || !near(l.box)) continue;
+        for (let s = 0; s < l.start.length; s++) {
+          const a = l.start[s], b = s + 1 < l.start.length ? l.start[s + 1] : l.n;
+          p.moveTo(l.xy[2 * a], l.xy[2 * a + 1]);
+          for (let i = a + 1; i < b; i++) p.lineTo(l.xy[2 * i], l.xy[2 * i + 1]);
+        }
+        any = true;
+      }
+      if (!any) return;
+      ctx.strokeStyle = color; ctx.lineWidth = width * r; ctx.setLineDash(dash ? dash.map(v => v * r) : []);
+      ctx.lineCap = cap || "round"; ctx.lineJoin = "round";
+      ctx.stroke(p);
+    };
+    stroke([BM.COAST, BM.LAKE], lc, COL.shore, 0.8);
+    stroke([BM.RIVER], Math.min(lc, 1), COL.river, r < 100 ? 1.6 : 1.1);
+    if (lc >= 2) stroke([BM.RIVER], 3, COL.river, r < 20 ? 1.1 : 0.8);
+    stroke([BM.ROAD], lc, COL.road, 1.2, [4, 3], "butt");
+    stroke([BM.HIGHWAY], lc, COL.highway, r < 200 ? 1.8 : 1.2);
+    stroke([BM.TRACK], Math.min(lc, 2), COL.track, r < 50 ? 1.8 : 1.3, [3, 2.5], "butt");
+    if (lc >= 3) stroke([BM.TRACK], 3, COL.track, 1.2, [2, 2.5], "butt");
+    ctx.setLineDash([]);
+    t.done = true;
+    this.dirty = true;
+  }
+  contourTile(ctx, box, r, every) {
+    const tp = this.topo, bm = tp.blockM, fine = r <= 16;
+    const bx0 = Math.floor((box[0] + OX - tp.west) / bm), bx1 = Math.floor((box[2] + OX - tp.west) / bm);
+    const by0 = Math.floor((tp.north - (box[3] + OY)) / bm), by1 = Math.floor((tp.north - (box[1] + OY)) / bm);
+    const lines = new Path2D(), index = new Path2D();
+    const add = (p, seg) => { for (let i = 0; i < seg.length; i += 4) { p.moveTo(seg[i], seg[i + 1]); p.lineTo(seg[i + 2], seg[i + 3]); } };
+    for (let by = Math.max(0, by0 - 1); by <= Math.min(tp.by - 1, by1); by++) {
+      for (let bx = Math.max(0, bx0); bx <= Math.min(tp.bx - 1, bx1 + 1); bx++) {
+        const blk = tp.block(bx, by);
+        if (!blk) continue;
+        for (const seg of this.blockContours(blk, every, fine)) { add(lines, seg.lines); add(index, seg.index); }
+      }
+    }
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.setLineDash([]);
+    ctx.strokeStyle = COL.contour; ctx.lineWidth = (r <= 4 ? 1.1 : 0.9) * r; ctx.stroke(lines);
+    ctx.strokeStyle = COL.index; ctx.lineWidth = (r <= 4 ? 1.6 : 1.3) * r; ctx.stroke(index);
+  }
+  // A block's contour lines at an interval: the fine tiles' where it has them (and fine is wanted), the base tile's
+  // elsewhere; kept for the next tile that needs them
+  blockContours(blk, every, fine) {
+    const key = blk.by * this.topo.bx + blk.bx + ":" + every + ":" + (fine ? 1 : 0);
+    let out = this.cont.get(key);
+    if (out) return out;
+    const tp = this.topo, x0 = tp.west + blk.bx * tp.blockM - OX, y0 = tp.north - blk.by * tp.blockM - OY;
+    out = [];
+    const mask = fine ? blk.mask : 0;
+    const base = tp.tile(blk, -1);
+    if (base) out.push(contours(base, T_BASE + 1, x0, y0, tp.cell, tp.step, every,
+      mask ? (i, j) => (mask >> (3 * Math.floor(j / T_RATIO) + Math.floor(i / T_RATIO))) & 1 : null));
+    for (let f = 0; f < 9 && mask; f++) {
+      if (!((mask >> f) & 1)) continue;
+      const h = tp.tile(blk, f);
+      if (!h) continue;
+      const fx = x0 + (f % 3) * T_FINE * tp.fineM, fy = y0 - Math.floor(f / 3) * T_FINE * tp.fineM;
+      out.push(contours(h, T_FINE + 1, fx, fy, tp.fineM, tp.step, every, null));
+    }
+    if (this.cont.size > 3000) this.cont.clear();
+    this.cont.set(key, out);
+    return out;
+  }
+
+  // --- On top, every frame: the points' symbols, then their names where they fit (clear of each other, the symbols,
+  // the buttons and the scale), the waypoints' names first ---
+  marks() {
+    const ctx = this.ctx, v = this.view, B = this.base, lc = lineClass(v.r), mc = markClass(v.r), W = this.w, H = this.h;
+    const x0 = this.mx(-40), x1 = this.mx(W + 40), y0 = this.my(H + 20), y1 = this.my(-20);
+    const cw = this.credit.offsetWidth + 12, ch = this.credit.offsetHeight + 8;
+    const placed = [[W - 64, 0, W, 250], [0, H - 36, 230, H], [W - cw, H - ch, W, H]];
+    const free = (a, b, c, d) => {
+      if (a < 2 || b < 2 || c > W - 2 || d > H - 2) return false;
+      for (const p of placed) if (a < p[2] && c > p[0] && b < p[3] && d > p[1]) return false;
+      return true;
+    };
+    const width = (text, font) => {
+      const key = font + text;
+      let w = this.widths.get(key);
+      if (w === undefined) { ctx.font = font; w = ctx.measureText(text).width; this.widths.set(key, w); }
+      return w;
+    };
+    let names = [];
+    const name = (text, px, py, font, color, how, key) => names.push({ text, px, py, font, color, how, key });
+    const inView = p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+    // Each name in turn where it fits: beside its mark (a waypoint's to the right or left, a town's and a peak's
+    // above or below, a hut's below or above)
+    const tries = { side: [[8, 4, 0], [-8, 4, 1]], above: [[0, -7, 0.5], [0, 15, 0.5]], below: [[0, 15, 0.5], [0, -7, 0.5]],
+      station: [[17, 4, 0], [-17, 4, 1], [0, -19, 0.5], [0, 28, 0.5]] };
+    // A name with a key tries where it was on the last frame first (last: key -> {i: which try, k: its turn}), and
+    // where it goes now is kept (in now)
+    const place = (last, now) => {
+      ctx.lineJoin = "round";
+      for (const n of names) {
+        const w = width(n.text, n.font), tr = tries[n.how], had = last && n.key !== undefined && last.get(n.key);
+        const order = (had ? [had.i] : []).concat([...tr.keys()].filter(i => !had || i !== had.i));
+        for (const i of order) {
+          const [dx, dy, c] = tr[i], x = n.px + dx - w * c, y = n.py + dy;
+          if (!free(x - 2, y - 10, x + w + 2, y + 3)) continue;
+          placed.push([x - 2, y - 10, x + w + 2, y + 3]);
+          if (now && n.key !== undefined) now.set(n.key, { i, k: now.size });
+          ctx.font = n.font; ctx.lineWidth = 3; ctx.strokeStyle = COL.halo; ctx.strokeText(n.text, x, y);
+          ctx.fillStyle = n.color; ctx.fillText(n.text, x, y);
+          break;
+        }
+      }
+      names = [];
+    };
+    // The map's own marks in view. With stations on it their places are kept first, so no station's name goes over
+    // one (the GPS page's waypoint names may: they come first there)
+    const pts = B ? B.points.filter(p => (p.kind === BM.TOWN ? p.cls <= lc : p.cls <= mc) && inView(p)) : [];
+    const box = p => [this.sx(p.x) - 5, this.sy(p.y) - 5, this.sx(p.x) + 5, this.sy(p.y) + 5];
+    if (this.over.stations.length) for (const p of pts) placed.push(box(p));
+    // The stations' names first, each beside its picture, none over another's. Where two want the same room, which
+    // gets it doesn't follow the list's order (the one heard last first, so it changes as they're heard again, and
+    // the names swapped and blinked): the one picked first, the faded last, those named on the last frame before the
+    // rest, as they were then, the rest by name. Each tries its last frame's place first, so names stay where they
+    // are while they fit, panning and zooming too
+    const st = this.over.stations.filter(s => { const px = this.sx(s.x), py = this.sy(s.y);
+      return px > -20 && py > -20 && px < W + 20 && py < H + 20; });
+    for (const s of st) placed.push([this.sx(s.x) - 13, this.sy(s.y) - 13, this.sx(s.x) + 13, this.sy(s.y) + 13]);
+    if (this.over.fix) { const fx = this.sx(this.over.fix[0]), fy = this.sy(this.over.fix[1]); placed.push([fx - 10, fy - 10, fx + 10, fy + 10]); }
+    const last = this.named || new Map(), named = new Map(), turn = s => (last.get(s.id) || { k: Infinity }).k;
+    st.sort((a, b) => (b.id === this.over.sel) - (a.id === this.over.sel) || (a.faded ? 1 : 0) - (b.faded ? 1 : 0) ||
+      turn(a) - turn(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const s of st) name(s.name, this.sx(s.x), this.sy(s.y), "600 12px system-ui, sans-serif", s.faded ? COL.dim : COL.text, "station", s.id);
+    place(last, named);
+    this.named = named;
+    if (!B) return;
+    // The radio's waypoints' names next: they may cover the map's own marks
+    for (const w of this.over.waypoints) {
+      if (!inView(w)) continue;
+      placed.push([this.sx(w.x) - 6, this.sy(w.y) - 6, this.sx(w.x) + 6, this.sy(w.y) + 6]);
+      if (w.name) name(w.name, this.sx(w.x), this.sy(w.y), "600 12px system-ui, sans-serif", COL.wpt, "side");
+    }
+    place();
+    ctx.lineWidth = 1.4;
+    for (const p of pts) {
+      const px = this.sx(p.x), py = this.sy(p.y);
+      if (!this.over.stations.length) placed.push(box(p));
+      if (p.kind === BM.TOWN) {
+        ctx.strokeStyle = COL.town; ctx.beginPath(); ctx.arc(px, py, p.cls === 0 ? 4 : 3, 0, 7); ctx.stroke();
+        name(p.name, px, py, (p.cls <= 1 ? "600 13px" : "12px") + " system-ui, sans-serif", COL.town, "above");
+      } else if (p.kind === BM.PEAK) {
+        ctx.fillStyle = COL.peak; ctx.beginPath(); ctx.moveTo(px, py - 4); ctx.lineTo(px + 4, py + 3); ctx.lineTo(px - 4, py + 3); ctx.fill();
+        name(p.name ? p.name + " " + p.h : String(p.h), px, py, "11px system-ui, sans-serif", COL.peak, "above");
+      } else if (p.kind === BM.HUT) {
+        ctx.fillStyle = COL.hut; ctx.beginPath();
+        ctx.moveTo(px - 4, py + 3); ctx.lineTo(px - 4, py - 1); ctx.lineTo(px, py - 5); ctx.lineTo(px + 4, py - 1); ctx.lineTo(px + 4, py + 3);
+        ctx.closePath(); ctx.fill();
+        name(p.name, px, py, "11px system-ui, sans-serif", COL.hut, "below");
+      }
+    }
+    place();
+    // The spot heights where theirs fit: a dot and the height beside it, dim
+    if (mc >= 2) {
+      const font = "10px system-ui, sans-serif";
+      ctx.font = font;
+      for (const sp of B.spots) {
+        if (sp.cls > mc || !inView(sp)) continue;
+        const px = this.sx(sp.x), py = this.sy(sp.y), t = String(sp.h), w = width(t, font);
+        if (!free(px - 2, py - 8, px + 6 + w, py + 5)) continue;
+        placed.push([px - 2, py - 8, px + 6 + w, py + 5]);
+        ctx.fillStyle = COL.dim; ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+        ctx.lineWidth = 3; ctx.strokeStyle = COL.halo; ctx.strokeText(t, px + 4, py + 4); ctx.fillText(t, px + 4, py + 4);
+      }
+    }
+  }
+  // The radio's tracks
+  tracks() {
+    const ctx = this.ctx;
+    for (const t of this.over.tracks) {
+      ctx.beginPath();
+      for (let i = 0; i < t.xy.length / 2; i++) {
+        const x = this.sx(t.xy[2 * i]), y = this.sy(t.xy[2 * i + 1]);
+        if (i === 0 || t.brk[i]) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(0,0,0,0.55)"; ctx.lineWidth = 5.5; ctx.stroke();
+      ctx.strokeStyle = COL.trk; ctx.lineWidth = 3; ctx.stroke();
+      if (t.xy.length >= 2) {
+        const end = t.xy.length - 2;
+        for (const [i, c] of [[0, "#5cd65c"], [end, "#ff3b3b"]]) {
+          ctx.beginPath(); ctx.arc(this.sx(t.xy[i]), this.sy(t.xy[i + 1]), 5, 0, 7);
+          ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = "#0b0f12"; ctx.stroke();
+        }
+      }
+    }
+  }
+  // The stations' trails: where each has been in the time shown, dashed, in its colour
+  trails() {
+    const ctx = this.ctx;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    for (const s of this.over.stations) {
+      const n = s.xy.length / 2;
+      if (!n || (n === 1 && Math.hypot(s.xy[0] - s.x, s.xy[1] - s.y) < 1)) continue;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const X = this.sx(s.xy[2 * i]), Y = this.sy(s.xy[2 * i + 1]);
+        if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y);
+      }
+      ctx.lineTo(this.sx(s.x), this.sy(s.y));
+      ctx.globalAlpha = s.faded ? 0.45 : 0.9;
+      ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = 4.5; ctx.stroke();
+      ctx.setLineDash([6, 4]); ctx.strokeStyle = s.color; ctx.lineWidth = 2.2; ctx.stroke(); ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+  }
+  // A station's picture: a dark disc ringed in its colour (how it was heard), its symbol's picture (or code) in it, an
+  // overlay's letter on a tag, an arrow the way it's going, a white ring when it's the one picked
+  station(s) {
+    const ctx = this.ctx, px = this.sx(s.x), py = this.sy(s.y);
+    if (px < -30 || py < -30 || px > this.w + 30 || py > this.h + 30) return;
+    ctx.globalAlpha = s.faded ? 0.6 : 1;
+    if (s.course) {
+      const a = (s.course - 90) * Math.PI / 180, pt = (r, da) => [px + Math.cos(a + da) * r, py + Math.sin(a + da) * r];
+      ctx.beginPath(); ctx.moveTo(...pt(21, 0)); ctx.lineTo(...pt(12, -0.5)); ctx.lineTo(...pt(12, 0.5)); ctx.closePath();
+      ctx.fillStyle = s.color; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,0.7)"; ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(px, py, 12, 0, 7); ctx.fillStyle = "rgba(14,19,23,0.93)"; ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = s.color; ctx.stroke();
+    if (s.id === this.over.sel) { ctx.beginPath(); ctx.arc(px, py, 16.5, 0, 7); ctx.lineWidth = 2.5; ctx.strokeStyle = "#fff"; ctx.stroke(); }
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff";
+    if (s.icon) { ctx.font = '14px system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif'; ctx.fillText(s.icon, px, py + 1); }
+    else { ctx.font = "700 12px system-ui, sans-serif"; ctx.fillText(s.code || "•", px, py + 0.5); }
+    if (s.overlay) {
+      ctx.beginPath(); ctx.arc(px + 9, py + 9, 6.5, 0, 7); ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.font = "800 9px system-ui, sans-serif"; ctx.fillStyle = "#0b0f12"; ctx.fillText(s.overlay, px + 9, py + 9.5);
+    }
+    ctx.textAlign = "start"; ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1;
+  }
+  // The one nearest a point on the screen, within a finger's reach: a station, or null
+  stationAt(px, py) {
+    let best = null, d0 = 24;
+    for (const s of this.over.stations) {     // the nearest; of two as near, the one drawn over the other
+      const d = Math.hypot(this.sx(s.x) - px, this.sy(s.y) - py);
+      if (d < d0 || (best && d === d0)) { d0 = d; best = s; }
+    }
+    return best;
+  }
+  // The radio's waypoints, the stations (the one picked on top) and the radio's position
+  pins() {
+    const ctx = this.ctx;
+    for (const w of this.over.waypoints) {
+      ctx.beginPath(); ctx.arc(this.sx(w.x), this.sy(w.y), 4.5, 0, 7);
+      ctx.fillStyle = COL.wpt; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0b0f12"; ctx.stroke();
+    }
+    const sel = this.over.sel;
+    for (const s of this.over.stations) if (s.id !== sel) this.station(s);
+    for (const s of this.over.stations) if (s.id === sel) this.station(s);
+    if (this.over.fix) {
+      const [x, y] = this.over.fix, px = this.sx(x), py = this.sy(y);
+      ctx.beginPath(); ctx.arc(px, py, 11, 0, 7); ctx.fillStyle = "rgba(77,163,255,0.22)"; ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, 6, 0, 7); ctx.fillStyle = COL.fix; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = "#fff"; ctx.stroke();
+    }
+  }
+  scale() {
+    const ctx = this.ctx, r = this.view.r;
+    const nice = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000];
+    const m = nice.find(n => n / r >= 60) || 200000, px = m / r, x = 12, y = this.h - 14;
+    ctx.lineWidth = 4; ctx.strokeStyle = COL.halo; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + px, y); ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = COL.text; ctx.stroke();
+    ctx.font = "600 11px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = COL.halo;
+    const txt = m >= 1000 ? m / 1000 + " km" : m + " m";
+    ctx.strokeText(txt, x, y - 6); ctx.fillStyle = COL.text; ctx.fillText(txt, x, y - 6);
+    const every = this.topo ? contourEvery(Math.pow(2, Math.round(Math.log2(r / RES0))) * RES0) : 0;
+    if (every) {
+      const c = "contours every " + every + " m", at = x + ctx.measureText(txt).width + 8;
+      ctx.font = "11px system-ui, sans-serif";
+      ctx.strokeText(c, at, y - 6); ctx.fillStyle = COL.dim; ctx.fillText(c, at, y - 6);
+    }
+  }
+
+  // --- Hands: drag, pinch, scroll, double-tap; the buttons ---
+  bind() {
+    const cv = this.cv;
+    cv.style.touchAction = "none";
+    for (const ev of ["gesturestart", "gesturechange"]) this.el.addEventListener(ev, e => e.preventDefault());
+    const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    let last = null, tap = null, press = null;
+    const pinch = () => {
+      const p = [...this.ptrs.values()];
+      if (p.length < 2) return null;
+      return { x: (p[0][0] + p[1][0]) / 2, y: (p[0][1] + p[1][1]) / 2, d: Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) };
+    };
+    cv.addEventListener("pointerdown", e => {
+      cv.setPointerCapture(e.pointerId);
+      if (e.pointerType === "mouse") cv.style.cursor = "grabbing";
+      this.ptrs.set(e.pointerId, pos(e));
+      last = pinch() || { x: pos(e)[0], y: pos(e)[1], d: 0 };
+      const now = performance.now(), [px, py] = pos(e);
+      press = this.ptrs.size === 1 ? { id: e.pointerId, t: now, x: px, y: py } : null;
+      if (this.ptrs.size === 1 && tap && now - tap.t < 320 && Math.hypot(px - tap.x, py - tap.y) < 30) {
+        this.zoomAt(px, py, 0.5); tap = null; press = null;
+      } else if (this.ptrs.size === 1) tap = { t: now, x: px, y: py };
+    });
+    cv.addEventListener("pointermove", e => {
+      if (!this.ptrs.has(e.pointerId)) {
+        // A mouse over the map: a hand over a station that can be picked
+        if (e.pointerType === "mouse" && this.opts.onPick) {
+          const [px, py] = pos(e);
+          cv.style.cursor = this.stationAt(px, py) ? "pointer" : "";
+        }
+        return;
+      }
+      this.ptrs.set(e.pointerId, pos(e));
+      if (press && Math.hypot(pos(e)[0] - press.x, pos(e)[1] - press.y) > 8) press = null;
+      const now = pinch() || { x: pos(e)[0], y: pos(e)[1], d: 0 };
+      if (last) {
+        const v = this.view;
+        if (now.d && last.d) {
+          const k = last.d / now.d, mx = this.mx(last.x), my = this.my(last.y);
+          v.r *= k;
+          v.x = mx - (now.x - this.w / 2) * v.r; v.y = my + (now.y - this.h / 2) * v.r;
+        } else {
+          v.x -= (now.x - last.x) * v.r; v.y += (now.y - last.y) * v.r;
+        }
+        if (Math.hypot(now.x - last.x, now.y - last.y) > 2) tap = tap && Math.hypot(now.x - tap.x, now.y - tap.y) < 30 ? tap : null;
+        this.moved();
+      }
+      last = now;
+    });
+    const up = e => {
+      if (e.type === "pointerup" && press && press.id === e.pointerId && performance.now() - press.t < 500 && this.opts.onPick) {
+        const s = this.stationAt(press.x, press.y);
+        this.opts.onPick(s ? s.id : null);
+      }
+      press = null;
+      this.ptrs.delete(e.pointerId);
+      if (e.pointerType === "mouse") cv.style.cursor = "";
+      last = pinch() || (this.ptrs.size ? { x: [...this.ptrs.values()][0][0], y: [...this.ptrs.values()][0][1], d: 0 } : null);
+    };
+    cv.addEventListener("pointerup", up);
+    cv.addEventListener("pointercancel", up);
+    cv.addEventListener("wheel", e => {
+      e.preventDefault();
+      const [px, py] = pos(e);
+      this.zoomAt(px, py, Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025)));
+    }, { passive: false });
+    this.el.querySelector(".tm-btns").addEventListener("click", e => {
+      const a = e.target.closest("button");
+      if (!a) return;
+      if (a.dataset.a === "in") this.zoomAt(this.w / 2, this.h / 2, 0.5);
+      else if (a.dataset.a === "out") this.zoomAt(this.w / 2, this.h / 2, 2);
+      else if (a.dataset.a === "me") {
+        if (this.over.fix) this.center(this.over.fix[0], this.over.fix[1], Math.min(this.view.r, 8));
+        else if (!this.fit() && this.opts.onNoFix) this.opts.onNoFix();
+      } else if (a.dataset.a === "full") {
+        const on = this.el.classList.toggle("tm-full");
+        a.textContent = on ? "✕" : "⤢";
+        document.body.classList.toggle("tm-noscroll", on);
+        this.resize();
+      }
+    });
+  }
+  zoomAt(px, py, k) {
+    const v = this.view, mx = this.mx(px), my = this.my(py);
+    v.r = Math.min(Math.max(v.r * k, RES0), RES0 * Math.pow(2, ZMAX));
+    v.x = mx - (px - this.w / 2) * v.r; v.y = my + (py - this.h / 2) * v.r;
+    this.moved();
+  }
+}
+
+TramperMap.lib = { grid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY };
+root.TramperMap = TramperMap;
+if (typeof module !== "undefined") module.exports = TramperMap;
+})(typeof window !== "undefined" ? window : globalThis);

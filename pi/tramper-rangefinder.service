@@ -1,0 +1,19 @@
+# /etc/systemd/system/tramper-rangefinder.service - a Bluetooth rangefinder's rangings for the ballistic calculator
+# (rangefinder.py), started at boot (install.sh puts it here). It looks for the rangefinder while it isn't
+# connected, and sends each ranging to the radio as an aim.
+# Logs: journalctl -u tramper-rangefinder -f
+[Unit]
+Description=A Bluetooth rangefinder's rangings for the ballistic calculator
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/tramper-pi/rangefinder.py
+# /run/tramper-rangefinder: what it is doing (status.json), for the panel
+RuntimeDirectory=tramper-rangefinder
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

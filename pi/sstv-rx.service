@@ -1,0 +1,18 @@
+# /etc/systemd/system/sstv-rx.service - the colour SSTV receiver: every picture the radio hears through the USB sound
+# card, kept for the phone panel (install.sh puts it here). Logs: journalctl -u sstv-rx -f
+[Unit]
+Description=Colour SSTV receiver (the radio's speaker through the USB sound card)
+After=sound.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/tramper-pi/sstv_rx.py
+# /var/lib/tramper-pi/received: the pictures; /run/sstv-rx: the one coming in, for the panel
+StateDirectory=tramper-pi
+RuntimeDirectory=sstv-rx
+Environment=PYTHONUNBUFFERED=1
+Nice=5
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
