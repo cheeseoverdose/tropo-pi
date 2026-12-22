@@ -63,7 +63,7 @@
      "tone": 670,
      "arm": 744,
      "amsat": "SO-50_[FM]",
-     "note": "A 10 minute timer has to be armed first: 2 seconds of carrier with a 74.4 Hz tone. Then 67.0 Hz."
+     "note": "Its 10 minute timer has to be armed before it repeats anything."
     }
    ]
   },
