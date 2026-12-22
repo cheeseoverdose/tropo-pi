@@ -289,12 +289,12 @@ class TestEngine(unittest.TestCase):
         self.assertAlmostEqual(tlink.least_air_s(600), tlink.burst_air_s(2, 127) + tlink.burst_air_s(4, 127), places=3)
         self.assertAlmostEqual(tlink.least_air_s(600, first=4), tlink.burst_air_s(4, 127) + tlink.burst_air_s(2, 127), places=3)
 
-    def test_two_minutes_at_most(self):
+    def test_its_time_on_the_air_at_most(self):
         # what couldn't fit even with nothing lost isn't taken
         air = Air()
         with self.assertRaises(ValueError) as cm:
-            air.a.send("ZL2BBB", tlink.PT_FILE, bytes(12000))
-        self.assertIn("2 minutes", str(cm.exception))
+            air.a.send("ZL2BBB", tlink.PT_FILE, bytes(15000))
+        self.assertIn("2 min 30 s", str(cm.exception))
         self.assertFalse(air.a.busy())
         # what fits goes, and says how long it was on the air
         blob = os.urandom(8192)
@@ -307,11 +307,11 @@ class TestEngine(unittest.TestCase):
         # one that keeps losing blocks stops by itself before its bursts add up to more
         air = Air()
         air.lose = lambda n, i: i in (1, 3)
-        h = air.a.send("ZL2BBB", tlink.PT_FILE, os.urandom(8192))
-        air.run(air.a, air.b, limit=2000)
+        h = air.a.send("ZL2BBB", tlink.PT_FILE, os.urandom(10240))
+        air.run(air.a, air.b, limit=2500)
         last = air.events[id(air.a)][-1]
         self.assertEqual(last[:3], ("progress", h, tlink.FAILED))
-        self.assertIn("wouldn't fit in 2 minutes", last[5])
+        self.assertIn("wouldn't fit in 2 min 30 s", last[5])
         self.assertLessEqual(last[6], tlink.AIR_MAX_S)
         self.assertGreater(last[6], tlink.AIR_MAX_S - 5)
         on_air = sum(tlink.burst_air_s(len(b["slots"]), b["blen"]) for b in air.bursts)

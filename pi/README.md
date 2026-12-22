@@ -530,7 +530,7 @@ two ways:
 
 Nothing goes on the air for more than 2.5 minutes: a 60 s memo is about 90 s
 as Clear data, 50 s as Short and 65 s on FM, and pieces asked for again stop at
-2.5 minutes. The radio refuses an FM memo over 2 minutes itself.
+2.5 minutes. The radio refuses an FM memo over 2.5 minutes itself.
 
 ### The law (New Zealand)
 
@@ -928,8 +928,8 @@ Type the callsign it is for (with its SSID when it has one, like ZL1ABC-7),
 or **QST** for everyone, a message (600 bytes at most) and **Send**. **Send a
 photo** has the Pi shrink it to WebP first, to the size picked: **Small**
 (2.4 KB, about half a minute on the air), **Medium** (5 KB, about a minute)
-or **Large** (8 KB, about a minute and a half). **Send a file** takes any
-other file of up to 8 KB. A file goes to one station; a message to everyone
+or **Large** (10 KB, about two minutes). **Send a file** takes any
+other file of up to 10 KB. A file goes to one station; a message to everyone
 goes once and nobody acknowledges it.
 
 A message travels in **blocks** of 100 bytes, up to 4 to a **burst** (under
@@ -951,10 +951,10 @@ line under **New** until you have seen it. A file that came is only ever
 shown as a picture when its bytes are one's (JPEG, PNG, WebP, GIF);
 anything else, whatever its name, is only saved.
 
-**One message or file is never on the air more than 2 minutes**, repeats
+**One message or file is never on the air more than 2.5 minutes**, repeats
 included: one that couldn't fit even with nothing lost isn't taken, and one
 that runs out through repeats stops by itself, *not delivered*. That is why
-a file through the DM-32UV is 8 KB at most. Each burst is under 5 seconds,
+a file through the DM-32UV is 10 KB at most. Each burst is under 5 seconds,
 then the radio listens.
 
 ### The law (New Zealand)

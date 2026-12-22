@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # test_panel_tlink.py - the phone panel's 70 cm link API (pi/tropo_pi.py): the settings, messages and files queued for
-# the radio's side with what each needs and its limits (a photo shrunk to the size picked, another file 8 KB at most,
-# nothing that would be more than two minutes on the air), the stations heard with their speeds, what came shown and
+# the radio's side with what each needs and its limits (a photo shrunk to the size picked, another file 10 KB at most,
+# nothing that would be more than 2 min 30 s on the air), the stations heard with their speeds, what came shown and
 # saved (a picture only when its bytes are one's), the list read again only when it changed, the Summary's news and
 # the badge, and nothing changed but from the panel's page.
 #
@@ -90,13 +90,13 @@ class TestPanelTlink(unittest.TestCase):
         self.assertIsNone(j["status"])                  # no bridge running here
         self.assertEqual((j["msgs"], j["unread"], j["peers"]), ([], 0, []))
         lim = j["limits"]
-        self.assertEqual((lim["text"], lim["file"], lim["air_s"]), (600, 8 * 1024, 120))
-        # the biggest file is under the two minutes with room for blocks to go twice; the photo sizes about half a
-        # minute, a minute, a minute and a half
-        self.assertTrue(90 < lim["file_s"] < 105)
-        self.assertEqual([lim["photo"][z]["bytes"] for z in ("small", "medium", "large")], [2400, 5000, 7992])
+        self.assertEqual((lim["text"], lim["file"], lim["air_s"]), (600, 10 * 1024, 150))
+        # the biggest file is under the 2 min 30 s with room for blocks to go twice; the photo sizes about half a
+        # minute, a minute, two minutes
+        self.assertTrue(115 < lim["file_s"] < 130)
+        self.assertEqual([lim["photo"][z]["bytes"] for z in ("small", "medium", "large")], [2400, 5000, 10040])
         self.assertTrue(25 < lim["photo"]["small"]["air_s"] < 35 and 55 < lim["photo"]["medium"]["air_s"] < 65 and
-                        88 < lim["photo"]["large"]["air_s"] < 100)
+                        110 < lim["photo"]["large"]["air_s"] < 128)
         r = self.post("/api/tlink/settings", {"on": True, "keep": True, "to": " zl2bbb-0 "})
         self.assertEqual(r.get_json()["settings"], {"on": True, "keep": True, "to": "ZL2BBB"})
         for bad in ("TOOLONG1", "ZL1-99", "ZL 1", "ZL1AAA-x"):
@@ -158,11 +158,11 @@ class TestPanelTlink(unittest.TestCase):
         db = tropo_pi.tlink_db()
         with open(db.path(db.msg(j["id"])["file"]), "rb") as f:
             self.assertEqual(f.read(), blob)
-        # as the radio's side will send it: it fits the two minutes
+        # as the radio's side will send it: it fits the 2 min 30 s
         self.assertLess(tlink.least_air_s(len(tlink.pack_file(j["name"], blob))), tlink.AIR_MAX_S)
         r = self.upload("big.bin", os.urandom(link_store.FILE_MAX + 1))
         self.assertEqual(r.status_code, 400)
-        self.assertIn("8 KB at most", r.get_json()["error"])
+        self.assertIn("10 KB at most", r.get_json()["error"])
         self.assertEqual(self.upload("edge.bin", os.urandom(link_store.FILE_MAX)).status_code, 200)
         self.assertLess(tlink.least_air_s(len(tlink.pack_file("x" * 60, bytes(link_store.FILE_MAX)))), tlink.AIR_MAX_S - 15)
         self.assertEqual(self.upload("empty.bin", b"").get_json()["error"], "That file is empty")
@@ -175,7 +175,7 @@ class TestPanelTlink(unittest.TestCase):
         self.on()
         photo = jpeg()
         sizes = {}
-        for z, most in (("small", 2400), ("medium", 5000), ("large", 7992)):
+        for z, most in (("small", 2400), ("medium", 5000), ("large", 10040)):
             r = self.upload("IMG 0042.JPG", photo, "image/jpeg", size=z)
             self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
             j = r.get_json()

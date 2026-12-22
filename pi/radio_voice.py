@@ -5,7 +5,7 @@
 #   89 % of full scale (60 % on a 12.5 kHz channel), then IMA ADPCM at 4 bits a sample (3000 bytes a second). The radio
 #   takes it a few dozen bytes a request, ahead of what goes out (BEGIN, DATA, GO), keys the channel it is on with its
 #   own transmit checks (FM, an amateur band, its power and time-out), plays it, and sends its callsign in Morse after
-#   it. PTT on the radio, or CANCEL, stops it. The radio refuses anything that would be on the air longer than 2 minutes.
+#   it. PTT on the radio, or CANCEL, stops it. The radio refuses anything that would be on the air longer than 2 min 30 s.
 
 import struct
 import subprocess
@@ -15,7 +15,7 @@ OP_STATUS, OP_BEGIN, OP_DATA, OP_GO, OP_CANCEL = range(5)
 BEGUN, ON_AIR, NARROW = 0x01, 0x02, 0x04
 DATA_MAX = 59               # bytes a DATA request carries (a request is at most 64)
 RATE = 6000                 # the stream's samples a second, two to a byte
-AIR_MAX_S = 120             # the most the radio puts on the air for one
+AIR_MAX_S = 150             # the most the radio puts on the air for one
 
 STATES = ["idle", "waiting", "sending", "sending its ID", "sent", "stopped", "refused"]
 WHY = ["", "cancelled", "PTT on the radio stopped it", "the Pi fell behind", "the Pi stopped sending it",

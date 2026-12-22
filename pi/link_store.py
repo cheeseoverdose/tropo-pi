@@ -40,7 +40,7 @@ DEFAULTS = {
     "to": "",               # the station the page last sent to
 }
 TEXT_MAX = 600              # a message's bytes of UTF-8: two bursts
-FILE_MAX = 8 * 1024         # a file through an FM radio: about 100 s on the air with nothing lost, of the 2 minutes
+FILE_MAX = 10 * 1024        # a file through an FM radio: about 125 s on the air with nothing lost, of the 2 min 30 s
                             # one message may have (tlink.AIR_MAX_S), so a few blocks can go twice
 KEEP = 300                  # messages and files kept
 

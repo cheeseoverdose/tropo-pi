@@ -2614,7 +2614,7 @@ $("t-photo").onchange = async () => {
 $("t-file").onchange = async () => {
   const f = $("t-file").files[0]; $("t-file").value = ""; if (!f) return;
   tkErr("");
-  const image = /^image\//.test(f.type), most = TK ? TK.limits.file : 8192;
+  const image = /^image\//.test(f.type), most = TK ? TK.limits.file : 10240;
   if (!image && f.size > most) { tkErr(f.name + " is " + kb(f.size) + ": a file over the link is " + Math.round(most / 1024) + " KB at most through this radio."); return; }
   try { await tkUpload(image ? await smaller(f) : f, f.name, { name: f.name, size: tkSize, to: $("t-to").value }); tkLook(); }
   catch (e) { tkErr(e.message); }

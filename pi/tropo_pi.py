@@ -2602,7 +2602,7 @@ def api_tlink_send():
 @app.route("/api/tlink/file", methods=["POST"])
 def api_tlink_file():
     """A photo or a file for a station on the link. A photo is shrunk to the size picked (WebP); another file goes as it
-    is, if it is 8 KB or less (link_store.FILE_MAX): through an FM radio that is the two minutes one message may have
+    is, if it is 10 KB or less (link_store.FILE_MAX): through an FM radio that is most of the time one message may have
     on the air"""
     f = request.files.get("file")
     if f is None:

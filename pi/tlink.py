@@ -46,7 +46,8 @@ BLEN_MIN = OVER + 1
 BURST_BLOCKS = 4            # the radio's burst (its POLL says it)
 FIRST_BLOCKS = 2            # a station not yet heard from gets a short burst first
 MAX_MSG = 256 * 1024        # the link's longest message
-AIR_MAX_S = 120.0           # one message of ours on the air, all its bursts told: two minutes, the most the owner allows
+AIR_MAX_S = 150.0           # one message of ours on the air, all its bursts told: 2 min 30 s, the most the owner allows
+AIR_MAX_TEXT = "2 min 30 s"
 LEADIN_S = 0.3              # a burst's lead-in as the radio sends it (its TX delay)
 MAX_TRIES = 6               # bursts in a row with nothing new acknowledged: the message has failed
 ACK_WAIT_S = 3.0            # the other radio's acknowledgement comes within this of our burst's end, or not at all
@@ -176,7 +177,7 @@ def mail_air_s(nbytes):
     return least_air_s(nbytes, BURST_BLOCKS, BURST_BLOCKS)
 
 
-OUT_OF_AIR = "Stopped: out of time on the air"      # a message given less than the two minutes, and it wasn't enough
+OUT_OF_AIR = "Stopped: out of time on the air"      # a message given less than a message's full time, and it wasn't enough
 MAIL_FRAME_S = 7.0          # a full mail frame of theirs, at the most: its burst on the air (some 3.7 s), our radio's
                             # acknowledgement and the turn-arounds, and the gap to the next
 
@@ -233,7 +234,7 @@ class Engine:
 
     def send(self, dst, ptype, data, reliable=True, air_max=None):
         """Queue a message; its handle. ValueError when the link can't carry it. air_max: less time on the air for
-        it than the two minutes any message has (a mail frame: what its check-in has left)"""
+        it than the time any message has, AIR_MAX_S (a mail frame: what its check-in has left)"""
         dst = norm_call(dst)
         if not data or len(data) > MAX_MSG:
             raise ValueError("A message is 1 byte to %d KB" % (MAX_MSG // 1024))
@@ -241,8 +242,7 @@ class Engine:
             reliable = False        # to everyone: nobody acknowledges it
         least = least_air_s(len(data), self.blocks, None if reliable else self.blocks)
         if least > AIR_MAX_S:
-            raise ValueError("That would be %d s on the air: %d minutes is the most for one message" % (
-                round(least), AIR_MAX_S // 60))
+            raise ValueError("That would be %d s on the air: %s is the most for one message" % (round(least), AIR_MAX_TEXT))
         o = _Out(self.next_handle, dst, ptype, data, reliable, AIR_MAX_S if air_max is None else air_max)
         self.next_handle += 1
         self.out.append(o)
@@ -292,7 +292,7 @@ class Engine:
         blen = BLEN_MAX if any(len(p) == CAP for p in parts) else max(len(p) for p in parts) + OVER
         air = burst_air_s(len(picked), blen)
         if o.air_s + air > o.air_max + 1e-9:
-            self._end(o, FAILED, "Stopped: the rest wouldn't fit in %d minutes on the air" % (AIR_MAX_S // 60)
+            self._end(o, FAILED, "Stopped: the rest wouldn't fit in %s on the air" % AIR_MAX_TEXT
                       if o.air_max >= AIR_MAX_S else OUT_OF_AIR)
             return None
         slots = [encode_slot(i, o.msg, o.ptype, k * CAP, len(o.data), p) for i, (k, p) in enumerate(zip(picked, parts))]
@@ -337,7 +337,7 @@ class Engine:
 
     @staticmethod
     def _went(b):
-        """The burst has been on the air: its blocks, and its time against the message's two minutes (once)"""
+        """The burst has been on the air: its blocks, and its time against the message's own (once)"""
         o = b["out"]
         o.sent.update(b["blocks"])
         o.air_s += b.pop("air_s", 0.0)
