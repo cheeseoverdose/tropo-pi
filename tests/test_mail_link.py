@@ -274,8 +274,8 @@ class TestCheckin(Bench):
             self.assertEqual((f.src, f.dst, f.kind(), f.digis), (("ZL1ABC", 7), ("ZL1ABC", 10), "UI", []))
         for f in self.rh.frames():
             self.assertEqual((f.src, f.dst), (("ZL1ABC", 10), ("ZL1ABC", 7)))
-        self.assertIn(b"Kerchunk mail check-in, ZL1ABC-7 to ZL1ABC-10. Format: github.com/", self.rf.frames()[0].info)
-        self.assertIn(b"Kerchunk mail, the home station answering ZL1ABC-7", self.rh.frames()[0].info)
+        self.assertIn(b"Tropo Pi mail check-in, ZL1ABC-7 to ZL1ABC-10. Format: github.com/", self.rf.frames()[0].info)
+        self.assertIn(b"Tropo Pi mail, the home station answering ZL1ABC-7", self.rh.frames()[0].info)
         # Within the 2.5 minutes, each way; no frame over the radio's 328 bytes
         self.assertLessEqual(self.rf.air_s, mf.CHECKIN_AIR_S)
         self.assertLessEqual(self.rh.air_s, mf.CHECKIN_AIR_S)
@@ -368,7 +368,7 @@ class TestCheckin(Bench):
         self.assertIn("No answer from the home station", ck["error"])
         self.assertEqual(self.rh.tx, 0)                 # the home never sent a thing
         self.assertFalse(self.rh.on)                    # nor kept packet mode on
-        self.assertEqual(len([f for f in self.rf.frames() if b"Kerchunk mail check-in" in f.info]), 4)
+        self.assertEqual(len([f for f in self.rf.frames() if b"Tropo Pi mail check-in" in f.info]), 4)
         self.assertEqual(self.field.box("out")[0]["state"], "out")      # it waits for the next check-in
 
     def test_wrong_channel(self):
@@ -465,7 +465,7 @@ class TestPieces(unittest.TestCase):
         rnd = random.Random(1)
         obj = {"wait": [[k, "%08x" % rnd.getrandbits(32), "%016x" % rnd.getrandbits(64), 3000, 20, 1]
                         for k in range(12)]}
-        frames = mail_link._parts(mail_link.LIST, "Kerchunk mail", obj)
+        frames = mail_link._parts(mail_link.LIST, "Tropo Pi mail", obj)
         self.assertGreater(len(frames), 1)
         p = mail_link.Parts()
         got = None

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # test_map_js.py - the GPS page's map (pi/map.js) reads the radio's own map files as the radio does. For the files in
 # pi/maps, every vertex and point of the basemap and every height of the height map come out with the CRC-32 the
-# firmware's readers give (tramper-nav-basic: core/navigate/basemap.c through a dump, and tests/host/topoTool check);
+# firmware's readers give (tropo: core/navigate/basemap.c through a dump, and tests/host/topoTool check);
 # for any other copy of them, every line and name lies in the North Island's box, the water's rings close and every
 # height tile decodes. The NZTM2000 grid is the radio's own (core/navigate/nav_nz.c) to a centimeter. Needs node;
 # skipped without it.

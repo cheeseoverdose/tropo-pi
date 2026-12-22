@@ -1,6 +1,6 @@
-# packet_store.py - packet radio as the Pi keeps it, between the cable's owner (kestrel_serial_bridge.py, whose radio
-# thread runs packet.py's engine through radio_packet.py) and the phone panel (tramper_pi.py): one SQLite file,
-# /var/lib/tramper-pi/packet/packet.db, that both open.
+# packet_store.py - packet radio as the Pi keeps it, between the cable's owner (tropo_bridge.py, whose radio
+# thread runs packet.py's engine through radio_packet.py) and the phone panel (tropo_pi.py): one SQLite file,
+# /var/lib/tropo-pi/packet/packet.db, that both open.
 #
 #   term      the terminal's lines: what came in, what was typed, the link's news, the channel's unproto chat
 #   frames    the monitor: every frame heard and sent, as text (the newest 3000)
@@ -26,7 +26,7 @@ import time
 
 import aprs
 
-DEFAULT_PATH = os.environ.get("TRAMPER_PACKET_DB", "/var/lib/tramper-pi/packet/packet.db")
+DEFAULT_PATH = os.environ.get("TROPO_PACKET_DB", "/var/lib/tropo-pi/packet/packet.db")
 TERM_KEEP, FRAMES_KEEP = 5000, 3000
 APRS_TEXT_MAX = 67                  # an APRS message's text (the radio's APRS_MSG_TEXT_MAX)
 APRS_POS_LEN = 20                   # " @DD.DDDDS DDD.DDDDE": the radio adds our position to the text when asked

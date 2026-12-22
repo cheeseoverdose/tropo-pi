@@ -170,19 +170,19 @@ class TestStore(unittest.TestCase):
 class TestRoute(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        os.environ["TRAMPER_PI_DATA"] = self.tmp.name
-        import tramper_pi
-        self.tp = tramper_pi
-        self.saved = (tramper_pi.PACKET_DB, tramper_pi._pkt["db"], tramper_pi.BRIDGE_STATUS)
-        tramper_pi.PACKET_DB = os.path.join(self.tmp.name, "packet.db")
-        tramper_pi._pkt["db"] = None
-        tramper_pi.BRIDGE_STATUS = os.path.join(self.tmp.name, "status.json")
-        tramper_pi._bridge_cache = (0.0, None)
-        with open(tramper_pi.BRIDGE_STATUS, "w") as f:
+        os.environ["TROPO_PI_DATA"] = self.tmp.name
+        import tropo_pi
+        self.tp = tropo_pi
+        self.saved = (tropo_pi.PACKET_DB, tropo_pi._pkt["db"], tropo_pi.BRIDGE_STATUS)
+        tropo_pi.PACKET_DB = os.path.join(self.tmp.name, "packet.db")
+        tropo_pi._pkt["db"] = None
+        tropo_pi.BRIDGE_STATUS = os.path.join(self.tmp.name, "status.json")
+        tropo_pi._bridge_cache = (0.0, None)
+        with open(tropo_pi.BRIDGE_STATUS, "w") as f:
             json.dump({"gps": {"info": {"fix": {"lat": -38.686, "lon": 176.07}, "flags": ["fix"]}},
                        "packet": {"call": "ZL1ABC-7"}}, f)
-        self.c = tramper_pi.app.test_client()
-        self.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
+        self.c = tropo_pi.app.test_client()
+        self.c.environ_base["HTTP_X_TROPO"] = "1"      # as the panel's page sends it
 
     def tearDown(self):
         if self.tp._pkt["db"] is not None:

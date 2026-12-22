@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-# pi_update.py - Kerchunk updating itself from GitHub, as the panel's More > The Pi > Updates asks (tramper_pi.py): the
+# pi_update.py - Tropo Pi updating itself from GitHub, as the panel's More > The Pi > Updates asks (tropo_pi.py): the
 # newest on main (or the version asked for) downloaded, unpacked and installed as the README's two lines do, with the
 # options it was installed with (install.json, which install.sh writes: its name, and the shack Pi's --desktop). The
-# panel starts it as a unit of its own (systemd-run --unit tramper-update), so it carries on while install.sh restarts
+# panel starts it as a unit of its own (systemd-run --unit tropo-update), so it carries on while install.sh restarts
 # the panel. It keeps:
 #
-#   /var/lib/tramper-pi/update/status.json   what it is doing: checking, downloading, installing, then done or failed
-#   /var/lib/tramper-pi/update/log.txt       what install.sh said
-#   /var/lib/tramper-pi/version.json         what is installed: the commit, its date and its first line (install.sh
+#   /var/lib/tropo-pi/update/status.json   what it is doing: checking, downloading, installing, then done or failed
+#   /var/lib/tropo-pi/update/log.txt       what install.sh said
+#   /var/lib/tropo-pi/version.json         what is installed: the commit, its date and its first line (install.sh
 #                                            run by hand removes it: that one's version isn't known)
 #
 #   sudo python3 pi_update.py                  the newest
@@ -29,10 +29,10 @@ import time
 import urllib.error
 import urllib.request
 
-REPO = "cheeseoverdose/kerchunk"
+REPO = "cheeseoverdose/tropo-pi"
 API = "https://api.github.com/repos/%s/commits/%s"
 TARBALL = "https://codeload.github.com/%s/tar.gz/%s"
-DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
+DATA = os.environ.get("TROPO_PI_DATA", "/var/lib/tropo-pi")
 UPDATE_DIR = os.path.join(DATA, "update")
 VERSION = os.path.join(DATA, "version.json")
 INSTALLED_WITH = os.path.join(DATA, "install.json")
@@ -96,7 +96,7 @@ def installed(path=None):
 
 
 def _open(url, accept):
-    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "kerchunk"})
+    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "tropo-pi"})
     try:
         return urllib.request.urlopen(req, timeout=TIMEOUT_S)
     except urllib.error.HTTPError as e:
@@ -124,7 +124,7 @@ def download(sha):
     with _open(TARBALL % (REPO, sha), "application/octet-stream") as r:
         data = r.read(ARCHIVE_MAX + 1)
     if len(data) > ARCHIVE_MAX:
-        raise UpdateError("The download is bigger than Kerchunk can be")
+        raise UpdateError("The download is bigger than Tropo Pi can be")
     return data
 
 
@@ -145,7 +145,7 @@ def unpack(data, dest, sha=None):
                     tops.add(parts[0])
                 total += max(0, m.size)
             if total > UNPACKED_MAX or len(tops) != 1:
-                raise UpdateError("The download isn't Kerchunk")
+                raise UpdateError("The download isn't Tropo Pi")
             shutil.rmtree(dest, ignore_errors=True)
             for m in members:
                 path = os.path.join(dest, *[p for p in m.name.split("/") if p not in ("", ".")])
@@ -203,12 +203,12 @@ def update(sha=None, folder=None, version=None, install_s=INSTALL_S):
         opts = options()
         log("Installing:", "sh install.sh", " ".join(opts))
         with open(os.path.join(folder, "log.txt"), "w") as out:
-            out.write("Kerchunk %s: %s\n" % (v["sha"][:7], v["subject"]))
+            out.write("Tropo Pi %s: %s\n" % (v["sha"][:7], v["subject"]))
             out.flush()
             try:
                 p = subprocess.run(["sh", os.path.join(top, "pi", "install.sh")] + opts, cwd=os.path.join(top, "pi"),
                                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, timeout=install_s,
-                                   env=dict(os.environ, DEBIAN_FRONTEND="noninteractive", KERCHUNK_SHA=v["sha"],
+                                   env=dict(os.environ, DEBIAN_FRONTEND="noninteractive", TROPO_SHA=v["sha"],
                                             **user_env()))
             except subprocess.TimeoutExpired:
                 raise UpdateError("The install took longer than an hour: stopped")
@@ -227,7 +227,7 @@ def update(sha=None, folder=None, version=None, install_s=INSTALL_S):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Update Kerchunk on this Pi from GitHub")
+    ap = argparse.ArgumentParser(description="Update Tropo Pi on this Pi from GitHub")
     ap.add_argument("--sha", help="that version (default: the newest)")
     a = ap.parse_args()
     if a.sha and not SHA.match(a.sha):

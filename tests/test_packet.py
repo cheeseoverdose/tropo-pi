@@ -286,7 +286,7 @@ class TestLinks(unittest.TestCase):
         self.assertTrue(self.air.until(lambda: self.a.term_state()["state"] == packet.CONNECTED, 20))
         self.air.run(6)
         rx = term_lines(self.a.events(), "rx")
-        self.assertIn("Kerchunk mailbox of ZL2XYZ. 0 messages for you. H for help.", rx)
+        self.assertIn("Tropo Pi mailbox of ZL2XYZ. 0 messages for you. H for help.", rx)
         self.assertEqual(rx[-1], "ZL2XYZ-1>")
         for line in ("S", "Meet at the hut", "Tomorrow 9am,", "bring the stove.", "/EX", "L"):
             self.a.send_line(line)

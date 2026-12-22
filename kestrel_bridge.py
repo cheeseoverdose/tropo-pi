@@ -2,12 +2,12 @@
 #
 # Reads the DROP over Bluetooth LE and sends its temperature, humidity, dew point
 # and station pressure to the radio as an NMEA MDA sentence, the format the
-# Tramper Nav Basic firmware takes on its programming port:
+# Tropo firmware takes on its programming port:
 #
 #     $WIMDA,29.887,I,1.0121,B,22.57,C,,C,59.39,,14.26,C,,T,,M,,N,,M*hh
 #
-# The radio uses it in Ballistics (Weather from: Sensor) and, if you want, in
-# your APRS beacons (Tools > APRS > Weather). Leave Tools > APRS > KISS on USB
+# The radio shows it in Tools > Weather and on Home and, if you want, sends it
+# in your APRS beacons (Tools > APRS > Weather). Leave Tools > APRS > KISS on USB
 # OFF while this is plugged in: then the radio never talks back on the line.
 #
 # Wiring (see README.md): GP0 -> 10k -> NPN base, 100k base to emitter,

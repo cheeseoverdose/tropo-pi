@@ -36,11 +36,11 @@ def make_release(tag, git, when, image=None, tamper=None, evil=False):
     """(GitHub's release JSON without URLs, {asset name: bytes})"""
     image = image or (b"\x00\x10\x00\x20" + git.encode() * 100)
     sha7 = git[:7]
-    bin_name = "tramper-nav-basic-dm32-%s.bin" % sha7
+    bin_name = "tropo-dm32-%s.bin" % sha7
     manifest = {"format": "rfoundry-release/1", "board": "dm32", "version": tag, "git": git[:8], "git_full": git,
                 "image": {"file": bin_name, "size": len(image), "sha256": hashlib.sha256(image).hexdigest()},
                 "ranges": [{"addr": "0x0300C000", "size": len(image)}], "codec": {"included": False},
-                "tramper": {"tag": tag, "subject": "Build " + tag, "committed": when}}
+                "tropo": {"tag": tag, "subject": "Build " + tag, "committed": when}}
     tools = {"LICENSE": b"MIT", "AUTHORS": b"The RadioFoundry Authors", "tools/cps_fast.py": b"# cps_fast\n",
              "stub/stubtool.py": b"# stubtool\n"}
     if evil:
@@ -53,7 +53,7 @@ def make_release(tag, git, when, image=None, tamper=None, evil=False):
     assets["SHA256SUMS"] = sums.encode()
     if tamper:
         assets[tamper(assets)] = b"tampered"
-    rel = {"tag_name": tag, "name": "Tramper Nav Basic " + tag, "draft": False, "prerelease": False,
+    rel = {"tag_name": tag, "name": "Tropo " + tag, "draft": False, "prerelease": False,
            "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when)), "published_at": "2026-12-01T00:00:00Z",
            "html_url": "https://example/" + tag}
     return rel, assets
@@ -132,7 +132,7 @@ class TestFwStore(unittest.TestCase):
 
     def add(self, n, **kw):
         git = ("%07x" % (0xa000000 + n)) + "1" + "0" * 32
-        self.gh.releases.append(make_release("tnb-202612%02d-%s" % (n, git[:7]), git, 1765000000 + n * 1000, **kw))
+        self.gh.releases.append(make_release("tropo-202612%02d-%s" % (n, git[:7]), git, 1765000000 + n * 1000, **kw))
         return self.gh.releases[-1][0]["tag_name"], git
 
     def test_fetch_check_unpack(self):
@@ -177,7 +177,7 @@ class TestFwStore(unittest.TestCase):
 
     def test_manifest_must_match(self):
         # an image whose manifest names other bytes: SHA256SUMS agrees (the workflow made both), the manifest doesn't
-        rel, assets = make_release("tnb-20261201-bad0000", "bad00001" + "0" * 32, 1765000000)
+        rel, assets = make_release("tropo-20261201-bad0000", "bad00001" + "0" * 32, 1765000000)
         name = next(n for n in assets if n.endswith(".bin"))
         assets[name] = b"other bytes"
         assets["SHA256SUMS"] = "".join("%s  %s\n" % (hashlib.sha256(d).hexdigest(), n) for n, d in sorted(

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # fake_radio.py - a DM-32UV on a serial port, for the tests that drive the real RadioFoundry tools: a pseudo-terminal
 # whose far end is RadioFoundry's cpsSim (tests/host/cpsSim in the firmware checkout: the codeplug and its fast protocol
-# on a simulated flash), answering as a DM-32UV running Tramper Nav Basic. VERSION and INFO_CHIP are answered here
+# on a simulated flash), answering as a DM-32UV running Tropo. VERSION and INFO_CHIP are answered here
 # (cpsSim calls itself "sim"); every other byte goes to cpsSim and its answers come back.
 #
 #   with FakeRadio(cpssim) as r:  ...r.port...           (r.port: the device to open, at any baud rate)

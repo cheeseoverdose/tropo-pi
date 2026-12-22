@@ -1,0 +1,18 @@
+# /etc/systemd/system/tropo-sstv.service - the colour SSTV receiver: every picture the radio hears through the USB sound
+# card, kept for the phone panel (install.sh puts it here). Logs: journalctl -u tropo-sstv -f
+[Unit]
+Description=Colour SSTV receiver (the radio's speaker through the USB sound card)
+After=sound.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/tropo-pi/sstv_rx.py
+# /var/lib/tropo-pi/received: the pictures; /run/tropo-sstv: the one coming in, for the panel
+StateDirectory=tropo-pi
+RuntimeDirectory=tropo-sstv
+Environment=PYTHONUNBUFFERED=1
+Nice=5
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

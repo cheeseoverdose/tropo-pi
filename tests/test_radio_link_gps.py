@@ -6,7 +6,7 @@
 # checkout's simulated radio (tests/host/navSim: the real navigation core), end to end: the copy, a day deleted, the
 # radio's own track without it, the walk going on.
 #
-#   RFOUNDRY_CHECKOUT=../tramper-nav-basic python3 -m unittest tests.test_radio_link_gps
+#   RFOUNDRY_CHECKOUT=../tropo python3 -m unittest tests.test_radio_link_gps
 
 import os
 import select
@@ -51,7 +51,7 @@ class Radio:
     def request(self, cmd, payload=b"", timeout=None):
         self.reqs.append((cmd, bytes(payload)))
         if cmd == radio_link.PING:
-            return b"tramper"
+            return b"tropo"
         if cmd == radio_link.VERSION:
             return ("board=dm32\ngit=abc123\nfeatures=%s\n" % self.features).encode()
         if cmd == radio_link.INFO_CHIP:

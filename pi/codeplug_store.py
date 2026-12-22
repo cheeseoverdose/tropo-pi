@@ -6,7 +6,7 @@
 # newest KEEP of each radio stay.
 #
 # The bridge backs the codeplug up whenever the radio comes onto the cable, and checks it again every 10 minutes
-# (radio_link.py); the panel backs it up before a restore, a firmware update and the editor (tramper_pi.py).
+# (radio_link.py); the panel backs it up before a restore, a firmware update and the editor (tropo_pi.py).
 
 import gzip
 import hashlib
@@ -15,13 +15,13 @@ import os
 import re
 import time
 
-DATA = os.environ.get("TRAMPER_PI_DATA") or os.environ.get("TRAMPER_DATA") or "/var/lib/tramper-pi"
+DATA = os.environ.get("TROPO_PI_DATA") or os.environ.get("TROPO_DATA") or "/var/lib/tropo-pi"
 ROOT = os.path.join(DATA, "codeplug")
 KEEP = 30
 
 IMAGE_SIZE = 0x120000
-# The codeplug settings area (Tramper Nav Basic's docs/spec/codeplug-settings.md): settings the radio sets itself and
-# keeps in its codeplug too, as the ballistics calculator's and the sound tones
+# The codeplug settings area (Tropo's docs/spec/codeplug-settings.md): settings the radio sets itself and
+# keeps in its codeplug too, as its weather sources and the sound tones
 SETTINGS = (0x0E000, 0x0F000)
 # What a backup reads and a restore writes: the regions qdmr transfers and the codeplug settings area (tools/cps_client.py
 # REGIONS["radio"], the editor's EDITOR_REGIONS)

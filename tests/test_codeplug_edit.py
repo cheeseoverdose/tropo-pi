@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # test_codeplug_edit.py - the Pi's own codeplug editor (pi/codeplug_edit.py): the fields as the radio encodes them, the
 # editor's operations on an image and the references they keep whole, what changed, the working copy; and, with a
-# Tramper Nav Basic checkout whose cpsSim is built, the radio's own reader: a simulated radio's codeplug read over the
+# Tropo checkout whose cpsSim is built, the radio's own reader: a simulated radio's codeplug read over the
 # cable reads the same here as the radio reads it, and one edited here, written back and read by the radio, reads as
 # edited.
 #
 #   python3 -m unittest discover -s tests
-#   RFOUNDRY_CHECKOUT=../tramper-nav-basic python3 -m unittest discover -s tests
+#   RFOUNDRY_CHECKOUT=../tropo python3 -m unittest discover -s tests
 
 import os
 import re

@@ -1,4 +1,4 @@
-# /etc/systemd/system/tramper-fetch.timer - tramper-fetch.service three minutes after the Pi starts, then every hour
+# /etc/systemd/system/tropo-fetch.timer - tropo-fetch.service three minutes after the Pi starts, then every hour
 # (install.sh puts it here)
 [Unit]
 Description=Fetch the radio's firmware builds and NZART's repeater maps, hourly

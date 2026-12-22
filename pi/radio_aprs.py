@@ -1,4 +1,4 @@
-# radio_aprs.py - the radio's own APRS beacon, sent from the Pi's APRS page: Tramper Nav Basic's debug link (APRS 0x11:
+# radio_aprs.py - the radio's own APRS beacon, sent from the Pi's APRS page: Tropo's debug link (APRS 0x11:
 # Send now and SET, docs/spec/debuglink.md 3.16; its state in the GET_VIEW sections aprs and aprs_set). The beacon goes
 # the way the radio's Tools > APRS > Send position now sends it: on the radio's APRS frequency, whatever channel it is
 # on (it tunes there, waits for a clear channel, sends, then goes back to the channel exactly as it was), at its APRS
@@ -161,8 +161,8 @@ class Control:
         wx = arg.get("wx")
         if wx is not None:
             if "set.aprs_wx" not in v:
-                raise ValueError("The radio's firmware can't take the weather choice from here: update Tramper Nav "
-                                 "Basic (More > Firmware)")
+                raise ValueError("The radio's firmware can't take the weather choice from here: update Tropo "
+                                 "(More > Firmware)")
             if str(WX[wx]) != v["set.aprs_wx"]:
                 self._set(F_WX, WX[wx])
         counts = {k: _int(v.get("aprs." + k)) for k in ("rf_sent", "rf_failed", "rf_busy", "dmr_sent")}
@@ -200,7 +200,7 @@ class Control:
     @staticmethod
     def _why(e):
         return {"refused": "The radio wouldn't send it now (no callsign, no position, or its APRS can't send)",
-                "bad argument": "The radio's firmware doesn't take that setting: update Tramper Nav Basic",
-                "unavailable": "The radio's firmware doesn't have it: update Tramper Nav Basic",
-                "unknown command": "The radio's firmware has no APRS over the cable: update Tramper Nav Basic"
+                "bad argument": "The radio's firmware doesn't take that setting: update Tropo",
+                "unavailable": "The radio's firmware doesn't have it: update Tropo",
+                "unknown command": "The radio's firmware has no APRS over the cable: update Tropo"
                 }.get(str(e), "The radio said: %s" % e)

@@ -144,7 +144,7 @@ class TestCheckinOverDmr(Bench):
             self.assertEqual((f.src, f.dst, f.kind(), f.digis), (("ZL1ABC", 7), ("ZL1ABC", 10), "UI", []))
         for f in hf:
             self.assertEqual((f.src, f.dst), (("ZL1ABC", 10), ("ZL1ABC", 7)))
-        self.assertIn(b"Kerchunk mail check-in, ZL1ABC-7 to ZL1ABC-10. Format: github.com/", ff[0].info)
+        self.assertIn(b"Tropo Pi mail check-in, ZL1ABC-7 to ZL1ABC-10. Format: github.com/", ff[0].info)
         self.assertEqual(mail_link.parse(ff[-1].info)["kind"], mail_link.BYE)
         # Every frame went to the other station's radio alone, unconfirmed: on the air once, nothing answered for it
         self.assertEqual({d for d, _, _ in self.rf.on_air}, {H_ID})

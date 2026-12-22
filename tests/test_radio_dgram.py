@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # test_radio_dgram.py - DMR data through the cable (pi/radio_dgram.py, pi/dmr_link.py, pi/dmr_store.py) against a
-# stand-in for the radio that answers DGRAM as Tramper Nav Basic's docs/spec/debuglink.md 3.35 and
+# stand-in for the radio that answers DGRAM as Tropo's docs/spec/debuglink.md 3.35 and
 # docs/spec/host-dgram.md say: two Pis, each with its radio, the radios on one DMR simplex channel. The bytes on the
 # cable against the firmware's own; data mode kept on and let go; a message acknowledged by the other radio and then
 # by the other Pi; no answer; a Pi that isn't there; a station of another callsign; files in pieces, packed, damaged,
@@ -24,7 +24,7 @@ import dmr_store    # noqa: E402
 import radio_dgram  # noqa: E402
 
 # What the firmware itself takes and gives on the cable, after the command byte (requests) and from the status byte
-# (replies): Tramper Nav Basic's `tests/host/hostDgramTest --vectors`, whose wire test checks the same bytes against
+# (replies): Tropo's `tests/host/hostDgramTest --vectors`, whose wire test checks the same bytes against
 # the real handler. Our radio is 5300001 (ZL1ABC) on 433.500 MHz, the other 5300002.
 VECTORS = {
     "poll_status.req": "0002",
@@ -1097,7 +1097,7 @@ class TestTests(Base):
         self.assertTrue(0.3 < t["ack_s"] < 3 and 0 < t["rcpt_s"] < 5)
         self.assertEqual(self.b.rows(), [])             # a test leaves nothing in the other Pi's list
         self.assertTrue(self.ra.on_air[0][1].startswith(b"ZL1ABC TP1 T "))
-        self.assertIn(b"KERCHUNK LINK TEST", self.ra.on_air[0][1])    # its filler is plain text
+        self.assertIn(b"TROPO PI LINK TEST", self.ra.on_air[0][1])    # its filler is plain text
         self.run_for(3)
         self.assertEqual(self.a.store.get("test")["air_s"], round(bursts(64) * 0.06, 1))
 

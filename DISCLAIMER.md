@@ -2,7 +2,7 @@
 
 **Use this software only where, and in the way, it is legal for you to do so.**
 
-Kerchunk (everything in this repository: the Raspberry Pi kit, the panel, the bridges and the tools) is provided
+Tropo Pi (everything in this repository: the Raspberry Pi kit, the panel, the bridges and the tools) is provided
 **"as is", without warranty of any kind**, express or implied, including any warranty that it works, is accurate, is
 safe, is fit for a particular purpose, or doesn't infringe anyone's rights, as its [LICENSE](LICENSE) (MIT) says too.
 You use it **entirely at your own risk**.
@@ -46,8 +46,8 @@ beacon (a PLB).
 
 ## Others' work
 
-Third-party software and data keep their own licences and terms: RadioFoundry and Tramper Nav Basic (MIT), the map
+Third-party software and data keep their own licences and terms: RadioFoundry and Tropo (MIT), the map
 data from Toitū Te Whenua Land Information New Zealand and the Department of Conservation (CC BY 4.0) and Natural
 Earth (public domain), as [pi/maps/README.md](pi/maps/README.md) sets out, and NZART's repeater maps and band plans,
-which this kit fetches onto your Pi for your own use and which are not part of this repository. Kerchunk is not
+which this kit fetches onto your Pi for your own use and which are not part of this repository. Tropo Pi is not
 affiliated with or endorsed by Baofeng, RadioFoundry, NZART, LINZ, DOC, Google, Kestrel or Raspberry Pi.

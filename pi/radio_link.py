@@ -9,12 +9,16 @@
 # the radio is the Pi's 1200 baud modem on the FM channel it is on while the panel has packet on, and the radio's APRS
 # messages list is copied, and ours sent, whenever the radio answers.
 #
+# The 70 cm link through the cable (radio_tlink.py runs tlink.py; link_store.py keeps what the panel shows): messages
+# and files with the LilyGO radios and other stations on the link's channel, while the panel has the link on. The
+# radio takes and acknowledges the bursts sent to it; the Pi puts the messages together and sends its own.
+#
 # DMR data through the cable (radio_dgram.py runs dmr_link.py; dmr_store.py keeps what the panel shows): the radio is
 # the Pi's DMR data modem on the DMR channel it is on while the panel has DMR data on, each datagram acknowledged by
 # the other station's radio.
 #
 # The codeplug is backed up whenever the radio comes onto the cable, and checked again every 10 minutes
-# (codeplug_store.py keeps the backups): with the fast codeplug protocol of the Tramper Nav Basic build the Pi has
+# (codeplug_store.py keeps the backups): with the fast codeplug protocol of the Tropo build the Pi has
 # (fw_store.py), only the 4 KB blocks whose CRC differs from the last backup are read, so a check with nothing changed
 # is three requests. A read never changes anything on the radio.
 #
@@ -25,20 +29,6 @@
 #
 # Voice memos on FM through the cable (radio_voice.py): a recording the panel leaves in VOICE_SPOOL is played by the
 # radio itself on the channel it is on (it keys, no PTT to hold), its callsign in Morse after it.
-#
-# A phone's aim for the radio's ballistic calculator (aim.py, the panel's Sight page): the bearing and the angle the
-# panel leaves in aim.SPOOL go to the radio as a sentence, like the weather's, once the radio answers and its features
-# say it takes them (BALL_AIM).
-#
-# The calculator's settings page (ball_profile.py): its changes go to the radio as sentences too (BALL_SET), and while
-# the page is open the calculator as it is now is read twice a second (BALL, 0x2E: only reads; BALL_LIVE), else its
-# saved profile now and then (CPKV GET). Its saved profiles too (BALL_BOOK): an operation as a sentence in turn with the
-# settings, and the profiles read again (CPKV GET, a key each) whenever BALL's book counter moves.
-#
-# The Pi's own copy of the calculator (ball_copy.py) follows the radio: its state is read once a minute while the page
-# isn't open, and each new state and saved profiles read go into the copy. While the radio is away, an aim and the
-# settings page's changes still waiting go into the copy and wait for it; when it answers again, those go first (a
-# saved profile by the name it had), before anything else for the calculator.
 #
 # The radio's debug link (docs/spec/debuglink.md in the firmware): frames A5 5A cmd seq len16 payload crc16. The radio
 # takes a frame where a request may begin, so a frame never follows a weather sentence without a short gap, and
@@ -57,19 +47,11 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import aim  # noqa: E402
-import ball_copy  # noqa: E402
-import ball_profile  # noqa: E402
 import gps_store  # noqa: E402
 import usb_choice  # noqa: E402
 
 SOF = b"\xA5\x5A"
-PING, VERSION, INFO_CHIP, NAV, CPKV = 0x01, 0x02, 0x0B, 0x29, 0x23
-CPKV_GET = 1                        # a codeplug settings key read (the calculator's profile, ball_profile.py)
-BALL_READ_EVERY_S = 5.0             # the profile read this often while the settings page is open (a radio without BALL)
-BALL_POLL_S = 0.5                   # ... the calculator as it is now, with BALL
-BALL_STATUS_S = 5.0                 # ... its unchanged state said again this often (the page sees it is fresh)
-BALL_IDLE_S = 60.0                  # ... read this often while the page isn't open, for the Pi's copy (ball_copy.py)
+PING, VERSION, INFO_CHIP, NAV = 0x01, 0x02, 0x0B, 0x29
 NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES, NAV_FORGET = range(5)
 NAV_NONE, SLOT_END = 0xFFFFFFFF, 0xFFFF
 FORGET_FEATURE = "NAV_FORGET"       # the radio deletes a time span of its track when asked (NAV FORGET)
@@ -82,11 +64,11 @@ FROM_OLDEST, MORE = 0x01, 0x02
 EPOCH = 946684800                   # the radio counts seconds from 2000-01-01 UTC
 STATUS = {1: "unknown command", 2: "bad argument", 3: "busy", 4: "unavailable", 7: "refused"}
 
-SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/kestrel-bridge/sstv")    # the panel's pictures to send, as job.*
-SSTV_HEARD_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/kestrel-bridge/sstv-rx")   # the radio's, as it comes in
-DATA = os.environ.get("TRAMPER_DATA", "/var/lib/tramper-pi")
+SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/tropo-bridge/sstv")    # the panel's pictures to send, as job.*
+SSTV_HEARD_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/tropo-bridge/tropo-sstv")   # the radio's, as it comes in
+DATA = os.environ.get("TROPO_DATA", "/var/lib/tropo-pi")
 SSTV_EVERY_S = 2.0                  # the radio's SSTV screen: open or not, what it does
-VOICE_SPOOL = os.environ.get("VOICE_SPOOL", "/run/kestrel-bridge/voice")   # the panel's memos for FM, as job.*
+VOICE_SPOOL = os.environ.get("VOICE_SPOOL", "/run/tropo-bridge/voice")   # the panel's memos for FM, as job.*
 VOICE_EVERY_S = 5.0                 # whether the radio's channel would take a memo on FM, for the panel
 TRACK_EVERY_S = 0.12                # the radio's SSTV track, while its screen is open (it keeps 0.22 s)
 
@@ -129,10 +111,10 @@ def find_port():
 
 def find_ports():
     """Every USB serial port, a programming cable each, in a steady order (the first is find_port's): [{"device",
-    "label"}], the label where it is on the Pi's USB ("USB 1-1.3": its bus and port path). Where tramper-usb chose the
+    "label"}], the label where it is on the Pi's USB ("USB 1-1.3": its bus and port path). Where tropo-usb chose the
     radio's cables (usb_choice.py: a Pi with other radios on USB too), only those, in the order chosen, while they're
     plugged in"""
-    chosen = usb_choice.chosen("TRAMPER_CABLE")
+    chosen = usb_choice.chosen("TROPO_CABLE")
     if chosen is not None:
         return [{"device": d, "label": port_label(d)} for d in chosen if os.path.exists(d)]
     try:
@@ -306,7 +288,7 @@ class RadioLink(threading.Thread):
     """The cable's one owner: weather sentences out, the GPS copy in"""
 
     def __init__(self, want_port, store, status, log, dry_run=False, clock=True, packet_store=None, backups=True,
-                 dmr_store=None):
+                 dmr_store=None, link_store=None):
         super().__init__(daemon=True, name="radio")
         self.want, self.store, self.status, self.log = want_port, store, status, log
         self.packet = None              # radio_packet.Driver: packet radio and the APRS messages
@@ -321,7 +303,12 @@ class RadioLink(threading.Thread):
             self.dgram = radio_dgram.Driver(self._request, dmr_store, status, log, link_error=LinkError,
                                             no_answer=NoAnswer,
                                             mail_dir=self.packet.mail.folder if self.packet is not None else None)
-        self.data_turn = 0              # whose turn it is when packet radio and DMR data are both due
+        self.tlink = None               # radio_tlink.Driver: messages and files over the 70 cm link
+        if link_store is not None:
+            import radio_tlink
+            self.tlink = radio_tlink.Driver(self._request, link_store, status, log, link_error=LinkError,
+                                            no_answer=NoAnswer)
+        self.data_turn = 0              # whose turn it is when more than one of the three is due
         self.dry_run, self.clock = dry_run, clock
         self.lock = threading.Lock()
         self.pending = None
@@ -341,19 +328,10 @@ class RadioLink(threading.Thread):
         self.cps_fast = None            # the build's tools/cps_fast.py, once loaded
         self.backups = backups          # back up the codeplug (codeplug_store.py)
         self.next_voice = 0.0
-        self.ball_reads = []            # when the profile is read back after the settings page's changes
-        self.ball_next = None           # the profile's first read once a radio answers
-        self.ball_last = 0.0            # its last read
-        self.ball = None                # the calculator as the radio last gave it (BALL), and when it was said
-        self.ball_said = 0.0
         self.forget = None              # the span the radio was asked to delete: {"id", "ticket"} until it has
         self.forget_asked = (None, 0)   # the span asked last, and how often
         self.forget_busy = 0            # "busy" answers in a row
         self.forget_from = 0.0          # no asking before this (monotonic): asked in vain, a while is left
-        self.book_seen = None           # BALL's book counter when the saved profiles were last read
-        self.book_slots = None          # ... and their records then (hex, None for none)
-        self.copy_waits = (0.0, False)  # whether changes made without the radio wait for it (ball_copy.py), and when
-        self.ball_version = (None, None)    # the radio's profile record's version, by its firmware
         for d in (SSTV_SPOOL, VOICE_SPOOL):
             try:
                 os.makedirs(d, exist_ok=True)
@@ -382,285 +360,8 @@ class RadioLink(threading.Thread):
         self.last_line = time.monotonic()
         self.status(sentence=line.strip(), sent=time.time())
 
-    def _flush_aim(self):
-        """An aim from the Sight page, three times (the radio takes it once), once the radio answers and its firmware
-        takes them; given up after aim.WAIT_S with no radio, at once with one that doesn't take them"""
-        job = aim.peek()
-        if job is None:
-            return
-        try:
-            line = aim.sentence(job["seq"], job.get("source") or "P", job.get("bearing"), job.get("ref") or "T",
-                                job.get("incline"), job.get("range"))
-        except (KeyError, TypeError, ValueError) as e:
-            aim.drop()
-            self.status(aim={"seq": job.get("seq"), "sent": None, "error": "Not an aim: %s" % e})
-            return
-        if self.dry_run:
-            aim.drop()
-            self.log(line.strip())
-            self.status(aim={"seq": job["seq"], "sent": time.time(), "error": None})
-            return
-        if self.ser is None or self.radio is None:
-            if self._copy_take([{"kind": "aim", "source": job.get("source") or "P", "bearing": job.get("bearing"),
-                                 "ref": job.get("ref") or "T", "incline": job.get("incline"),
-                                 "range": job.get("range")}]):
-                aim.drop()              # the Pi's copy has it, and it waits there for the radio
-                self.status(aim={"seq": job["seq"], "sent": None, "kept": time.time(), "error": None})
-            elif time.time() - job.get("t", 0) > aim.WAIT_S:
-                aim.drop()
-                self.status(aim={"seq": job["seq"], "sent": None,
-                                 "error": "No radio answered on the cable" if self.ser is not None else
-                                 "No programming cable"})
-            return
-        if self._copy_holds():
-            return                      # what waited goes first: the aim after it
-        aim.drop()
-        if aim.FEATURE not in self.features:
-            self.status(aim={"seq": job["seq"], "sent": None,
-                             "error": "The radio's firmware doesn't take aims yet: update it (More > Firmware)"})
-            return
-        for k in range(aim.SENDS):
-            if k:
-                time.sleep(0.15)
-            self.ser.write(line.encode())
-            self.ser.flush()
-        self.last_line = time.monotonic()
-        self.log("Aim:", line.strip())
-        self.status(aim={"seq": job["seq"], "sent": time.time(), "error": None})
-
-    def _flush_ball(self):
-        """The settings page's changes (ball_profile.py), each three times (the radio takes each once), once the radio
-        answers and its firmware takes them; then the profile read back twice. Given up after ball_profile.WAIT_S with
-        no radio, at once with one whose firmware doesn't take them"""
-        ops = ball_profile.peek()
-        if not ops:
-            return
-        if self.dry_run:
-            for op in ball_profile.take():
-                self.log(ball_profile.line_of(op).strip())
-            return
-        if self.ser is None or self.radio is None:
-            if time.time() - ops[0].get("t", 0) > ball_profile.WAIT_S:
-                ops = ball_profile.take()
-                if self._copy_take([{"kind": "op", "op": o["op"], "slot": o["slot"], "name": o.get("name") or ""}
-                                    if "op" in o else {"kind": "set", "index": o["index"], "value": o["value"]}
-                                    for o in ops]):
-                    self.status(ball_set={"sent": None, "kept": time.time(), "error": None})
-                    return
-                self.status(ball_set={"sent": None, "error": "No radio answered on the cable" if self.ser is not None
-                                      else "No programming cable"})
-            return
-        if self._copy_holds():
-            return                      # what waited for the radio goes first
-        ops = ball_profile.take()
-        if ball_profile.FEATURE not in self.features:
-            self.status(ball_set={"sent": None,
-                                  "error": "The radio's firmware doesn't take settings yet: update it (More > Firmware)"})
-            return
-        sent = 0
-        no_book = False
-        for op in ops:
-            if "op" in op and ball_profile.BOOK_FEATURE not in self.features:
-                no_book = True              # a saved profile's operation, a firmware without them
-                continue
-            try:
-                line = ball_profile.line_of(op).encode()
-            except (KeyError, TypeError, ValueError):
-                continue
-            for k in range(ball_profile.SENDS):
-                if k:
-                    time.sleep(0.04)
-                self.ser.write(line)
-                self.ser.flush()
-            sent += 1
-            time.sleep(0.04)
-        self.last_line = time.monotonic()
-        # what the radio made of them: at once as it is now (BALL), else saved
-        live = ball_profile.LIVE in self.features
-        self.ball_reads = [self.last_line + 0.15, self.last_line + 0.6] if live else \
-            [self.last_line + 1.0, self.last_line + 3.5]
-        self.log("Ballistics settings sent:", sent)
-        self.status(ball_set={"seq": ops[-1].get("seq"), "count": sent, "sent": time.time(),
-                              "error": "The radio's firmware doesn't keep saved profiles yet: update it "
-                                       "(More > Firmware)" if no_book else None})
-
-    def _ball_due(self, now):
-        if self.radio is None or "BALL_AIM" not in self.features:
-            return False
-        if self.ball_reads and now >= self.ball_reads[0]:
-            return True
-        if self.ball_next is not None and now >= self.ball_next:
-            return True
-        every = BALL_POLL_S if ball_profile.LIVE in self.features else BALL_READ_EVERY_S
-        if ball_profile.watched() is None:      # (the first read comes with ball_next, once a radio answers)
-            every = BALL_IDLE_S if ball_profile.LIVE in self.features and self.ball_last else None
-        return every is not None and now - self.ball_last >= every
-
-    def _ball_read(self):
-        """The calculator for the settings page: as it is now with BALL (the values, the solution and the effect as
-        the radio shows them, the sensor's reading, the chart's rows when the page wants them), else its profile as
-        saved (CPKV GET)"""
-        now = time.monotonic()
-        self.ball_reads = [t for t in self.ball_reads if t > now]
-        self.ball_next = None
-        self.ball_last = now
-        if ball_profile.LIVE in self.features:
-            self._ball_live()
-            return
-        try:
-            d = self._request(CPKV, struct.pack("<BHH", CPKV_GET, ball_profile.KEY, 0))
-        except LinkError as e:
-            if str(e) != "unavailable":
-                raise
-            d = b"\0\0"                # no profile saved: the radio's defaults
-        n = d[0] | d[1] << 8 if len(d) >= 2 else 0
-        self.status(ballistics={"rec": bytes(d[2:2 + n]).hex(), "length": n, "read": time.time(),
-                                "radio": self.radio["id"]})
-
-    def _ball_live(self):
-        """BALL: the state (its head alone when nothing changed), the chart's rows when the page wants them and they
-        are new; the status written when something changed, and every BALL_STATUS_S"""
-        wants = ball_profile.watched()
-        wants = ball_profile.WANT_EFFECT if wants is None else wants
-        have = (self.ball["serial"], self.ball["flags"]) if self.ball else None
-        st = ball_profile.decode_state(self._request(ball_profile.CMD, ball_profile.state_request(wants, have)))
-        new = self.ball is None or "values" in st
-        if new:
-            if not st["flags"] & ball_profile.LOADED:
-                st.update(values=None, main="", effect="", sensor="")
-            elif "values" not in st:        # the radio has nothing newer than we do, but we had nothing
-                st = ball_profile.decode_state(self._request(ball_profile.CMD, ball_profile.state_request(wants)))
-            old_rows = self.ball.get("rows") if self.ball else None
-            self.ball = dict(st, rows=old_rows if old_rows and old_rows.get("serial") == st["serial"] else None)
-        if (wants & ball_profile.WANT_DOPE) and (st["flags"] & ball_profile.DOPE) and \
-                (not self.ball.get("rows") or self.ball["rows"]["serial"] != st["serial"]):
-            self.ball["rows"] = ball_profile.decode_rows(self._request(ball_profile.CMD, bytes([ball_profile.OP_ROWS])))
-            new = True
-        now = time.monotonic()
-        if new or now - self.ball_said >= BALL_STATUS_S:
-            self.ball_said = now
-            self.status(ballistics=dict(self.ball, live=True, read=time.time(), radio=self.radio["id"]))
-        if new and self.ball.get("values"):
-            version = self._ball_record_version()
-            self._copy_follow(record=ball_copy.record_of(self.ball["values"], version) if version else None,
-                              state=self.ball, rows=self.ball.get("rows"))
-        if "book" in st and st["book"] != self.book_seen and ball_profile.BOOK_FEATURE in self.features:
-            self._book_read(st["book"])
-
-    def _book_read(self, book):
-        """The saved profiles (ball_profile.py): each slot's record (CPKV GET; none saved: None), for the settings
-        page, at the book counter they were read at"""
-        slots = []
-        for n in range(ball_profile.BOOK_SLOTS):
-            try:
-                d = self._request(CPKV, struct.pack("<BHH", CPKV_GET, ball_profile.BOOK_KEY + n, 0))
-            except LinkError as e:
-                if str(e) != "unavailable":
-                    raise
-                slots.append(None)
-                continue
-            length = d[0] | d[1] << 8 if len(d) >= 2 else 0
-            slots.append(bytes(d[2:2 + length]).hex() if length else None)
-        self.book_seen, self.book_slots = book, slots
-        self.status(ball_book={"book": book, "slots": slots, "read": time.time(), "radio": self.radio["id"]})
-        self.log("Ballistics saved profiles read:", sum(1 for s in slots if s))
-        self._copy_follow(book=slots)
-
-    # --- The Pi's own copy of the calculator (ball_copy.py) ---
-    def _ball_record_version(self):
-        """The profile record's version the radio's firmware writes (its build's description), or None"""
-        git = (self.radio or {}).get("firmware")
-        if self.ball_version[0] != git or self.ball_version[1] is None:
-            try:
-                desc, _ = ball_profile.description(ball_copy.release_dirs())
-                self.ball_version = (git, desc["record"]["version"] if desc else None)
-            except (KeyError, TypeError):
-                self.ball_version = (git, None)
-        return self.ball_version[1]
-
-    def _copy_follow(self, record=None, book=None, state=None, rows=None):
-        """The radio's calculator into the Pi's copy (not while changes made without it wait for it)"""
-        try:
-            ball_copy.take(self.radio["id"], record, book, state, rows,
-                           {"sets": ball_profile.FEATURE in self.features,
-                            "book": ball_profile.BOOK_FEATURE in self.features})
-        except OSError as e:
-            self.log("Ballistics copy:", e)
-
-    def _copy_waits(self):
-        """Changes made without the radio wait for it (read again once a second at most: it's asked often)"""
-        t, waits = self.copy_waits
-        if time.monotonic() - t >= 1.0:
-            try:
-                waits = bool(ball_copy.waiting()["changes"])
-            except OSError:
-                waits = False
-            self.copy_waits = (time.monotonic(), waits)
-        return waits
-
-    def _copy_holds(self):
-        """The calculator's own changes wait: what waited without the radio goes to it first"""
-        return self.radio is not None and ball_profile.FEATURE in self.features and self._copy_waits()
-
-    def _copy_take(self, changes):
-        """Changes for a radio that isn't there, into the Pi's copy to wait for it: False when the copy can't have
-        them (no calculator on the Pi yet, the radio never read)"""
-        try:
-            said = ball_copy.apply(changes, weather=ball_copy.weather_now())
-        except (ball_copy.EngineError, ValueError, OSError) as e:
-            self.log("Ballistics copy:", e)
-            return False
-        self.copy_waits = (0.0, True)
-        self.log("Ballistics, on the Pi:", "; ".join(s for s in said if s))
-        return True
-
-    def _copy_due(self):
-        """What waited for the radio is to be sent: it answers, takes settings, and its saved profiles are read
-        (operations go by the names the radio has)"""
-        if self.radio is None or ball_profile.FEATURE not in self.features or not self._copy_waits():
-            return False
-        return ball_profile.BOOK_FEATURE not in self.features or self.book_slots is not None
-
-    def _copy_send(self):
-        """What waited, to the radio, before anything else for its calculator: the settings in order, each three times
-        (taken once), an operation on the slot the radio has under the profile's name, given a moment for its write
-        (the radio queues two at most); then what it made of them read back"""
-        changes = ball_copy.waiting()["changes"]
-        book = ball_profile.BOOK_FEATURE in self.features
-        out, left, ids = ball_copy.plan(changes if book else [c for c in changes if c["kind"] == "set"],
-                                        ball_copy.names([s or "" for s in self.book_slots or []]))
-        if not book:
-            n = sum(1 for c in changes if c["kind"] != "set")
-            if n:
-                left.append("%d saved profile change%s left out: the radio's firmware doesn't keep saved profiles"
-                            % (n, "" if n == 1 else "s"))
-            ids = [c.get("id") for c in changes]
-        taken = {o.get("seq") for o in ball_profile.peek()}     # numbers the page's own changes have: not these
-        seq = int(time.time() * 10) % 100000
-        for entry in out:
-            while seq in taken:
-                seq = (seq + 1) % 100000
-            line = ball_profile.line_of(dict(entry, seq=seq)).encode()
-            seq = (seq + 1) % 100000
-            for k in range(ball_profile.SENDS):
-                if k:
-                    time.sleep(0.04)
-                self.ser.write(line)
-                self.ser.flush()
-            time.sleep(0.4 if "op" in entry else 0.06)
-        self.last_line = time.monotonic()
-        ball_copy.sent(ids, len(out), left)
-        self.copy_waits = (0.0, False)
-        self.ball_reads = [self.last_line + 0.15, self.last_line + 0.6, self.last_line + 1.5]
-        self.log("Ballistics: %d change%s made without the radio sent%s" % (
-            len(out), "" if len(out) == 1 else "s", "; " + "; ".join(left) if left else ""))
-        self.status(ball_set={"sent": time.time(), "count": len(out), "error": None, "waited": len(out),
-                              "left": left})
-
     def _request(self, cmd, payload=b""):
         self._flush_weather()
-        self._flush_aim()               # between the requests of a long GPS copy too: an aim is wanted at once
-        self._flush_ball()              # ... and the settings page's changes
         wait = GAP_S - (time.monotonic() - self.last_line)
         if wait > 0:
             time.sleep(wait)
@@ -675,10 +376,10 @@ class RadioLink(threading.Thread):
         import serial
         name = self.want or find_port()
         if name is None:
-            chosen = usb_choice.chosen("TRAMPER_CABLE")
+            chosen = usb_choice.chosen("TROPO_CABLE")
             self.status(cable=None, cable_error="No programming cable found" if chosen is None else
                         "The chosen programming cable isn't plugged in" if chosen else
-                        "No programming cable chosen yet (sudo tramper-usb on the Pi)")
+                        "No programming cable chosen yet (sudo tropo-usb on the Pi)")
             self._gps(state="no cable")
             return False
         self.ser = serial.Serial(name, 115200, timeout=0.05, write_timeout=2)
@@ -709,15 +410,18 @@ class RadioLink(threading.Thread):
             self.packet.reset(radio)
         if self.dgram is not None:
             self.dgram.reset(radio, self.features if radio is not None else None)
+        if self.tlink is not None:
+            self.tlink.reset(radio, self.features if radio is not None else None)
 
     def _data_step(self, now):
-        """Packet radio's turn with the radio, or DMR data's: whichever is due, in turn when both are. True if one
-        had it"""
-        both = (self.packet, self.dgram)
-        for k in (self.data_turn, 1 - self.data_turn):
-            if both[k] is not None and both[k].due(now):
-                self.data_turn = 1 - k
-                both[k].step(now)
+        """Packet radio's turn with the radio, DMR data's or the 70 cm link's: whichever is due, in turn when more
+        than one is. True if one had it"""
+        all3 = (self.packet, self.dgram, self.tlink)
+        for i in range(3):
+            k = (self.data_turn + i) % 3
+            if all3[k] is not None and all3[k].due(now):
+                self.data_turn = (k + 1) % 3
+                all3[k].step(now)
                 return True
         return False
 
@@ -726,23 +430,19 @@ class RadioLink(threading.Thread):
             try:
                 if self.dry_run:
                     self._flush_weather()
-                    self._flush_aim()
-                    self._flush_ball()
                     time.sleep(0.2)
                     continue
                 if self.ser is None and not self._open():
-                    self._flush_aim()           # to give up on one in time
-                    self._flush_ball()
                     time.sleep(3)
                     continue
                 self._flush_weather()
-                self._flush_aim()
-                self._flush_ball()
                 now = time.monotonic()
                 if self.packet is not None:
                     self.packet.tick()
                 if self.dgram is not None:
                     self.dgram.tick()
+                if self.tlink is not None:
+                    self.tlink.tick()
                 job = self._sstv_job()
                 vjob = self._voice_job() if job is None else None
                 if job is not None:
@@ -755,10 +455,6 @@ class RadioLink(threading.Thread):
                     self._sstv_poll()
                 elif self.hearing is not None and now >= self.next_track:
                     self._sstv_track()
-                elif self._copy_due():
-                    self._copy_send()
-                elif self._ball_due(now):
-                    self._ball_read()
                 elif self._data_step(now):
                     pass
                 elif self.radio is not None and "HOST_VOICE" in self.features and now >= self.next_voice:
@@ -768,7 +464,8 @@ class RadioLink(threading.Thread):
                 elif self.radio is not None and (now >= self.next_info or gps_store.nudged()):
                     self._sync()
                 fast = self.hearing is not None or (self.packet is not None and self.packet.busy()) or \
-                    (self.dgram is not None and self.dgram.busy())
+                    (self.dgram is not None and self.dgram.busy()) or \
+                    (self.tlink is not None and self.tlink.busy())
                 time.sleep(0.02 if fast else 0.1)
             except NoAnswer:
                 self.misses += 1
@@ -788,7 +485,7 @@ class RadioLink(threading.Thread):
 
     def _find_radio(self):
         try:
-            self._request(PING, b"tramper")
+            self._request(PING, b"tropo")
         except NoAnswer:
             self.next_ping = time.monotonic() + PING_EVERY_S
             self._gps(state="no answer")      # the cable is in, the radio off or in another cable's place
@@ -801,14 +498,8 @@ class RadioLink(threading.Thread):
             uid = "radio"
         self.features = kv.get("features", "").split(",")
         self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", ""),
-                      "aims": aim.FEATURE in self.features,     # its calculator takes the Sight page's aims
-                      "sets": ball_profile.FEATURE in self.features,    # ... and the settings page's changes
-                      "book": ball_profile.BOOK_FEATURE in self.features,   # ... and keeps saved profiles
                       "forgets": FORGET_FEATURE in self.features}   # it deletes a day of its track when asked
         self.forget, self.forget_asked, self.forget_busy, self.forget_from = None, (None, 0), 0, 0.0
-        self.ball_next = time.monotonic() + 2.0 if "BALL_AIM" in self.features else None
-        self.ball = None
-        self.book_seen = self.book_slots = None
         self.backup_due = time.monotonic() + BACKUP_AFTER_S if self.backups and "CPS_FAST" in self.features else None
         self.misses = 0
         self.sstv = None
@@ -827,6 +518,8 @@ class RadioLink(threading.Thread):
             self.packet.tick()
         if self.dgram is not None:
             self.dgram.tick()
+        if self.tlink is not None:
+            self.tlink.tick()
         self._data_step(time.monotonic())
 
     def _sync(self):
@@ -1232,7 +925,7 @@ class RadioLink(threading.Thread):
             if self.radio is None:
                 raise LinkError("The radio isn't answering on the programming cable")
             if "HOST_VOICE" not in self.features:
-                raise LinkError("The radio's firmware can't play memos: update Tramper Nav Basic (More > Firmware)")
+                raise LinkError("The radio's firmware can't play memos: update Tropo (More > Firmware)")
             st = self._voice_status()
             if not radio_voice.channel_ok(st):
                 raise LinkError(radio_voice.why_text(st["channel_why"], st["channel_deny"]))

@@ -1,10 +1,10 @@
-# Kerchunk on a Raspberry Pi: the radio's companion, run from your phone
+# Tropo Pi on a Raspberry Pi: the radio's companion, run from your phone, iPad or computer
 
 > Provided as is and used at your own risk; use it only where, and in the way,
 > it is legal for you and your licence: see [DISCLAIMER.md](../DISCLAIMER.md).
 
-Your Pi 2 sits beside the DM-32UV and makes its own Wi-Fi, so your iPhone joins
-it directly (no router) and runs everything from Safari (or a desktop Pi 5 in
+A Raspberry Pi sits beside the DM-32UV and makes its own Wi-Fi, so your phone
+joins it directly (no router) and runs everything from its browser (or a desktop Pi 5 in
 the shack does it all beside your station's other programs: see
 [The shack Pi](#the-shack-pi-a-pi-5-with-its-desktop)):
 
@@ -21,12 +21,9 @@ the shack does it all beside your station's other programs: see
   go from the Pi and from the radio's own track log. The radio's GPS also
   sets the Pi's clock.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
-  through an ordinary, **uncut** programming cable.
-- **Ballistics:** the Sight, your phone's camera with a reticle: aim at the
-  target and send the angle up or down to it and its bearing to the radio's
-  ballistic calculator. Its settings on your phone, in step with the radio; a
-  radar chronograph's string and its average into the radio's Velocity. With
-  the Kestrel DROP's weather, under one menu.
+  through an ordinary, **uncut** programming cable. The radio shows it on
+  Home and in Tools > Weather and, if you choose, sends it in your APRS
+  beacons or as an APRS weather station.
 - **APRS:** the stations around you on the map (cars, walkers, digipeaters,
   iGates, weather stations, repeaters), each with its symbol, trail, distance
   and bearing, comment and weather, and the APRS messenger beside them.
@@ -35,18 +32,24 @@ the shack does it all beside your station's other programs: see
   mailbox others connect to, the channel's chat, the stations heard. The
   radio can also be a KISS TNC for APRS apps on the Pi's Wi-Fi.
 - **Voice:** a recording from your phone sent over the radio: as packet data
-  for another Kerchunk (which plays it back), or on FM for anyone listening,
+  for another Tropo Pi (which plays it back), or on FM for anyone listening,
   with your callsign in Morse after it.
 - **Mail:** email by radio from the field, photos and small files included,
-  through a second Kerchunk at home that fetches and sends it with Gmail,
+  through a second Tropo Pi at home that fetches and sends it with Gmail,
   and if they can't hear each other, a third one between them as a relay.
   By packet on FM, or over DMR data.
-- **DMR data:** messages, photos and small files between your two Kerchunks
+- **DMR data:** messages, photos and small files between your two Tropo Pis
   as DMR's own packet data. The other radio acknowledges every piece
   (what it missed goes again), and its Pi answers once it has the whole
   thing.
+- **70 cm link:** messages, photos and small files with the stations on the
+  link's channel: a Tropo Deck (T-Deck), a Tropo Beam (T-Beam 1W) or another
+  Tropo Pi with its radio. Every transmission begins with a header that says
+  how fast the sender's radio can go, so each pair uses the fastest speed
+  both have: through the DM-32UV that is 1 kbit/s, between two LilyGO
+  radios up to 15.
 - **Radio:** NZART's repeater maps and its 2 m / 70 cm band plan, kept on the
-  Pi for the field. The radio's firmware: each new Tramper Nav Basic build
+  Pi for the field. The radio's firmware: each new Tropo build
   fetched from GitHub by itself, installed from your phone over the
   programming cable. Its codeplug: backed up by itself, written back, and
   edited on your phone in the Pi's own codeplug editor (or RadioFoundry's).
@@ -55,8 +58,8 @@ the shack does it all beside your station's other programs: see
 The page has five tabs: **Summary** (the radio, the GPS, the weather and packet
 at a glance, what's new, and **Check in now** for mail), **Messages** (APRS,
 mail and voice memos), **Pictures** (sent and heard, and **Send a picture**), **GPS** and
-**More** (repeater maps, band plans, APRS, packet radio, DMR data, ballistics
-with the weather station, firmware, codeplug backups, your settings and the Pi).
+**More** (repeater maps, band plans, APRS, packet radio, DMR data, the 70 cm
+link, the weather station, firmware, codeplug backups, your settings and the Pi).
 A page under More or Pictures has a back button at the top.
 
 On an iPad in landscape, the same page turns into a sidebar with the tabs, and
@@ -74,11 +77,11 @@ Touch or PC instead, for that device only.
 
 ```
 DROP ))) USB Bluetooth adapter --+
-iPhone ))) USB Wi-Fi adapter ----+-- Pi 2 --- USB programming cable ---> radio's K1 jack: weather, GPS copy
+phone  ))) USB Wi-Fi adapter ----+-- Pi   --- USB programming cable ---> radio's K1 jack: everything but sound
                                  +---------- USB sound card + APRS-K1 cable ---> radio's K1 jack: SSTV out and in
 ```
 
-The radio has one K1 jack. With Tramper Nav Basic's SSTV on the radio, the
+The radio has one K1 jack. With Tropo's SSTV on the radio, the
 **programming cable does everything**: weather, the GPS copy, and SSTV both
 ways (the radio sends the picture itself and forwards what it hears; see
 below). The APRS-K1 cable and the sound card are still there for SSTV through
@@ -95,8 +98,7 @@ plug at the radio; the Pi notices which one is in.
 | Your programming cable | Pi to the radio for the weather and the GPS copy |
 | 5 V 2.5 A micro-USB supply | Four USB devices on a Pi 2 need a good one |
 
-The GPS copy needs the radio's firmware with the copy command (Tramper Nav
-Basic with "NAV" in its debug link: the build after the weather update).
+The GPS copy needs the radio's firmware with the copy command (Tropo with "NAV" in its debug link: the build after the weather update).
 Deleting days from the radio's own track needs a build that can (`NAV_FORGET`
 in its features): the GPS tab says when the radio's can't yet.
 Packet radio and the Packet tab's messages need the build with packet radio
@@ -130,49 +132,56 @@ sudo sh /boot/firmware/pi/install.sh
 Or straight from GitHub (the Pi needs the Ethernet cable for this):
 
 ```
-curl -L https://github.com/cheeseoverdose/kerchunk/archive/refs/heads/main.tar.gz | tar xz
-sudo sh kerchunk-main/pi/install.sh
+curl -L https://github.com/cheeseoverdose/tropo-pi/archive/refs/heads/main.tar.gz | tar xz
+sudo sh tropo-pi-main/pi/install.sh
 ```
 
 The first time, it asks for a password for the Pi's Wi-Fi (8 or more
 characters); an update keeps the Wi-Fi's name and password. It installs
 everything, and starts the bridge, the SSTV receiver, the hotspot and the
 panel. While it still has the internet it then fetches the newest firmware
-build and NZART's maps in the background (a few minutes). It also renames the Pi **tramper**: from now on it is `tramper.local`
-(in Termius too: change the host from `raspberrypi.local`). Run it again any
-time to update them: copy the new `pi` folder over the old one first
-(`scp -r pi user@tramper.local:` puts it in your home folder; then
-`sudo sh pi/install.sh`), or run the two GitHub lines again (as they are
-above: the pair from when this was Tramper Pi would run last time's copy, in
-`tramper-pi-main`, again). Add
+build and NZART's maps in the background (a few minutes). It also names the
+Pi **tropo**: from now on it is `tropo.local` (in an SSH app too: change the
+host from `raspberrypi.local`). Run it again any time to update them: copy the
+new `pi` folder over the old one first (`scp -r pi user@tropo.local:` puts it
+in your home folder; then `sudo sh pi/install.sh`), run the two GitHub lines
+again, or tap **Update the Pi** in the panel (More > The Pi > Updates). Add
 `--wifi-password 'newpassword'` to change the Wi-Fi's password.
+
+**On a Pi that ran Kerchunk** (the kit Tropo Pi grew from): the installer
+stops Kerchunk's programs and switches them off, because the two can't share
+the radio's cable, the sound card or the hotspot. Nothing of Kerchunk is
+removed: its programs stay in `/opt/tramper-pi` and what it kept in
+`/var/lib/tramper-pi`. Tropo Pi starts with a copy of the GPS copy, mail,
+messages, pictures, codeplug backups and settings, the Wi-Fi keeps its name
+and password, and the Pi becomes `tropo.local`.
 
 ## 3. Your phone
 
-1. Settings > Wi-Fi > **TramperPi**, with the password you chose. The panel
+1. Settings > Wi-Fi > **TropoPi**, with the password you chose. The panel
    **pops up by itself** (the Pi is a captive portal, like a hotel's Wi-Fi
    sign-in page).
 2. When you're done with it, tap **Cancel**, then **Use Without Internet**: the
    phone stays on the Pi's Wi-Fi and keeps using its mobile data for the
    internet. (At home, with the Pi on Ethernet, it says **Done** instead, and
    the phone gets the internet through the Pi.)
-3. Any time after that, in Safari: **tramper.local** (or http://10.42.0.1).
+3. Any time after that, in Safari: **tropo.local** (or http://10.42.0.1).
    Share > **Add to Home Screen** there gives it an icon that opens full screen.
    The pop-up window can't download files and may not let you pick photos:
    use Safari for those.
 4. More > **Callsign and pictures**: your callsign.
 
 At home with Ethernet plugged in, the phone gets the internet through the Pi
-too, and the panel is also at tramper.local on your home Wi-Fi.
+too, and the panel is also at tropo.local on your home Wi-Fi.
 
-If the phone sees **TramperPi** but can't join, run the install again (step 2,
+If the phone sees **TropoPi** but can't join, run the install again (step 2,
 the two GitHub lines, with the Ethernet cable in), then on the phone tap the
-(i) beside TramperPi, **Forget This Network**, and join it again.
+(i) beside TropoPi, **Forget This Network**, and join it again.
 
 **Another name for the Wi-Fi:** More > The Pi > **Wi-Fi**: type the new name
 and **Rename**. The Pi's Wi-Fi starts again under it within a few seconds, so
 the phone drops off: join the new name (the password stays the same), then open
-tramper.local again. An update keeps the new name. On a card made read-only
+tropo.local again. An update keeps the new name. On a card made read-only
 (`--readonly`) it lasts only until the Pi restarts: the page says so.
 
 **Updates from the phone:** More > The Pi > **Updates** shows the version
@@ -185,8 +194,8 @@ and everything kept on the Pi, and the shack Pi updates as itself (its name,
 `--desktop`). A card made read-only (`--readonly`) isn't updated from the
 panel: what it installed would be gone at the next restart. After an install
 by hand the version shows as not known until the panel's first update. What
-the install said: `/var/lib/tramper-pi/update/log.txt` (the panel shows its end
-when it fails), and `journalctl -u tramper-update`.
+the install said: `/var/lib/tropo-pi/update/log.txt` (the panel shows its end
+when it fails), and `journalctl -u tropo-update`.
 
 ## The shack Pi: a Pi 5 with its desktop
 
@@ -197,14 +206,14 @@ Pi 5 (or a Pi 4) with 8 GB or more, on a 64 GB or bigger card.
 
 1. **The card.** In Raspberry Pi Imager: **Raspberry Pi 5**, then **Raspberry
    Pi OS (64-bit)**, the one with the desktop. In its settings: a name of its
-   own (**shack**, say, not tramper: that's the kit's), a user and password,
+   own (**shack**, say, not tropo: that's the kit's), a user and password,
    your Wi-Fi if it won't be on Ethernet, **Enable SSH**, and your time zone.
 2. **Install.** Start it, connect (`ssh user@shack.local`, or a terminal on
    its desktop), and run:
 
 ```
-curl -L https://github.com/cheeseoverdose/kerchunk/archive/refs/heads/main.tar.gz | tar xz
-sudo sh kerchunk-main/pi/install.sh --desktop
+curl -L https://github.com/cheeseoverdose/tropo-pi/archive/refs/heads/main.tar.gz | tar xz
+sudo sh tropo-pi-main/pi/install.sh --desktop
 ```
 
 3. **Pi Connect.** The installer turns it on; link it to your account once:
@@ -221,12 +230,12 @@ sudo sh kerchunk-main/pi/install.sh --desktop
    one of each too, and the bridge on an Icom's port would keep wfview off it,
    or the SSTV receiver on its sound card leave WSJT-X deaf. So the shack Pi
    takes none until you say which: plug in the programming cable and the SSTV
-   sound card, run `sudo tramper-usb`, and when it asks, unplug each and plug
-   it back in. `tramper-usb show` lists what it chose and what's plugged in;
-   `sudo tramper-usb cable --add` adds another radio's cable.
+   sound card, run `sudo tropo-usb`, and when it asks, unplug each and plug
+   it back in. `tropo-usb show` lists what it chose and what's plugged in;
+   `sudo tropo-usb cable --add` adds another radio's cable.
 
 Run the same two lines (with `--desktop`) again to update; what you chose with
-tramper-usb stays. Where it differs from the kit:
+tropo-usb stays. Where it differs from the kit:
 
 - **The desktop stays** and nothing is trimmed: printing and the automatic
   updates stay. Only ModemManager goes, since it tries every new serial port
@@ -236,7 +245,7 @@ tramper-usb stays. Where it differs from the kit:
 - **The hotspot:** with your home Wi-Fi set up on the Pi, the hotspot never
   starts by itself, since it would take the Pi's Wi-Fi off your home network
   and Pi Connect with it. Start it when you want it: `sudo nmcli connection up
-  tramper-hotspot` (`down` to stop it). On Ethernet with no Wi-Fi set up, it
+  tropo-hotspot` (`down` to stop it). On Ethernet with no Wi-Fi set up, it
   starts at boot as on the kit. A USB Wi-Fi adapter for the hotspot gives you
   both at once.
 - **Never `--readonly`:** the installer refuses it, since a desktop would lose
@@ -434,7 +443,7 @@ brought here).
   reads the radio's APRS frequency first and sends nothing unless it is New
   Zealand's 144.575 MHz (or 432.575 on 70 cm); **Set the radio to 144.575
   MHz** sets it. It says when the beacon went, and what went. Picking the
-  weather from here needs Tramper Nav Basic from 17 December 2026 on.
+  weather from here needs Tropo from 17 December 2026 on.
 
 It reads plain, compressed and Mic-E positions (Kenwood and Yaesu handhelds
 and mobiles), objects and items (a repeater, an event), status reports,
@@ -478,13 +487,13 @@ out, the Pi off).
 
 **KISS over Wi-Fi** makes the radio a KISS TNC for apps on a phone or laptop
 on the Pi's Wi-Fi (APRSdroid, Xastir, YAAC, PinPoint: KISS over TCP to
-tramper.local or 10.42.0.1, port 8001). Packet stays on while an app is
+tropo.local or 10.42.0.1, port 8001). Packet stays on while an app is
 connected. The radio sends only frames from your callsign, whatever an app
 asks. Off by default: at home anyone on your network could reach it.
 
 Connected mode is AX.25 2.2's (modulo 8, 128 bytes a frame, two frames out
 at a time to fit the radio's queue), so it works with FBB, BPQ and JNOS BBSs
-and nodes, and with other Kerchunks.
+and nodes, and with other Tropo Pis.
 
 ## Voice memos
 
@@ -495,11 +504,11 @@ sound). The Pi trims the silence, evens out the level and keeps up to 60 s.
 **Say your callsign in it.** Tap a recording to hear it, then send it one of
 two ways:
 
-- **As data** (for a Kerchunk): the recording in Codec2 (**Clear**, 1300
+- **As data** (for a Tropo Pi): the recording in Codec2 (**Clear**, 1300
   bit/s, or **Short**, 700 bit/s), sent in packet frames through the radio's
   modem, to a callsign or (left empty) to anyone. Packet goes on for it, and off
   again after (unless you had it on). A 10 s
-  memo takes about 30 s on the air in Clear, 20 s in Short. Another Kerchunk
+  memo takes about 30 s on the air in Clear, 20 s in Short. Another Tropo Pi
   with packet on puts it back together and plays it under Messages > Voice,
   with a badge until you've heard it. When the memo was for that station, it asks once
   or twice for any pieces it missed; anyone else plays silence in their place.
@@ -508,7 +517,7 @@ two ways:
   pick the channel first. The page says whether the radio's channel will take
   it (FM, in an amateur band, one it may transmit on, its time-out long
   enough). It waits up to 30 s for a busy channel to clear. **PTT on the
-  radio** or **Stop the memo on FM** stops it. Needs Tramper Nav Basic with
+  radio** or **Stop the memo on FM** stops it. Needs Tropo with
   voice memos (More > Firmware updates it).
 - **On FM through the sound card**: with no DM-32UV on the programming cable
   (or **Send through** set to the sound card), the sound card plays it into
@@ -558,7 +567,7 @@ with nothing around them. A missing chunk plays as silence.
 
 ## Mail
 
-Email over the radio, between two Kerchunks, each with its DM-32UV: one goes
+Email over the radio, between two Tropo Pis, each with its DM-32UV: one goes
 tramping with you (the **field station**), the other stays at home on the
 internet (the **home station**). In the field, Messages > **Mail** has your
 inbox and outbox, and **Check in now** (there or on the Summary) has the radio
@@ -572,7 +581,7 @@ At home, with the Pi on the internet by Ethernet:
 
 1. Make a Gmail address just for the radio (yourcall.radio@gmail.com, say).
    Turn on 2-Step Verification for it, then make an app password
-   (Google Account > Security > App passwords) called Kerchunk.
+   (Google Account > Security > App passwords) called Tropo Pi.
 2. More > Mail: **At home**. Put in the Gmail address, the app password and
    your name, then **Check the mailbox**. The password stays on this Pi
    (`secret.json` beside the mail, readable by root alone) and nowhere else.
@@ -625,7 +634,7 @@ gives up.
 
 ### Through a relay
 
-Where the field and home stations can't hear each other, a third Kerchunk
+Where the field and home stations can't hear each other, a third Tropo Pi
 with its DM-32UV, on a hill between them, can pass the check-in on. On that
 Pi: More > Mail, **Relay**, with your field and home stations' callsigns, its
 own SSID (2) and the mail channel; leave its radio on that channel. All three
@@ -724,7 +733,7 @@ turn (8 bits) and how many more frames of this turn follow (8 bits). Then:
 
 ## DMR data
 
-Messages, photos and small files between your two Kerchunks, each with its
+Messages, photos and small files between your two Tropo Pis, each with its
 DM-32UV, as DMR's own packet data instead of 1200 baud packet on FM. The
 other radio acknowledges every piece (and what it missed goes again), then
 its Pi answers once it has the whole message or file. More > **DMR data**,
@@ -814,7 +823,7 @@ Version 1, for anyone who wants to read it (`dmr_link.py`). Each piece is a
 UDP datagram over DMR packet data's IP bearer (ETSI TS 102 361-3), sent as
 confirmed data (at rate 1/2 by a DM-32UV): from port 40380 on the computer
 behind the sending radio (13.*its DMR ID*, the ID's three bytes) to port
-40380 on the one behind the other. Tramper Nav Basic's
+40380 on the one behind the other. Tropo's
 `docs/spec/host-dgram.md` describes the radio's side. The datagram's payload,
 568 bytes at most, is one line of ASCII text, a line feed, then the body:
 
@@ -834,6 +843,112 @@ and tests: with the sender's DMR ID it names one. Two pieces are with the
 radio at a time; the same number again from the same station within 10
 minutes is the same one again, kept once and answered again.
 
+## The 70 cm link
+
+Messages, photos and small files with the stations on the link's channel:
+a Tropo Deck (LilyGO T-Deck), a Tropo Beam (T-Beam 1W) or another Tropo Pi
+with its DM-32UV. More > **70 cm link**, with the programming cable in.
+
+It hasn't been on the air yet: it is tested against a stand-in for the radio
+and, in the firmware's tests, against a stand-in for an FM radio's audio
+path. The times below are worked out from the link's timings.
+
+### Which speed
+
+Nobody sets a speed. Every transmission on the link opens with a short
+**header** at the link's slowest speed, which every radio on the channel can
+hear. The header says who is sending, who it is for, how fast the blocks
+after it are, and the **fastest speed the sender's radio has**. The receiver's
+acknowledgement names the speed it wants next. So:
+
+| Between | Speed |
+|---|---|
+| A DM-32UV and anything | 1 kbit/s: FSK through the radio's FM audio path, the one speed an FM radio has. Its headers say so, and nobody sends it anything faster |
+| Two LilyGO radios (T-Deck, T-Beam 1W) | LoRa at 0.3 to 2.6 kbit/s when signals are weak, FSK at 4.8, 9.6 or 15 kbit/s when they are strong: they step up and down by themselves |
+
+**Stations heard** lists each station whose header the radio heard, with the
+fastest speed it has and when. Tap one to send to it.
+
+### Setting it up
+
+1. On the radio, pick a channel at the link's frequency: **432.650 MHz, FM,
+   25 kHz** (a LilyGO radio's first channel; the radio's Tools > APRS >
+   Tropo link row shows and changes it). The radio hears the link only while
+   it sits on that channel: the page says when it doesn't, and nothing is sent
+   until it does.
+2. Its callsign is the one in Tools > APRS on the radio: every header carries
+   it, and the page shows it.
+3. **Turn on**. The radio's screen shows DATA: it now takes what is sent to
+   its callsign, acknowledges each burst at once, and hands it to the Pi.
+   Off again each time the Pi starts, unless **Keep it on after a restart**
+   is set.
+
+### Messages, photos and files
+
+Type the callsign it is for (with its SSID when it has one, like ZL1ABC-7),
+or **QST** for everyone, a message (600 bytes at most) and **Send**. **Send a
+photo** has the Pi shrink it to WebP first, to the size picked: **Small**
+(2.4 KB, about half a minute on the air), **Medium** (5 KB, about a minute)
+or **Large** (8 KB, about a minute and a half). **Send a file** takes any
+other file of up to 8 KB. A file goes to one station; a message to everyone
+goes once and nobody acknowledges it.
+
+A message travels in **blocks** of 100 bytes, up to 4 to a **burst** (under
+5 seconds on the air). After each burst the other radio answers with the
+blocks it got, and the ones it didn't go again in the next burst. A station
+not heard from yet gets a short first burst.
+
+| It says | Which means |
+|---|---|
+| Waiting for the radio | it waits its turn on the Pi |
+| 40% acknowledged | on its way: the other radio has that much |
+| ✓✓ ZL1ABC-7 has it | every block was acknowledged. For a file, **checked**: the other end checks its CRC-32 when it puts it together |
+| ✓ Sent to everyone | it went out once |
+| Not delivered | with why: nobody acknowledged 6 bursts in a row, the channel stayed busy, the rest wouldn't fit in its time on the air, or you stopped it. **Send again** queues it again |
+
+What comes shows up with its sender's callsign: a message, a picture (tap it
+to see it whole) or a file with **Save**. More gets a badge and the Summary a
+line under **New** until you have seen it. A file that came is only ever
+shown as a picture when its bytes are one's (JPEG, PNG, WebP, GIF);
+anything else, whatever its name, is only saved.
+
+**One message or file is never on the air more than 2 minutes**, repeats
+included: one that couldn't fit even with nothing lost isn't taken, and one
+that runs out through repeats stops by itself, *not delivered*. That is why
+a file through the DM-32UV is 8 KB at most. Each burst is under 5 seconds,
+then the radio listens.
+
+### The law (New Zealand)
+
+The General User Radio Licence for Amateur Radio Operators is what applies,
+and how you use the link is yours to answer for. What the link does:
+
+| Condition | How |
+|---|---|
+| Your callsign | Every burst's header carries the sender's callsign and the one it is for, unencrypted, as the link's published format packs them (six 6-bit characters and the SSID). Whether that identifies your station as your licence asks is for you to judge: a text message with your callsign in it, or APRS on the same channel, says it in plain characters |
+| Amateur purposes, nothing for money | Your own messages and files, between amateur stations |
+| Nothing encoded to hide its meaning | Nothing is encrypted. The format is published (below, and the firmware's `docs/spec/link-data.md`); a photo is WebP, another file goes as it is |
+| No beacons, repeaters or fixed links | A station sends only what you send from its page, and its radio's acknowledgement of a burst addressed to its callsign. Nothing is passed on for anyone |
+
+The link is in the open: anyone with a Tropo radio on the channel can read
+it. Pick the frequency from NZART's band plan (More > **Band plans**): one
+where digital modes belong.
+
+### The format
+
+The air protocol (the header, the blocks, the speeds, the acknowledgement) is
+the same one Kerchunk Deck uses, described in Tropo Deck's `docs/air-link.md`;
+what the DM-32UV does with it, and the radio's `LINK` command the Pi drives it
+with, are in the Tropo firmware's `docs/spec/link-data.md`. The Pi's side is
+`tlink.py` (messages into bursts and back), `radio_tlink.py` (the radio's
+command) and `link_store.py` (what the page shows). A message's bytes, by the
+type its blocks carry:
+
+| Type | Bytes |
+|---|---|
+| 5, text | UTF-8 |
+| 4, file | `01` (the version), the name's length (1 byte), the name (UTF-8, 60 bytes at most), the content's CRC-32 (4 bytes, little endian), the content |
+
 ## Maps, band plans, firmware and codeplug (More)
 
 **Repeater maps** shows NZART's ten repeater maps (VHF and UHF for each island,
@@ -847,11 +962,11 @@ finds next year's maps by itself. They are NZART's: they stay on the Pi, for
 you.
 
 **Firmware** says what the radio runs and what the Pi has. Each push to
-Tramper Nav Basic that builds clean is a release on GitHub, and the Pi looks
+Tropo that builds clean is a release on GitHub, and the Pi looks
 for a new one every hour while it has the internet, checks every file against
 the release's checksums, and keeps the newest five and the one on the radio.
 **Install** writes it over the programming cable with the radio on and
-running Tramper Nav Basic: no keys to hold, only the parts that changed are
+running Tropo: no keys to hold, only the parts that changed are
 written, and the codeplug, the settings and the codec stay. The Pi backs up
 the codeplug first, and checks the radio runs the new build after its
 restart.
@@ -876,9 +991,8 @@ radio holds. The map takes the room of the DMR ID database beyond its first
 256 KB: a database of about 17,000 callsigns or fewer stays beside it, and a
 bigger one stops the load first (**Load it anyway** wipes it). **Remove it
 from the radio** gives the room back. The loader comes with the builds the
-Pi fetches (any newer than tnb-20261218-ca0be32), not with the radio's
-firmware: with only older builds on the Pi, the page says to check for a new
-one.
+Pi fetches, not with the radio's firmware: with no build on the Pi yet, the
+page says to check for a new one.
 
 **Several radios** (on the Firmware page) are for a programming cable on each
 radio: four in the Pi's USB sockets, more through a USB hub (the cables don't
@@ -925,12 +1039,11 @@ changes** and start again from the radio's. Everything else the editor
 doesn't show (APRS settings, locations, talker alias) stays as it was.
 
 The radio's own settings that it keeps in its codeplug (its settings area:
-the ballistics calculator's, the sound tones) are the radio's, not the
-editor's. A write leaves them as the radio has them, so changing them while
-your edits wait (on the radio, or on the Ballistics settings page) doesn't
-stop the write, and nothing you set there is undone.
+its weather sources, the sound tones) are the radio's, not the editor's. A
+write leaves them as the radio has them, so changing them on the radio while
+your edits wait doesn't stop the write, and nothing you set there is undone.
 
-The format is RadioFoundry's open-firmware codeplug, as Tramper Nav Basic's
+The format is RadioFoundry's open-firmware codeplug, as Tropo's
 `docs/spec/open-firmware-cps.md` describes it.
 
 **RadioFoundry's editor** opens RadioFoundry's Codeplug Editor from the newest
@@ -942,275 +1055,30 @@ a minute and a half after its last read or write, or when its tab closes
 (**Give the cable back** does it at once).
 
 The Pi runs the RadioFoundry tools that come with each build, as root: it
-trusts the releases of github.com/cheeseoverdose/tramper-nav-basic as it
+trusts the releases of github.com/cheeseoverdose/tropo as it
 trusts the install from GitHub.
 
 ## Weather
 
-As before: the radio needs Tools > APRS > **KISS on USB off**, and Kestrel LiNK
-closed (or the bridge stopped in More > Ballistics > Weather station, to use
-LiNK). The Pi's green LED blinks once per reading and flashes quickly while it
-looks for the DROP. The weather sentences and the GPS copy share the cable: the
-Pi takes turns.
+More > **Weather station** shows the Kestrel DROP's reading and the bridge.
+The radio needs Tools > APRS > **KISS on USB off**, and Kestrel LiNK closed
+on your phone (or the bridge stopped on that page, to use LiNK: the DROP talks
+to one thing at a time). The Pi's green LED blinks once per reading and
+flashes quickly while it looks for the DROP. The weather sentences and
+everything else on the cable share it: the Pi takes turns.
 
-## Ballistics
+What the radio does with the reading is set on the radio:
 
-**More > Ballistics** has what the radio's ballistic calculator gets from the
-Pi: the **Sight**, its **Settings**, the **Chronograph**, the **Weather
-station** (the Kestrel DROP), and a Bluetooth **rangefinder**'s rangings (see
-[The rangefinder](#the-rangefinder)).
-
-### Settings
-
-The radio's ballistic calculator on your phone, in step with the radio while
-it is on the programming cable, in the radio's own pages: the shot (range and
-incline) with the solution the radio works out for it, the firearm (calibre,
-load, BC, velocity, zero and the rest: a rifle's and a pistol's calibres are
-one list), the weather with what the sensor reads (**Kestrel** when it is the
-DROP's reading the radio has), the wind, the turrets, Coriolis with its effect
-at the range, and last the dope chart's settings with the big **Dope chart**
-button under them: it shows the chart there, and tapped again hides it.
-
-Change a setting on the phone and the radio takes it at once, as its own row
-would (a load brings its BC, drag model, weight and velocity, a calibre its
-first load), says "From the Pi: Zero range 200 m", and the page shows what
-the radio made of it and the new solution, about half a second on. Change one
-on the radio and the phone shows it within about a second. A write from the
-Pi's codeplug editor leaves them as the radio has them.
-
-**With the radio away** (off the cable, or switched off), the Pi works the
-calculator out itself. It keeps a copy of the radio's profile and saved
-profiles, taken each time it reads the radio (once a minute while the page is
-closed), and runs the radio's own calculator on it: the firmware build carries
-it built for the Pi (`ball-engine-armhf`, `ball-engine-aarch64` in its tools),
-so the solutions, the chart and Coriolis's effect come out exactly as on the
-radio, with the DROP's reading when the profile takes the sensor's. The page,
-the profiles, the Sight, the rangefinder and the chronograph's **Put it in the
-radio** all work as usual, and the page says **Away: the Pi works it out**
-with how many changes wait for the radio.
-
-When the radio answers again, the changes that waited go to it first, in
-order, before anything else for its calculator. Where the phone and the radio
-both changed a setting, the phone's wins; settings only the radio changed stay
-as it has them. A saved profile's operation goes to the profile with the name
-it had when you made it: one renamed or deleted on the radio meanwhile is left
-alone, and the page says so ("Ruger 223 wasn't renamed: the radio has no
-profile by that name now"). An aim waits as the range and angle it set. Then
-the copy follows the radio again. The Pi needs to have read the radio once,
-and a firmware build with the calculator (December 2026 or newer: More >
-Firmware fetches it).
-
-**Profiles**, at the top, are the radio's saved profiles: up to 8 named
-copies of a gun's setup (the firearm, the scope or turrets, the dope chart's
-ranges, the rifle's group; not the range, weather, wind or Coriolis). It shows
-the one in use and whether a value it keeps has changed since it was saved;
-tap one for **Load**, **Rename** and **Delete** (Delete asks first), and the
-one in use once changed for **Save changes** too, or type a name and **Save
-as new**. The radio keeps them
-and does each one, as on its own Profile row, so the phone and the radio show
-the same list: the bridge reads them again (a codeplug settings key each)
-whenever the radio says they changed. It needs `BALL_BOOK` in the radio's
-features.
-
-The page's rows come from the radio's own tables: each firmware build carries
-a description of them (`ballistics-profile.json` in its tools), so the page
-matches the firmware; `ballistics_profile.json` here is a copy for a Pi with
-no build yet. The radio needs Tramper Nav Basic with `BALL_SET` and
-`BALL_LIVE` in its features (the page says when it hasn't), and Tools > APRS
-> **KISS on USB off**. While the page is open the Pi asks the radio for its
-calculator twice a second with the debug link (BALL: its values, the
-solution, the effect, the sensor's reading, the chart's rows; only what
-changed comes), and a change goes as a sentence:
-
-```
-$PTNBS,<sequence>,<index>,<value>*hh                              $PTNBS,41823,7,200*4E
-```
-
-the value's index in the profile and the value as stored (200: the zero range,
-200 m), three times with one sequence number.
-
-### Chronograph
-
-A radar chronograph's shots, heard by the Pi over Bluetooth: FX's **Pocket
-Chronograph Pro** (rifles too: 200 to 4,500 fps) and its **Pocket D1** and
-**V2**. Tap **Listen** and fire: each shot shows as it comes, with the string's
-average, SD (of a sample) and spread, in fps and m/s. **Drop** a wild one (Keep
-brings it back); **New string** starts again. Listening stops by itself after
-four hours, or with **Stop listening**.
-
-**Put it in the radio** sends the string's average to the radio's Velocity,
-with the temperature it was measured at (the weather station's, else the
-radio's own; type another if the powder was warmer or colder), as a change on
-the Settings page goes: the radio needs to be on the programming cable, with
-Tools > APRS > **KISS on USB off**. A factory load becomes your own load,
-keeping its BC; the Settings page shows the new velocity at once.
-
-- **Pocket Chronograph Pro**: it connects, and pairs the first time. When the
-  page asks, open **About** on the chronograph and type the 6 digits it shows,
-  within about 25 seconds (the code can go in early: it waits for the next
-  try). After that they know each other. Close the FX Radar app on your phone
-  while the Pi listens: the Pro talks to one at a time.
-- **Pocket D1 and V2**: nothing to pair. They broadcast each shot, and the Pi
-  counts a shot when their shot counter moves on (a shot it missed shows as
-  "missed before" on the next one). Broadcasts aren't one device's: the FX
-  Radar app can listen at the same time, to compare.
-- **An older Pocket Chronograph** (an air rifle's, 3 AAA batteries, an
-  ON/OFF button and two lights) is read the same way when it broadcasts as the
-  V2 does. If the page says it hears it but not its shots, fire a few, then on
-  the Pi `journalctl -u tramper-chrono -n 40` shows what it sent: send that
-  on, and the reader can be written. The radio's calculator takes 300 fps and
-  up, so a slow air pistol's string won't go in.
-
-The Pi's side is `chrono.py`, a service (`tramper-chrono`) that does nothing
-until the page asks. It keeps every shot in
-`/var/lib/tramper-pi/chrono/shots.jsonl` (the newest 2,000), so a string
-survives the page closing. What the chronographs send is as the MIT-licensed
-Chrono Lite client documents it (github.com/winedarksea/flutter-fx-pocket-chrono):
-the Pro notifies each shot as text, `2787.4,1.5,0.000,0` (fps, its angle, the
-BC it works out below 1,280 fps and the drag model); the D1 and V2 put the
-shot counter and the last velocity in what they broadcast. It only reads the
-chronograph (and pairs with the Pro). Logs: `journalctl -u tramper-chrono -f`.
-To try it by hand: `sudo systemctl stop tramper-chrono`, then
-`sudo python3 /opt/tramper-pi/chrono.py --now` (it asks for the Pro's code
-there). If the Pro won't pair, `sudo bluetoothctl remove AA:BB:CC:DD:EE:FF` with
-its address and try again.
-
-### The Sight
-
-Your phone's rear camera, full screen, with a reticle. Aim it at the target,
-hold still and tap **Send**: it averages the phone's readings over a second and
-a half and the radio takes the angle as its **Incline** and the bearing as its
-typed bearing (Coriolis's), saying "From the phone: 88°, +12°" on whatever
-screen it shows. Zoom (1× to 8×) helps put the reticle on a far target.
-
-- **The angle** comes from the phone's tilt sensors: good to about half a
-  degree. Calibrate takes the camera's own tilt in the phone out: sight one far
-  mark with the phone upright, then upside down.
-- **The bearing** comes from the phone's compass: a few degrees at best, and
-  thrown by the rifle, a vehicle or other steel nearby. When the phone says its
-  compass needs it, move the phone in a figure 8. The Pi turns it from magnetic
-  to true north with the World Magnetic Model 2025 (NOAA's, `wmm.py`) where the
-  radio is (its last GPS fix), or where the phone is when the radio has none.
-  Calibrate can also take a bearing you know (a peak or a mast off the map) to
-  correct the compass where you are.
-- **A rangefinder** connected to the Pi gives the angle whenever there is one:
-  the phone's is shown, not sent (see [The rangefinder](#the-rangefinder)).
-
-The radio needs Tramper Nav Basic with `BALL_AIM` in its features (the page
-says when its firmware is older), and Tools > APRS > **KISS on USB off**, as
-for the weather.
-
-### HTTPS, once per phone
-
-A phone gives a page its camera and motion sensors only over HTTPS, so the
-panel also answers on `https://` (port 443) with a certificate of the Pi's own
-(`certs.py`): an authority made on this Pi, good for ten years, and the panel's
-certificate it signs for every name and address the Pi answers on, made again
-by itself when the Pi's addresses change. Install the authority on each phone
-once (More > Ballistics shows how and has the button):
-
-- **iPhone, iPad:** Get the Pi's certificate, Allow; Settings > Profile
-  Downloaded > Install; then Settings > General > About > Certificate Trust
-  Settings and turn it on.
-- **Android:** Get the Pi's certificate (it downloads); Settings > Security >
-  More security settings > Encryption & credentials > Install a certificate >
-  CA certificate, and pick the file. The way there differs between phones:
-  search Settings for "CA certificate".
-
-The panel works either way; `http://tramper.local` stays its address.
-
-### What goes to the radio
-
-An aim goes through the programming cable as a sentence of the firmware's own
-(its `docs/spec/ballistics.md` 7.3), three times with one sequence number:
-
-```
-$PTNBA,<sequence>,<P|R>,<bearing>,<T|M>,<incline>,<range>*hh     $PTNBA,41823,P,87.6,T,-12.4,*52
-```
-
-From the phone (`P`) or a rangefinder (`R`); a bearing from true (`T`) or
-magnetic (`M`) north, degrees; the angle, degrees up (+) or down (−); the range
-along the line of sight, meters. Any of them may be empty, not all.
-
-### The rangefinder
-
-Element Optics' **HELIX 1500** goes straight to the radio: switch it on near
-the Pi and range a target, and the radio says "From the rangefinder: 63 m, +4°"
-and takes both into its calculator. The Pi connects by itself a few seconds
-after the rangefinder switches on (nothing to pair). More > Ballistics shows it
-under **Rangefinder** on the Sight's card, with its last ranging. While it's
-connected, its angle is the one the radio takes: the Sight sends only its
-bearing.
-
-While anything is connected to it, the HELIX never switches itself off. So the
-Pi lets go of it 30 seconds after the last ranging, and it then switches off by
-its own screen timeout (set in the Element Ballistics app), straight away if
-that has passed. If its timeout is longer it stays on, and the Pi connects
-again until the next 30 seconds without a ranging. A ranging in the few seconds
-the Pi isn't connected doesn't reach the radio: range again.
-
-Its display can show what you like: in LOS or HCD, metres or yards, it sends
-the same, the straight-line distance in metres (to the tenth) and the angle
-(to the whole degree). The radio's Range row takes 10 to 3,000 m.
-
-While the Pi holds it, the Element Ballistics app and a HYPR-7 can't connect to
-it. `sudo systemctl stop tramper-rangefinder` lets it go until the Pi restarts
-(or `sudo systemctl start tramper-rangefinder`). If the rangefinder ever stays
-on with the reader stopped, `bluetoothctl disconnect` with its address lets it
-go.
-
-The Pi's side is `rangefinder.py`, a service (`tramper-rangefinder`). What the
-HELIX sends was found with the explorer below (its firmware 3.0): each ranging
-is four bytes on its Nordic UART TX characteristic, `F5`, the range in 0.1 m (2
-bytes, big endian) and the angle in degrees (signed): `f5 02 78 04` is 63.2 m,
-+4°. It only reads the rangefinder. Logs: `journalctl -u tramper-rangefinder -f`.
-
-### Testing a rangefinder
-
-What a Bluetooth rangefinder sends is seldom published (the Element Optics
-TITAN 3K's isn't: it sends its range and angle to Element's HYPR-7 scope; the
-HELIX 1500's was found out this way). `rangefinder_explorer.py` finds out: it
-connects to the rangefinder, lists what it offers, listens to everything it
-sends while you range a few targets, and after each you type what the
-rangefinder showed; it then says where in what came the range and the angle
-are. It never writes to the rangefinder, only asks for its notifications.
-
-1. On the rangefinder: **LOS** mode (the straight-line distance, not HCD or
-   BAL.C), switched on, near the Pi. Close the Element Ballistics app on your
-   phone (or turn the phone's Bluetooth off) and keep a HYPR-7 off: it may take
-   one connection at a time.
-2. On the Pi (`ssh pi@tramper.local` from PowerShell, then), the Pi's own
-   reader stopped first, and started again when you're done:
-
-   ```
-   sudo systemctl stop tramper-rangefinder
-   sudo python3 /opt/tramper-pi/rangefinder_explorer.py
-   sudo systemctl start tramper-rangefinder
-   ```
-
-3. Meters or yards, as the rangefinder shows; then its number in the list (a
-   likely name is marked "a rangefinder?"). If it asks for a code, type the six
-   digits the rangefinder shows, within 30 seconds.
-4. Range five or so targets at different distances, some uphill and some down.
-   After each, type the range and the angle it showed, e.g. `412.5 -8`, and
-   Enter. `q` and Enter to finish.
-5. The FOUND lines say where they are. Send them on (the whole recording is
-   kept in `/var/lib/tramper-pi/rangefinder`), and the reader can be written.
-
-If nothing comes when you range, try once more with `--pair` (pairs first); the
-recording still shows what the rangefinder offers, which says what to try next.
-`--adverts` watches only what it advertises, without connecting. If pairing
-fails, pair it by hand once, then run the explorer again:
-
-```
-sudo bluetoothctl
-agent KeyboardDisplay
-default-agent
-scan on                       (wait for the rangefinder's address, then)
-pair AA:BB:CC:DD:EE:FF        (type the code it shows)
-trust AA:BB:CC:DD:EE:FF
-quit
-```
+- **Tools > Weather**: the reading, and where readings may come from. *Cable
+  weather* On takes the Pi's (the DROP's); *APRS weather* takes weather
+  stations heard on APRS when the cable has none: All, your own callsign's
+  only, or Off.
+- **Home**: temperature, humidity and pressure above the GPS rows.
+- **Tools > APRS > Weather**: what goes out with your beacons. *Comment*
+  starts each beacon's comment with the reading (`22.6C 59% 1017hPa`, sea
+  level pressure once the radio knows its height). *WX station* also sends a
+  proper APRS weather report as your callsign with -13 once you've stood
+  still for 3 minutes, at most every 5 minutes. *Off* sends no weather.
 
 ## Without the DM-32UV
 
@@ -1233,18 +1101,18 @@ grey anything: it takes 20 seconds without the radio.
   can make a ground loop. A USB isolator (an ADUM3160 board) between the Pi and
   the sound card breaks it.
 - **Other USB serial devices or sound cards on the Pi** (a GPS, an Arduino, a
-  second sound card): `sudo tramper-usb` names the radio's cable and the SSTV
+  second sound card): `sudo tropo-usb` names the radio's cable and the SSTV
   card, as on the shack Pi, so the Pi never opens the others.
-- **Logs:** `journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -u tramper-mail -f`.
+- **Logs:** `journalctl -u tropo-pi -u tropo-bridge -u tropo-sstv -u tropo-fetch -u tropo-mail -f`.
 - **Tests:** `python3 -m unittest discover -s tests` from the repository's top
   folder: packet radio and DMR data against stand-ins for the radio, two Pis
   talking, the firmware builds and NZART's maps against stand-ins for GitHub and
   nzart.org.nz, the codeplug backups, the codeplug editor and the panel's
   Firmware and Codeplug pages, the shack Pi's choice of cable and sound card
-  (tramper-usb), and nanovna-flash against a stand-in for dfu-util.
+  (tropo-usb), and nanovna-flash against a stand-in for dfu-util.
   With node installed
-  they also check the map reads the radio's map files as the radio does. With a Tramper Nav
-  Basic checkout beside it (`RFOUNDRY_CHECKOUT=../tramper-nav-basic`, cpsSim
+  they also check the map reads the radio's map files as the radio does. With a Tropo
+  firmware checkout beside it (`RFOUNDRY_CHECKOUT=../tropo`, cpsSim
   built) they also drive RadioFoundry's tools against a simulated radio (and
   check the codeplug editor's reading and writing against the radio's own
   reader), and
@@ -1254,10 +1122,10 @@ grey anything: it takes 20 seconds without the radio.
   A web page from anywhere else, open on your phone, can't: the Pi takes
   anything that sends, deletes or changes a setting only from its own page.
 - **A laptop instead of the Pi** for the weather and the GPS copy:
-  `pip install bleak pyserial`, then `python kestrel_serial_bridge.py`
+  `pip install bleak pyserial`, then `python tropo_bridge.py`
   (Windows, macOS or Linux); `--no-drop` for the GPS copy alone. The copy goes
-  into `tramper-gps.db` beside it, packet radio's store into
-  `tramper-packet.db` (the panel isn't there, so only the messages list is
+  into `tropo-gps.db` beside it, packet radio's store into
+  `tropo-packet.db` (the panel isn't there, so only the messages list is
   copied: `--no-packet` leaves it out). Decode a recording with
   `python sstv_rx.py --file recording.wav`.
 - The Pi draws too much for a day in the bush on a power bank; the Pico W is

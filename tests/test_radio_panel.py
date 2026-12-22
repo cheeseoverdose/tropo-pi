@@ -19,8 +19,8 @@ import time
 import unittest
 
 TMP = tempfile.TemporaryDirectory()
-os.environ.setdefault("TRAMPER_PI_DATA", TMP.name)
-os.environ.setdefault("TRAMPER_PI_RUN", os.path.join(TMP.name, "run"))
+os.environ.setdefault("TROPO_PI_DATA", TMP.name)
+os.environ.setdefault("TROPO_PI_RUN", os.path.join(TMP.name, "run"))
 os.environ.setdefault("KESTREL_STATUS", os.path.join(TMP.name, "status.json"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
 import codeplug_edit   # noqa: E402
@@ -28,7 +28,7 @@ import codeplug_store  # noqa: E402
 import fw_store        # noqa: E402
 import nzart_store     # noqa: E402
 import radio_panel     # noqa: E402
-import tramper_pi      # noqa: E402
+import tropo_pi      # noqa: E402
 
 UID = "1234abcd"
 
@@ -188,7 +188,7 @@ class PanelCase(unittest.TestCase):
         radio_panel.jobs.job = None
         with open(radio_panel.BRIDGE_STATUS, "w") as f:
             json.dump({"gps": {"radio": {"id": UID, "board": "DM-32UV", "firmware": "b0c7aef5"}}}, f)
-        self.c = tramper_pi.app.test_client()
+        self.c = tropo_pi.app.test_client()
 
     def tearDown(self):
         radio_panel.TOPO_FILE, radio_panel.TOPO_STATE = self.topo_saved
@@ -201,7 +201,7 @@ class PanelCase(unittest.TestCase):
         return self.c.get(path, base_url="http://localhost", **kw)
 
     def post(self, path, body=None, **kw):
-        kw.setdefault("headers", {"X-Tramper": "1"})
+        kw.setdefault("headers", {"X-Tropo": "1"})
         if "data" in kw:
             return self.c.post(path, base_url="http://localhost", **kw)
         return self.c.post(path, json=body or {}, base_url="http://localhost", **kw)
@@ -214,13 +214,13 @@ class PanelCase(unittest.TestCase):
             time.sleep(0.02)
         self.fail("the job didn't finish")
 
-    def make_build(self, tag="tnb-20261217-c0ffee0", git="c0ffee00", editor=True):
+    def make_build(self, tag="tropo-20261217-c0ffee0", git="c0ffee00", editor=True):
         path = os.path.join(fw_store.RELEASES, tag)
         os.makedirs(os.path.join(path, "tools", "tools"))
         with open(os.path.join(path, "tools", "tools", "cps_fast.py"), "w") as f:
             f.write("#")
         img = b"\x01\x02" * 100
-        name = "tramper-nav-basic-dm32-%s.bin" % git[:7]
+        name = "tropo-dm32-%s.bin" % git[:7]
         with open(os.path.join(path, name), "wb") as f:
             f.write(img)
         with open(os.path.join(path, name[:-4] + ".json"), "w") as f:
@@ -281,7 +281,7 @@ class TestRadioPanel(PanelCase):
         self.assertEqual(self.bridge["active"], True)
 
     def delete(self, path):
-        return self.c.delete(path, base_url="http://localhost", headers={"X-Tramper": "1"})
+        return self.c.delete(path, base_url="http://localhost", headers={"X-Tropo": "1"})
 
     def test_cpedit(self):
         self.assertIsNone(self.get("/api/cpedit").get_json()["model"])         # nothing backed up yet
@@ -354,7 +354,7 @@ class TestRadioPanel(PanelCase):
         return img[:s] + bytes([fill]) * (e - s) + img[e:]
 
     def test_cpedit_keeps_settings(self):
-        """The radio's own settings (its settings area: the ballistics calculator's) changed while edits wait: the
+        """The radio's own settings (its settings area: a weather source, a sound tone) changed while edits wait: the
         write goes ahead and leaves them as the radio has them"""
         s, e = codeplug_store.SETTINGS
         ed = codeplug_edit.Editor(b"\xff" * codeplug_store.IMAGE_SIZE)
@@ -514,7 +514,7 @@ class TestRadioPanel(PanelCase):
         self.assertEqual(upd[upd.index("--route") + 1], "bootloader")
         self.assertEqual(upd[upd.index("--stock") + 1], radio_panel.STOCK_FILE)
         self.assertNotIn("backup", [c[2] for c in self.radio.calls if c[0] == "--port"])
-        self.c.delete("/api/firmware/stock", base_url="http://localhost", headers={"X-Tramper": "1"})
+        self.c.delete("/api/firmware/stock", base_url="http://localhost", headers={"X-Tropo": "1"})
         self.assertFalse(os.path.exists(radio_panel.STOCK_FILE))
         # never served back
         self.assertEqual(self.get("/firmware/%s/stock.bin" % tag).status_code, 404)
@@ -527,7 +527,7 @@ class TestRadioPanel(PanelCase):
         self.assertEqual(codeplug_store.backups(UID)[0]["reason"], "before the editor")
         self.assertEqual(self.post("/api/codeplug/backup").status_code, 409)
         tx = self.c.post("/api/link/tx?s=" + sid, data=b"\xa5\x5aHELLO", base_url="http://localhost",
-                         content_type="application/octet-stream", headers={"X-Tramper": "1"})
+                         content_type="application/octet-stream", headers={"X-Tropo": "1"})
         self.assertEqual(tx.status_code, 200)
         rx = self.get("/api/link/rx?s=%s&at=0&wait=2" % sid)
         self.assertEqual(rx.data, b"\xa5\x5aHELLO")         # loop://: what goes out comes back
@@ -641,14 +641,14 @@ class TestSeveralRadios(PanelCase):
     def test_install_several(self):
         self.make_build()
         _, radios = self.find()
-        r = self.post("/api/firmware/radios", {"op": "install", "tag": "tnb-20261217-c0ffee0",
+        r = self.post("/api/firmware/radios", {"op": "install", "tag": "tropo-20261217-c0ffee0",
                                                "radios": self.tick(radios, "ALPHA", "BRAVO")})
         self.assertEqual(r.status_code, 200, r.get_json())
         j = self.finish()
         self.assertIsNone(j["error"], j)
-        self.assertEqual(j["title"], "Installing tnb-20261217-c0ffee0 on 2 radios")
+        self.assertEqual(j["title"], "Installing tropo-20261217-c0ffee0 on 2 radios")
         self.assertEqual([p["name"] for p in j["parts"]], ["ALPHA", "BRAVO"])
-        self.assertTrue(all(p["done"] and p["result"]["tag"] == "tnb-20261217-c0ffee0" for p in j["parts"]))
+        self.assertTrue(all(p["done"] and p["result"]["tag"] == "tropo-20261217-c0ffee0" for p in j["parts"]))
         self.assertEqual(self.cables.busy, 2)                               # at once
         for port in ("/dev/ttyUSB0", "/dev/ttyUSB1"):                      # each backed up first, then written
             cmds = [c[1] for c in self.cables.calls if c[0] == port]
@@ -656,28 +656,28 @@ class TestSeveralRadios(PanelCase):
         self.assertEqual({u: len(codeplug_store.backups(u)) for u in ("aaaa0001", "bbbb0002")},
                          {"aaaa0001": 1, "bbbb0002": 1})
         self.assertNotIn("/dev/ttyUSB2", [c[0] for c in self.cables.calls if c[1] in ("backup", "update")])
-        self.assertEqual(fw_store.state()["installed"]["tag"], "tnb-20261217-c0ffee0")
+        self.assertEqual(fw_store.state()["installed"]["tag"], "tropo-20261217-c0ffee0")
         listed = self.get("/api/firmware").get_json()["radios"]["radios"]
-        self.assertEqual([x["tag"] for x in listed[:2]], ["tnb-20261217-c0ffee0"] * 2)
+        self.assertEqual([x["tag"] for x in listed[:2]], ["tropo-20261217-c0ffee0"] * 2)
 
     def test_install_one_stops(self):
         self.make_build()
         _, radios = self.find()
         self.cables.fail_update.add("/dev/ttyUSB1")
-        self.post("/api/firmware/radios", {"op": "install", "tag": "tnb-20261217-c0ffee0",
+        self.post("/api/firmware/radios", {"op": "install", "tag": "tropo-20261217-c0ffee0",
                                            "radios": self.tick(radios, "ALPHA", "BRAVO")})
         j = self.finish()
         self.assertIn("1 of 2 radio(s) didn't", j["error"])
         alpha, bravo = j["parts"]
         self.assertIsNone(alpha["error"])
         self.assertIn("stopped answering", bravo["error"])
-        self.assertEqual(fw_store.state()["installed"]["tag"], "tnb-20261217-c0ffee0")   # ALPHA has it
+        self.assertEqual(fw_store.state()["installed"]["tag"], "tropo-20261217-c0ffee0")   # ALPHA has it
 
     def test_another_radio_on_the_cable(self):
         self.make_build()
         _, radios = self.find()
         self.cables.radios["/dev/ttyUSB0"]["uid"] = "dddd0004"               # swapped since the look
-        self.post("/api/firmware/radios", {"op": "install", "tag": "tnb-20261217-c0ffee0",
+        self.post("/api/firmware/radios", {"op": "install", "tag": "tropo-20261217-c0ffee0",
                                            "radios": self.tick(radios, "ALPHA")})
         j = self.finish()
         self.assertIn("Another radio is on this cable", j["parts"][0]["error"])
@@ -686,11 +686,11 @@ class TestSeveralRadios(PanelCase):
     def test_refused(self):
         self.make_build()
         _, radios = self.find()
-        for body in ({"op": "install", "tag": "tnb-20261217-c0ffee0", "radios": []},
+        for body in ({"op": "install", "tag": "tropo-20261217-c0ffee0", "radios": []},
                      {"op": "install", "tag": "nonesuch", "radios": self.tick(radios, "ALPHA")},
-                     {"op": "install", "tag": "tnb-20261217-c0ffee0",
+                     {"op": "install", "tag": "tropo-20261217-c0ffee0",
                       "radios": [{"port": "/dev/ttyUSB2", "uid": "cccc0003"}]},         # nothing answered there
-                     {"op": "install", "tag": "tnb-20261217-c0ffee0",
+                     {"op": "install", "tag": "tropo-20261217-c0ffee0",
                       "radios": [{"port": "/dev/ttyUSB0", "uid": "bbbb0002"}]},         # not who was there
                      {"op": "nonesuch"}):
             with self.subTest(body=body):

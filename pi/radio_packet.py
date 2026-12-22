@@ -1,5 +1,5 @@
 # radio_packet.py - packet radio through the programming cable, for radio_link.py (the cable's one owner): the
-# firmware's PKT command (Tramper Nav Basic, docs/spec/debuglink.md 3.33 and docs/spec/packet.md), and the driver that
+# firmware's PKT command (Tropo, docs/spec/debuglink.md 3.33 and docs/spec/packet.md), and the driver that
 # runs packet.py's engine on it.
 #
 # While the panel has packet on, packet mode is kept on with a POLL every 2 s (the radio ends it 30 s after the last),
@@ -201,7 +201,7 @@ class Driver:
         self.out = collections.deque()      # frames for the air, oldest first: the engine's, a KISS app's, memos'
         self.engine = packet.Engine(self.out.append, now=now, mail=store)
         # Voice memos as packet data (voice_memo.py): the recordings, and the memos heard, kept in memo_dir
-        self.memo_dir = memo_dir or os.path.join(os.environ.get("TRAMPER_DATA", "/var/lib/tramper-pi"), "memos")
+        self.memo_dir = memo_dir or os.path.join(os.environ.get("TROPO_DATA", "/var/lib/tropo-pi"), "memos")
         self.memos = voice_memo.Service(self.out.append, store, self.memo_dir, now=now, wall=wall, log=log)
         self.engine.memo_rx = self.memos.receive
         # Mail between the field station and the home station (mail_link.py), kept in mail_dir (mail_store.py) once
@@ -330,7 +330,7 @@ class Driver:
             if self.radio is None:
                 raise ValueError("The radio isn't answering on the programming cable")
             if self.supported is False:
-                raise ValueError("The radio's firmware has no packet radio: update Tramper Nav Basic")
+                raise ValueError("The radio's firmware has no packet radio: update Tropo")
             if self.mail.busy() or self.mail_pending is not None:
                 raise ValueError("A check-in is under way")
             if self.mail.settings()["role"] != "field":
@@ -393,7 +393,7 @@ class Driver:
             if self.radio is None:
                 raise ValueError("The radio isn't answering on the programming cable")
             if self.supported is False:
-                raise ValueError("The radio's firmware has no packet radio: update Tramper Nav Basic")
+                raise ValueError("The radio's firmware has no packet radio: update Tropo")
             if kind == "memo":
                 self._memo(arg)         # packet mode on for it (and its station's asking again), off after
                 self._want()

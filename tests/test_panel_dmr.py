@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# test_panel_dmr.py - the phone panel's DMR data API (pi/tramper_pi.py): the settings, messages and files queued for
+# test_panel_dmr.py - the phone panel's DMR data API (pi/tropo_pi.py): the settings, messages and files queued for
 # the radio's side with what each needs and its limits (a photo shrunk to the size picked, another file packed, 16 KB
 # at most), the tests asked for, what came shown and saved, the list read again only when it changed, the Summary's
 # news and the badge, and nothing changed but from the panel's page.
@@ -14,12 +14,12 @@ import unittest
 from unittest import mock
 
 TMP = tempfile.TemporaryDirectory()
-os.environ["TRAMPER_PI_DATA"] = TMP.name
-os.environ["TRAMPER_PI_RUN"] = os.path.join(TMP.name, "run")
+os.environ["TROPO_PI_DATA"] = TMP.name
+os.environ["TROPO_PI_RUN"] = os.path.join(TMP.name, "run")
 os.environ["KESTREL_STATUS"] = os.path.join(TMP.name, "status.json")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
 import dmr_link    # noqa: E402
-import tramper_pi  # noqa: E402
+import tropo_pi  # noqa: E402
 
 BASE = "http://localhost"
 
@@ -39,11 +39,11 @@ def jpeg(w=1280, h=960):
 class TestPanelDmr(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.c = tramper_pi.app.test_client()
-        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
+        cls.c = tropo_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TROPO"] = "1"      # as the panel's page sends it
 
     def setUp(self):
-        db = tramper_pi.dmr()
+        db = tropo_pi.dmr()
         db.db.execute("DELETE FROM msgs")
         db.db.execute("DELETE FROM cmds")
         db.db.commit()
@@ -83,7 +83,7 @@ class TestPanelDmr(unittest.TestCase):
                         lim["photo"]["large"]["air_s"] < 125)
         self.assertLessEqual(lim["photo"]["large"]["bytes"], lim["file"])
         # ... and for the rate the radio on the cable says it sends at, when it says another
-        with mock.patch.object(tramper_pi, "bridge_status", return_value={"service": "active", "dmr": {"block": 16}}):
+        with mock.patch.object(tropo_pi, "bridge_status", return_value={"service": "active", "dmr": {"block": 16}}):
             fast = self.get("/api/dmr").get_json()["limits"]
         self.assertTrue(70 < fast["file_s"] < 85 and fast["photo"]["small"]["air_s"] < 22 and fast["test_s"] == 25)
         r = self.post("/api/dmr/settings", {"peer_id": " 5300 456", "peer_name": "Home"})
@@ -115,7 +115,7 @@ class TestPanelDmr(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("502 bytes", r.get_json()["error"])
         mid = self.post("/api/dmr/send", {"text": "  At the hut\r\nAll good  "}).get_json()["id"]
-        m = tramper_pi.dmr().msg(mid)
+        m = tropo_pi.dmr().msg(mid)
         self.assertEqual((m["dir"], m["peer"], m["kind"], m["state"], m["text"]),
                          ("out", 5300456, "text", "queued", "At the hut\nAll good"))
         self.assertEqual(self.post("/api/dmr/send", {"text": "x" * 500}).status_code, 200)
@@ -123,7 +123,7 @@ class TestPanelDmr(unittest.TestCase):
         j = self.get("/api/dmr").get_json()
         self.assertEqual([m["text"][:6] for m in j["msgs"]], ["At the", "xxxxxx"])
         self.assertNotIn("msgs", self.get("/api/dmr?msgs=%d" % j["revs"]["msgs"]).get_json())
-        tramper_pi.dmr().set(mid, state="sending", done=0)
+        tropo_pi.dmr().set(mid, state="sending", done=0)
         self.assertEqual(self.get("/api/dmr?msgs=%d" % j["revs"]["msgs"]).get_json()["msgs"][0]["state"], "sending")
 
     def test_a_file_packed_and_its_limit(self):
@@ -139,8 +139,8 @@ class TestPanelDmr(unittest.TestCase):
         self.assertEqual(j["pieces"], dmr_link.pieces(j["bytes"]))
         self.assertTrue(0 < j["est_s"] < 20)
         self.assertFalse(j["has_file"])                 # ours, packed: nothing to look at
-        m = tramper_pi.dmr().msg(j["id"])
-        with open(tramper_pi.dmr().path(m["file"]), "rb") as f:
+        m = tropo_pi.dmr().msg(j["id"])
+        with open(tropo_pi.dmr().path(m["file"]), "rb") as f:
             self.assertEqual(dmr_link.unpack_file("Z", f.read()), text)
         # What doesn't pack goes as it is, up to 16 KB; more is refused, saying so
         noise = os.urandom(dmr_link.FILE_MAX)
@@ -156,7 +156,7 @@ class TestPanelDmr(unittest.TestCase):
                                      base_url=BASE).get_json()["error"], "No file came")
         j = self.upload("../../etc/passwd", b"root:x:0:0\n" * 5).get_json()
         self.assertNotIn("/", j["name"])
-        self.assertEqual(len(tramper_pi.dmr().list()), 3)
+        self.assertEqual(len(tropo_pi.dmr().list()), 3)
 
     def test_a_photo_shrunk_to_the_size_picked(self):
         self.ready()
@@ -169,7 +169,7 @@ class TestPanelDmr(unittest.TestCase):
             self.assertEqual((j["kind"], j["ftype"], j["name"], j["orig"]), ("file", "P", "Summit view.webp", 3456789))
             self.assertTrue(j["has_file"] and j["w"] >= 160 and j["h"] >= 120)
             sizes[size] = j
-            self.assertLessEqual(j["bytes"], dict(tramper_pi.DMR_PHOTO)[size])
+            self.assertLessEqual(j["bytes"], dict(tropo_pi.DMR_PHOTO)[size])
             got = self.get("/dmr/file/%d" % j["id"])
             self.assertEqual((got.status_code, got.mimetype), (200, "image/webp"))
             self.assertEqual(got.data[:4] + got.data[8:12], b"RIFFWEBP")
@@ -187,7 +187,7 @@ class TestPanelDmr(unittest.TestCase):
 
     def test_again_delete_and_clear(self):
         self.ready()
-        db = tramper_pi.dmr()
+        db = tropo_pi.dmr()
         a = self.post("/api/dmr/send", {"text": "one"}).get_json()["id"]
         b = self.post("/api/dmr/send", {"text": "two"}).get_json()["id"]
         db.set(a, state="failed", error="The other radio (5300456) didn't acknowledge it: 4 tries")
@@ -218,15 +218,15 @@ class TestPanelDmr(unittest.TestCase):
         self.ready()
         self.assertEqual(self.post("/api/dmr/test", {"kind": "flood"}).status_code, 400)
         self.assertEqual(self.post("/api/dmr/test", {"kind": "speed"}).status_code, 200)
-        tramper_pi.dmr().put("test", {"kind": "speed", "state": "running", "acked": 3, "pieces": 14})
+        tropo_pi.dmr().put("test", {"kind": "speed", "state": "running", "acked": 3, "pieces": 14})
         r = self.post("/api/dmr/test", {"kind": "link"})
         self.assertEqual((r.status_code, r.get_json()["error"]), (400, "A test is under way"))
         self.assertEqual(self.get("/api/dmr").get_json()["test"]["acked"], 3)
         self.assertEqual(self.post("/api/dmr/test/stop").status_code, 200)
-        self.assertEqual(tramper_pi.dmr().take_cmds(), [("test", {"kind": "speed"}), ("test_stop", None)])
+        self.assertEqual(tropo_pi.dmr().take_cmds(), [("test", {"kind": "speed"}), ("test_stop", None)])
 
     def test_what_came(self):
-        db = tramper_pi.dmr()
+        db = tropo_pi.dmr()
         text = db.add("in", 5300456, "text", "received", text="Kettle is on\nSee you at six", call="ZL1ABC")
         notes = db.add("in", 5300456, "file", "received", name="hut book.txt", call="ZL1ABC", ftype="Z", bytes=40,
                        orig=11, file=db.save_file("hut book.txt", b"hello there"))
@@ -278,18 +278,18 @@ class TestPanelDmr(unittest.TestCase):
         self.assertEqual(self.post("/api/mail/settings", {"link": "fm"}).get_json()["settings"]["link"], "fm")
 
     def test_only_from_the_panel(self):
-        c = tramper_pi.app.test_client()                # a page from anywhere else: no X-Tramper
-        refused = {"ok": False, "error": "Only from the Kerchunk panel"}
-        tramper_pi.dmr().set_settings({"on": True, "peer_id": 5300456})
+        c = tropo_pi.app.test_client()                # a page from anywhere else: no X-Tropo
+        refused = {"ok": False, "error": "Only from the Tropo Pi panel"}
+        tropo_pi.dmr().set_settings({"on": True, "peer_id": 5300456})
         for method, path in (("post", "/api/dmr/send"), ("post", "/api/dmr/settings"), ("post", "/api/dmr/file"),
                              ("post", "/api/dmr/test"), ("post", "/api/dmr/test/stop"),
                              ("post", "/api/dmr/msg/1/again"), ("delete", "/api/dmr/msg/1"),
                              ("delete", "/api/dmr/msgs")):
             r = getattr(c, method)(path, json={"text": "x", "on": False, "kind": "link"}, base_url=BASE)
             self.assertEqual((r.status_code, r.get_json()), (403, refused), path)
-        self.assertEqual(tramper_pi.dmr().list(), [])
-        self.assertEqual(tramper_pi.dmr().take_cmds(), [])
-        self.assertTrue(tramper_pi.dmr().settings()["on"])
+        self.assertEqual(tropo_pi.dmr().list(), [])
+        self.assertEqual(tropo_pi.dmr().take_cmds(), [])
+        self.assertTrue(tropo_pi.dmr().settings()["on"])
         self.assertEqual(c.get("/api/dmr", base_url=BASE).status_code, 200)     # reading stays open
 
 

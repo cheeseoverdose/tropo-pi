@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# test_panel_packet.py - the phone panel's packet radio API (pi/tramper_pi.py): settings, the terminal's commands, APRS
+# test_panel_packet.py - the phone panel's packet radio API (pi/tropo_pi.py): settings, the terminal's commands, APRS
 # messages queued and listed, the owner's mailbox, the terminal as a file, errors as the panel shows them.
 #
 #   python3 -m unittest discover -s tests
@@ -10,18 +10,18 @@ import tempfile
 import unittest
 
 TMP = tempfile.TemporaryDirectory()
-os.environ["TRAMPER_PI_DATA"] = TMP.name
-os.environ["TRAMPER_PI_RUN"] = os.path.join(TMP.name, "run")
+os.environ["TROPO_PI_DATA"] = TMP.name
+os.environ["TROPO_PI_RUN"] = os.path.join(TMP.name, "run")
 os.environ["KESTREL_STATUS"] = os.path.join(TMP.name, "status.json")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
-import tramper_pi  # noqa: E402
+import tropo_pi  # noqa: E402
 
 
 class TestPanelPacket(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.c = tramper_pi.app.test_client()
-        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
+        cls.c = tropo_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TROPO"] = "1"      # as the panel's page sends it
 
     def post(self, path, body=None):
         return self.c.post(path, json=body or {}, base_url="http://localhost")
@@ -34,7 +34,7 @@ class TestPanelPacket(unittest.TestCase):
         self.assertEqual(j["settings"]["on"], False)
         self.assertIsNone(j["status"])          # no bridge running here
         self.assertEqual(j["term"], [])
-        r = self.post("/api/packet/settings", {"on": True, "unproto_via": "wide1-1", "beacon": "Kerchunk QRV",
+        r = self.post("/api/packet/settings", {"on": True, "unproto_via": "wide1-1", "beacon": "Tropo Pi QRV",
                                                "beacon_min": 30})
         self.assertEqual(r.get_json()["settings"]["unproto_via"], "WIDE1-1")
         r = self.post("/api/packet/settings", {"term_ssid": 1})
@@ -48,7 +48,7 @@ class TestPanelPacket(unittest.TestCase):
         self.assertIn("isn't a callsign", r.get_json()["error"])
         self.post("/api/packet/line", {"text": "L"})
         self.post("/api/packet/line", {"text": ""})        # Enter alone: "more" on a BBS
-        cmds = tramper_pi.pkt().take_cmds()
+        cmds = tropo_pi.pkt().take_cmds()
         self.assertEqual(cmds, [("connect", {"call": "ZL2BBS-1", "via": "ZL2DIG"}), ("line", {"text": "L"}),
                                 ("line", {"text": ""})])
         self.assertEqual(self.get("/api/packet").get_json()["recent"], [["ZL2BBS-1", "ZL2DIG"]])
@@ -67,9 +67,9 @@ class TestPanelPacket(unittest.TestCase):
 
         r = self.post("/api/packet/mail", {"to": "ZL2XYZ", "subject": "Hut", "body": "See you"})
         self.assertEqual(r.status_code, 400)        # no callsign known yet
-        tramper_pi.pkt().put("mycall", "ZL1ABC")
+        tropo_pi.pkt().put("mycall", "ZL1ABC")
         mid = self.post("/api/packet/mail", {"to": "zl2xyz", "subject": "Hut", "body": "See you\r\nthere"}).get_json()["id"]
-        tramper_pi.pkt().add_mail("ZL2XYZ", "ZL1ABC", "Re: Hut", "OK")
+        tropo_pi.pkt().add_mail("ZL2XYZ", "ZL1ABC", "Re: Hut", "OK")
         j = self.get("/api/packet").get_json()
         self.assertEqual(j["unread"], {"aprs": 0, "mail": 1})
         mail = self.get("/api/packet/mail").get_json()["mail"]
@@ -80,7 +80,7 @@ class TestPanelPacket(unittest.TestCase):
         self.c.delete("/api/packet/mail/%d" % mid, base_url="http://localhost")
         self.assertEqual(len(self.get("/api/packet/mail").get_json()["mail"]), 1)
 
-        tramper_pi.pkt().add_events([("term", {"kind": "rx", "peer": "ZL2BBS-1", "text": "Welcome", "t": 1.8e9}),
+        tropo_pi.pkt().add_events([("term", {"kind": "rx", "peer": "ZL2BBS-1", "text": "Welcome", "t": 1.8e9}),
                                      ("term", {"kind": "tx", "peer": "ZL2BBS-1", "text": "L", "t": 1.8e9})])
         r = self.get("/packet/terminal.txt")
         self.assertIn("Welcome", r.get_data(as_text=True))

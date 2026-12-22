@@ -8,7 +8,7 @@
 # They are NZART's work, kept on this Pi for its owner as NZART's page invites ("touch and hold to save"): nothing of
 # them goes to GitHub.
 #
-#   python3 nzart_store.py fetch [--force]      what tramper-fetch.timer runs (--force: even if checked today)
+#   python3 nzart_store.py fetch [--force]      what tropo-fetch.timer runs (--force: even if checked today)
 #   python3 nzart_store.py list
 
 import html
@@ -23,12 +23,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-DATA = os.environ.get("TRAMPER_PI_DATA") or os.environ.get("TRAMPER_DATA") or "/var/lib/tramper-pi"
+DATA = os.environ.get("TROPO_PI_DATA") or os.environ.get("TROPO_DATA") or "/var/lib/tropo-pi"
 ROOT = os.path.join(DATA, "nzart")
 FILES = os.path.join(ROOT, "files")
 INDEX = os.path.join(ROOT, "index.json")
-MAPS_PAGE = os.environ.get("TRAMPER_NZART_MAPS", "https://www.nzart.org.nz/info/repeater-maps")
-PLANS_PAGE = os.environ.get("TRAMPER_NZART_PLANS", "https://nzart.org.nz/info/band-plans/")
+MAPS_PAGE = os.environ.get("TROPO_NZART_MAPS", "https://www.nzart.org.nz/info/repeater-maps")
+PLANS_PAGE = os.environ.get("TROPO_NZART_PLANS", "https://nzart.org.nz/info/band-plans/")
 EVERY_S = 20 * 3600             # a check this long after the last one that worked
 FILE_MAX = 40 << 20
 TIMEOUT_S = 40
@@ -87,7 +87,7 @@ def file_path(name):
 # --- NZART's pages ------------------------------------------------------------------------------------------------
 
 def _req(url, headers=None):
-    h = {"User-Agent": "Mozilla/5.0 (compatible; Kerchunk/1.0; +https://github.com/cheeseoverdose/kerchunk)"}
+    h = {"User-Agent": "Mozilla/5.0 (compatible; TropoPi/1.0; +https://github.com/cheeseoverdose/tropo-pi)"}
     h.update(headers or {})
     return urllib.request.Request(url, headers=h)
 

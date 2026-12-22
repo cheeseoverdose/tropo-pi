@@ -1,6 +1,6 @@
 # gps_store.py - the radio's GPS data as the Pi keeps it: every track point, waypoint and course copied from the
-# radio (radio_link.py writes them), a summary of each day walked, and GPX files made from them (tramper_pi.py serves
-# them). One SQLite file, /var/lib/tramper-pi/gps/gps.db; the Pi keeps what the radio has deleted or written over.
+# radio (radio_link.py writes them), a summary of each day walked, and GPX files made from them (tropo_pi.py serves
+# them). One SQLite file, /var/lib/tropo-pi/gps/gps.db; the Pi keeps what the radio has deleted or written over.
 #
 # A day deleted on the panel (delete_days) goes from the Pi at once and is to go from the radio's own track too: the
 # time its points spanned is kept (forgets) for each radio the Pi has copied from until that radio has deleted it
@@ -18,9 +18,9 @@ import sqlite3
 import time
 from xml.sax.saxutils import escape
 
-DEFAULT_PATH = os.environ.get("TRAMPER_GPS_DB", "/var/lib/tramper-pi/gps/gps.db")
+DEFAULT_PATH = os.environ.get("TROPO_GPS_DB", "/var/lib/tropo-pi/gps/gps.db")
 # The panel leaves this for the cable's owner after a delete: asked of the radio now, not at its next look
-NUDGE = os.environ.get("TRAMPER_GPS_NUDGE", "/run/kestrel-bridge/gps-nudge")
+NUDGE = os.environ.get("TROPO_GPS_NUDGE", "/run/tropo-bridge/gps-nudge")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS points (
@@ -281,7 +281,7 @@ class Store:
                             "VALUES (?, ?, ?, ?, 1)", (c["name"], text, c["number"], now))
         self.db.commit()
 
-    # --- reading (tramper_pi.py) ---
+    # --- reading (tropo_pi.py) ---
     def summary(self):
         days = [dict(zip(("day", "points", "segs", "first_t", "last_t", "dist_m", "up_m", "down_m", "min_lat",
                           "max_lat", "min_lon", "max_lon", "min_alt", "max_alt"), r))
@@ -319,11 +319,11 @@ class Store:
         return [(name, json.loads(pts), number) for name, pts, number in
                 self.db.execute("SELECT name, points, number FROM courses WHERE on_radio = 1 ORDER BY number")]
 
-    def gpx(self, day=None, name="Tramper Nav"):
+    def gpx(self, day=None, name="Tropo"):
         """A GPX 1.1 file: one day's track and the waypoints near it, or everything (day None): every track as a
         day of its own, every waypoint and the courses the radio has now as routes"""
         out = ['<?xml version="1.0" encoding="UTF-8"?>',
-               '<gpx version="1.1" creator="Kerchunk" xmlns="http://www.topografix.com/GPX/1/1">',
+               '<gpx version="1.1" creator="Tropo Pi" xmlns="http://www.topografix.com/GPX/1/1">',
                f"<metadata><name>{escape(name)}</name></metadata>"]
 
         def when(t):

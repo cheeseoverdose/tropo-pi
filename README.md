@@ -1,78 +1,77 @@
-# Kerchunk
+# Tropo Pi
 
-The companion software for a Baofeng DM-32UV running
-[Tramper Nav Basic](https://github.com/cheeseoverdose/tramper-nav-basic): a
-Raspberry Pi beside the radio, run from your phone over the Pi's own Wi-Fi.
+The Raspberry Pi side of **Tropo**, a ham radio and maps system for the
+Baofeng DM-32UV and LilyGO's 70 cm radios:
 
-A kerchunk is the sound of keying up a repeater just to hear it answer. Until
-December 2026 this was Tramper Pi. The old links still lead here, and nothing
-on the Pi itself is renamed (`tramper.local`, the TramperPi Wi-Fi, the
-`tramper-*` services and `tramper-usb` are as they were). To update a Pi set
-up before the change, use the two lines under
-[Install on the Pi from here](#install-on-the-pi-from-here) as they are now:
-the old pair would run last time's copy, in `tramper-pi-main`, again.
+| Part | What it is |
+|---|---|
+| [Tropo](https://github.com/cheeseoverdose/tropo) | Firmware for the DM-32UV: SSTV, APRS, packet, DMR data, the 70 cm link, weather, navigation on a North Island map |
+| **Tropo Pi** (this) | A Raspberry Pi beside the radio, run from your phone, iPad or computer over the Pi's own Wi-Fi: it sends files and messages through the radio, flashes its firmware over the programming cable, and updates itself from its own page |
+| Tropo Deck, Tropo Beam | Firmware for the T-Deck and the T-Beam 1W on 70 cm, with the topographic maps |
+
+Ham radio and maps, and nothing else.
 
 > **Disclaimer:** provided as is, without warranty, and used entirely at your
 > own risk: the authors take no responsibility for how it's used. Use it only
 > where, and in the way, it is legal in your country or jurisdiction and under
 > your licence. See [DISCLAIMER.md](DISCLAIMER.md).
 
-The code is MIT licensed ([LICENSE](LICENSE)). The map data in `pi/maps` keeps
+The code is MIT licensed ([LICENSE](LICENSE)). It grew from Kerchunk
+(github.com/cheeseoverdose/kerchunk), also MIT. The map data in `pi/maps` keeps
 its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/README.md)).
 
 - **SSTV both ways**: send a photo or a test pattern from your phone (the radio
   keys and sends it itself through the programming cable, or through a sound
   card and the APRS-K1 cable), and keep every picture the radio hears or
   sends, decoded in colour. Through the sound card it works with other radios
-  with the 2-pin jack too (a KG-UV8D, a UV-5R), keyed by their VOX; FM voice
-  memos as well. What only the DM-32UV can do greys while it isn't plugged in.
-- **The radio's GPS copy**: its tracks, waypoints and courses, copied to the
-  Pi whenever the programming cable is in, as GPX files and each day on the
-  radio's own topographic map (contours, DOC tracks and huts), offline. A day
-  deleted there goes from the radio's track log too.
-- **Kestrel DROP weather** into the radio (ballistics, Home, APRS beacons).
-- **The ballistic calculator on the phone**: the radio's calculator, its
-  settings and saved profiles, in step with the radio on the cable; with the
-  radio away, the Pi runs the radio's own calculator on a copy and sends your
-  changes when it's back. See [pi/README.md](pi/README.md#ballistics).
-- **The Sight**: your phone's camera with a reticle, aimed at a target, sends
-  the angle up or down to it and its bearing to the radio's ballistic
-  calculator (a rangefinder's angle instead, once one is connected).
-- **A Bluetooth rangefinder** (Element Optics HELIX 1500): each ranging's
-  distance and angle straight into the radio's calculator.
-- **A radar chronograph** (FX Pocket Chronograph Pro, D1, V2) heard over
-  Bluetooth: the string's shots, average, SD and spread on the phone, and its
-  average into the radio's Velocity with one tap.
-- **APRS on the map**: the stations the radio hears (positions, Mic-E,
-  objects, weather stations, digipeaters, iGates) on the radio's own map with
-  their trails, distance and bearing, and the APRS messenger beside them.
-- **Packet radio and APRS messages**: text messages with delivery receipts,
-  a terminal for BBSs and nodes, your own mailbox, the channel's chat, the
-  stations heard, and the radio as a KISS TNC for apps on the Wi-Fi.
-- **Voice memos**: a recording from your phone sent over the radio, as packet
-  data for another Kerchunk or on FM for anyone, with your callsign in
-  Morse after it. The data format is published in
-  [pi/README.md](pi/README.md#voice-memos).
-- **Email by radio**: write and read email in the field, photos and small
-  files included, through a second Kerchunk at home that fetches and sends it
+  with the 2-pin jack too, keyed by their VOX; FM voice memos as well. What
+  only the DM-32UV can do greys while it isn't plugged in.
+- **Files and messages from a phone, an iPad or a computer**, three ways:
+  - **The 70 cm link**: with a Tropo Deck (T-Deck), a Tropo Beam (T-Beam 1W)
+    or another Tropo Pi. Every transmission begins with a header saying how
+    fast the sender's radio can go, so each pair uses the fastest speed both
+    have: 1 kbit/s through the DM-32UV's FM audio, up to 15 kbit/s between
+    two LilyGO radios. See [pi/README.md](pi/README.md#the-70-cm-link).
+  - **DMR data**: between two Tropo Pis as DMR packet data through the
+    radios, each piece acknowledged by the other radio and sent again if it
+    wasn't. See [pi/README.md](pi/README.md#dmr-data).
+  - **Packet radio**: a terminal for BBSs and nodes, your own mailbox, the
+    channel's chat, and the radio as a KISS TNC for apps on the Wi-Fi.
+- **APRS**: the stations the radio hears (positions, Mic-E, objects, weather
+  stations, digipeaters, iGates) on the radio's own map with their trails,
+  distance and bearing; APRS messages with delivery receipts; beacons.
+- **Email over the air**: write and read email in the field, photos and small
+  files included, through a second Tropo Pi at home that fetches and sends it
   with Gmail, and a third as a relay between them where they can't hear each
-  other (off unless you set one up). Each check-in stays under 2.5 minutes on
-  the air each way; the format is published in [pi/README.md](pi/README.md#mail).
-- **DMR data**: messages, photos and small files between your two Kerchunks
-  as DMR packet data through the radios, each piece acknowledged by the
-  other radio and sent again if it wasn't; nothing stays on the air more than
-  2.5 minutes, and the format is published in
-  [pi/README.md](pi/README.md#dmr-data).
-- **The radio itself**: NZART's repeater maps and 2 m / 70 cm band plan kept
-  for the field; each new firmware build fetched from GitHub and installed
-  from your phone; the codeplug backed up by itself and edited on the phone.
-- **The phone panel** (`pi/panel.html`, served by `pi/tramper_pi.py`): a web
-  app that pops up when your phone joins the Pi's Wi-Fi.
+  other (off unless you set one up). By packet on FM or over DMR data; the
+  format is published in [pi/README.md](pi/README.md#mail).
+- **Weather**: a Kestrel DROP read over Bluetooth and passed to the radio,
+  which shows it and, if you choose, sends it in your APRS beacons or as an
+  APRS weather station.
+- **The radio's firmware and codeplug**: each new Tropo build fetched from
+  GitHub and installed from the Pi's page over the USB programming cable (no
+  keys to hold); the codeplug backed up by itself and edited on the phone.
+- **Maps**: the radio's GPS copy (tracks, waypoints, courses) on the radio's
+  own topographic map of the North Island, offline, as GPX files too; NZART's
+  repeater maps and 2 m / 70 cm band plan kept for the field.
+- **Voice memos**: a recording from your phone sent over the radio, as packet
+  data for another Tropo Pi or on FM for anyone, with your callsign in Morse
+  after it.
+- **Updates from its own page**: More > The Pi > Updates fetches the newest
+  Tropo Pi from GitHub and installs it.
+
+Nothing a message, a file or a check-in sends stays on the air more than its
+limit (2 minutes for one message or file on the 70 cm link, 2.5 for DMR data
+and a mail check-in), repeats included.
+
+**Where it stands:** everything here passes its tests against stand-ins for
+the radio. The 70 cm link through the DM-32UV is new and has not been on the
+air yet: treat its first contacts as a bench test.
 
 | Folder | What it is |
 | --- | --- |
-| `pi/` | **The Raspberry Pi kit**: the panel, the cable owner (weather, GPS copy, SSTV and packet radio through the radio), the colour SSTV receiver, the installer. Start with [pi/README.md](pi/README.md) |
-| `tests/` | The Pi kit's tests: `python3 -m unittest discover -s tests` |
+| `pi/` | **The Raspberry Pi kit**: the panel (`panel.html`, served by `tropo_pi.py`), the cable's owner (`tropo_bridge.py`), the colour SSTV receiver, the installer. Start with [pi/README.md](pi/README.md) |
+| `tests/` | The kit's tests: `python3 -m unittest discover -s tests` |
 | the files at the top | The Kestrel DROP bridge on a Pi Pico W instead of a Pi, and PC test tools (below) |
 
 ## Install on the Pi from here
@@ -80,23 +79,24 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
 With the Pi on your router by Ethernet (step 2 of [pi/README.md](pi/README.md)):
 
 ```
-curl -L https://github.com/cheeseoverdose/kerchunk/archive/refs/heads/main.tar.gz | tar xz
-sudo sh kerchunk-main/pi/install.sh
+curl -L https://github.com/cheeseoverdose/tropo-pi/archive/refs/heads/main.tar.gz | tar xz
+sudo sh tropo-pi-main/pi/install.sh
 ```
 
 Run the same two lines again to update it, or tap **Update the Pi** in the
 panel (More > The Pi > Updates).
+
+On a Pi that ran Kerchunk, the installer switches Kerchunk off (the two can't
+share the radio's cable) and starts Tropo Pi with a copy of what Kerchunk
+kept; nothing of Kerchunk is removed. See [pi/README.md](pi/README.md#2-install).
 
 On a desktop Pi 5 in the shack instead (it keeps its desktop, gets Raspberry Pi
 Connect and the station's programs, and leaves the other radios on USB alone),
 add `--desktop`: see
 [pi/README.md: The shack Pi](pi/README.md#the-shack-pi-a-pi-5-with-its-desktop).
 
-The radio needs Tramper Nav Basic: the `tramper-nav` branch's build has the
-weather, the GPS copy, SSTV, packet radio and voice memos on FM through the
-programming cable.
-Each build is a release on GitHub, and the Pi fetches the newest by itself
-(More > Firmware on the Pi's page installs it).
+The radio needs Tropo on it. Each build is a release on GitHub, and the Pi
+fetches the newest by itself (More > Firmware on the Pi's page installs it).
 
 ---
 
@@ -104,12 +104,12 @@ Each build is a release on GitHub, and the Pi fetches the newest by itself
 
 A Raspberry Pi Pico W reads your Kestrel DROP D3 over Bluetooth and passes the
 temperature, humidity and pressure to the radio through its programming jack.
-The radio needs the Tramper Nav Basic firmware with the weather input
-(`CONFIG_WEATHER`, on for the DM-32UV). The radio then uses it in:
+The radio needs the Tropo firmware (its weather input, `CONFIG_WEATHER`, is on
+for the DM-32UV). The radio then uses it in:
 
-- **Ballistics > Weather**: *Weather from* Sensor (the default) uses the
-  DROP's reading in place of what you typed. The row under it shows the
-  reading, e.g. `22.6° 59% 1012hPa`, or `No reading`.
+- **Tools > Weather**: the reading (temperature, humidity, pressure, dew
+  point), and where readings may come from: *Cable weather* (this bridge) and
+  *APRS weather* (weather stations heard, when the cable has none).
 - **Home**: Temperature, Humidity and Baro (sea level, once the radio knows
   its height; else the station pressure) above the GPS rows.
 - **Tools > APRS > Weather**: *Comment* (the default) starts each beacon's
@@ -142,13 +142,13 @@ With the new firmware on the radio and your normal programming cable:
 1. On the radio: Tools > APRS > KISS on USB **off**.
 2. On the PC: `pip install pyserial`, then
    `python send_test_wx.py --port COM5` (your cable's port; on Linux `/dev/ttyUSB0`).
-3. Open Ballistics > Weather. Within 10 seconds the row under *Weather from*
-   should read `22.6° 59% 1012hPa`. Try other values:
+3. Open Tools > Weather. Within 10 seconds it should show the reading
+   (22.6°, 59%, 1012 hPa). Try other values:
    `--temp -3.5 --rh 90 --press 985`.
 
 `--press` is **station pressure**: what a barometer reads where you are, not
-the sea-level figure from a forecast. That's what the DROP measures and what
-the calculator needs.
+the sea-level figure from a forecast. That's what the DROP measures; the
+radio works out the sea level figure from its height.
 
 ## 2. The Pico W
 
@@ -210,7 +210,7 @@ the other way: a Pico that is off can't drag the line down through its dead
 2. Power the Pico, then plug the K1 plug into the radio.
 3. Watch the radio's TX LED for a minute: it must stay off. If it lights,
    unplug at once and check the wiring (most likely the transistor's legs).
-4. Ballistics > Weather should show the DROP's reading.
+4. Tools > Weather should show the DROP's reading.
 
 ## Notes
 

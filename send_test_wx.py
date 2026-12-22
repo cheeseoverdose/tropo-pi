@@ -8,8 +8,8 @@
 #   python send_test_wx.py --port /dev/ttyUSB0 --temp -3.5 --rh 90 --press 985.0
 #   python send_test_wx.py --port COM5 --print-only         (just show the sentence)
 #
-# On the radio (Tramper Nav Basic with the weather input): Tools > APRS > KISS on
-# USB off, then Ballistics > Weather shows the reading within a few seconds.
+# On the radio (Tropo with the weather input): Tools > APRS > KISS on
+# USB off, then Tools > Weather shows the reading within a few seconds.
 # Stop with Ctrl+C; the radio drops the reading 10 minutes after the last one.
 
 import argparse

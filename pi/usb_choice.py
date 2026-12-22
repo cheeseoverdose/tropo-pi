@@ -1,12 +1,12 @@
 # usb_choice.py - which USB devices are the DM-32UV's, on a Pi that has others too. The kit takes the first USB serial
 # port as the radio's programming cable and the first USB sound card as the SSTV card. A Pi that also runs the shack's
 # other radios (the shack Pi, install.sh --desktop: an IC-7300 and an IC-9700 on USB, each with a serial port and a
-# sound card of its own, a NanoVNA, an FT-817's CAT lead) names the radio's in /etc/default/tramper-pi instead, so the
+# sound card of its own, a NanoVNA, an FT-817's CAT lead) names the radio's in /etc/default/tropo-pi instead, so the
 # bridge and the SSTV receiver never open anything else (the receiver holding an Icom's sound card would leave WSJT-X
-# deaf, and the bridge on an Icom's port would keep wfview off it). tramper-usb writes the file:
+# deaf, and the bridge on an Icom's port would keep wfview off it). tropo-usb writes the file:
 #
-#   TRAMPER_CABLE="/dev/serial/by-id/usb-Prolific_Technology_Inc._USB-Serial-if00-port0"   the cable(s), space between
-#   TRAMPER_SOUND="Device"                                         the sound card(s): ALSA's name for it, the one in [ ]
+#   TROPO_CABLE="/dev/serial/by-id/usb-Prolific_Technology_Inc._USB-Serial-if00-port0"   the cable(s), space between
+#   TROPO_SOUND="Device"                                         the sound card(s): ALSA's name for it, the one in [ ]
 #
 # A name left out of the file means the kit's way for that one; an empty one means none at all. The file is read each
 # time a cable or a card is looked for, so a new choice holds at once.
@@ -14,11 +14,11 @@
 import os
 import shlex
 
-CONF = os.environ.get("TRAMPER_USB_CONF", "/etc/default/tramper-pi")
+CONF = os.environ.get("TROPO_USB_CONF", "/etc/default/tropo-pi")
 
 
 def chosen(key, path=None):
-    """What the file chose for KEY (TRAMPER_CABLE or TRAMPER_SOUND): None where it chose nothing (no file, or KEY not
+    """What the file chose for KEY (TROPO_CABLE or TROPO_SOUND): None where it chose nothing (no file, or KEY not
     in it: the kit's way), else the list, empty for none at all"""
     try:
         with open(path or CONF) as f:

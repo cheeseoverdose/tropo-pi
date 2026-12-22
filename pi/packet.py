@@ -332,7 +332,7 @@ class Mailbox:
         self.draft = {}
         self.caller = ax25.call_text(*link.remote)
         n = len(self._mine())
-        self._out("Kerchunk mailbox of %s. %d message%s for you. H for help.\r" % (owner, n, "" if n == 1 else "s"))
+        self._out("Tropo Pi mailbox of %s. %d message%s for you. H for help.\r" % (owner, n, "" if n == 1 else "s"))
         self._prompt()
 
     def _out(self, text):

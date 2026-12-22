@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Kerchunk">
+<meta name="apple-mobile-web-app-title" content="Tropo Pi">
 <meta name="theme-color" content="#101418">
 <link rel="apple-touch-icon" href="/icon.png">
 <link rel="manifest" href="/manifest.json">
-<title>Kerchunk</title>
+<title>Tropo Pi</title>
 <!-- SPDX-License-Identifier: MIT -->
 <style>
 :root { --bg:#101418; --card:#1a2026; --line:#2a323a; --fg:#e6eee9; --dim:#8a969e; --dim2:#b4bec5; --accent:#66bb6a;
@@ -83,25 +83,6 @@ input[type=range] { width:100%; accent-color:var(--accent); }
 .check input { width:26px; height:26px; flex:none; accent-color:var(--accent); }
 .check small { display:block; color:var(--dim); font-size:13px; margin-top:2px; }
 .note { color:var(--dim); font-size:14px; margin:8px 0 0; }
-/* The ballistics settings: the radio's rows, a name and its value side by side */
-.bs-row { display:flex; align-items:center; gap:10px; min-height:50px; border-top:1px solid var(--line); }
-.bs-row:first-of-type { border-top:0; }
-.bs-row .l { flex:1; min-width:0; }
-.bs-row .l small { display:block; color:var(--dim); font-size:12.5px; }
-.bs-row select, .bs-row .num { width:52%; flex:none; }
-.bs-row .num { display:flex; align-items:center; gap:6px; }
-.bs-row .num input { width:100%; text-align:right; }
-.bs-row .num span { color:var(--dim); font-size:14px; white-space:nowrap; }
-.bs-row.sending .l::after { content:" · sending"; color:var(--accent); font-size:13px; }
-.bs-text { margin:0 0 8px; font-variant-numeric:tabular-nums; }
-.bs-text.sol { font-size:19px; font-weight:600; line-height:1.35; }
-.bs-text.dim { color:var(--dim); font-size:14px; }
-table.bs-dope { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; margin-bottom:10px; }
-table.bs-dope th { color:var(--dim); font-weight:500; font-size:13px; text-align:right; padding:4px 6px; }
-table.bs-dope td { text-align:right; padding:5px 6px; border-top:1px solid var(--line); }
-table.bs-dope tr.here td { color:var(--accent); font-weight:600; }
-table.bs-dope tr.out td { color:var(--dim); }
-button.bs-big { font-size:19px; min-height:58px; margin-top:12px; }
 .rrow { display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-top:1px solid var(--line); }
 .rrow:first-child { border-top:0; }
 .rrow input { margin-top:3px; width:20px; height:20px; flex:none; }
@@ -110,15 +91,6 @@ button.bs-big { font-size:19px; min-height:58px; margin-top:12px; }
 .jpart .jph { display:flex; justify-content:space-between; gap:8px; }
 .jpart .bar { margin:6px 0 2px; }
 .jpart .note { margin:4px 0 0; }
-.bs-chart { margin-top:12px; }
-table.ch-shots { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; margin:4px 0 10px; }
-table.ch-shots td { padding:7px 6px; border-top:1px solid var(--line); text-align:right; }
-table.ch-shots td:first-child { text-align:left; color:var(--dim); width:2.5em; }
-table.ch-shots td b { font-size:18px; } table.ch-shots td small { color:var(--dim); }
-table.ch-shots td .ms { display:block; color:var(--dim); font-size:12.5px; }
-table.ch-shots tr.dropped td { color:var(--dim); text-decoration:line-through; }
-table.ch-shots td:last-child { width:44px; padding-right:0; }
-table.ch-shots button { min-height:34px; padding:4px 10px; font-size:14px; font-weight:500; }
 .portal { background:#1f2b23; border:1px solid var(--accent); border-radius:var(--radius); padding:10px 12px;
   margin:0 0 14px; font-size:14px; }
 .warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
@@ -215,7 +187,6 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .heard div.h.pick { cursor:pointer; } .heard div.h.pick.sel b { color:var(--accent); }
 .heard .inline { margin-top:6px; } .heard .inline button { min-height:36px; padding:6px 14px; font-size:14px; }
 .heard .inline.wrap { flex-wrap:wrap; } .heard .tag { color:var(--accent); font-weight:600; }
-#bs-book-new { margin-top:14px; }
 /* A question asked in the page: the phone's own (confirm) never shows in the window joining the Wi-Fi opens */
 #ask { position:fixed; inset:0; z-index:70; background:rgba(0,0,0,.55); display:flex; align-items:flex-end;
   justify-content:center; padding:14px 14px calc(env(safe-area-inset-bottom) + 14px); }
@@ -487,7 +458,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
 <div id="cablenote" class="portal" hidden></div>
 <div id="portal" class="portal" hidden>
   Opened because you joined the Pi's Wi-Fi. When you're done: <b>Cancel</b>, then <b>Use Without Internet</b>
-  (keeps your mobile data; at home it's <b>Done</b>). In Safari it's <b class="pname">tramper.local</b>, for any photo
+  (keeps your mobile data; at home it's <b>Done</b>). In Safari it's <b class="pname">tropo.local</b>, for any photo
   or download that won't work in this window.
 </div>
 <div class="card" id="r-job" hidden>
@@ -654,7 +625,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <div class="row" style="align-items:center;margin-bottom:6px"><h2 id="v-name" style="margin:0;text-transform:none;letter-spacing:0;font-size:18px;color:var(--fg)"></h2>
         <span class="note" id="v-len" style="margin:0;text-align:right"></span></div>
       <audio id="v-play" controls preload="none" style="width:100%"></audio>
-      <div class="seg" id="v-how"><button data-v="packet" class="on">As data<small>for a Kerchunk</small></button><button data-v="fm">On FM<small>anyone hears it</small></button></div>
+      <div class="seg" id="v-how"><button data-v="packet" class="on">As data<small>for a Tropo Pi</small></button><button data-v="fm">On FM<small>anyone hears it</small></button></div>
       <div id="v-data">
         <label class="field"><span>To: a callsign, or empty for anyone</span><input id="v-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="anyone"></label>
         <div class="seg" id="v-mode"><button data-m="1300" class="on">Clear<small>Codec2 1300</small></button><button data-m="700C">Short<small>Codec2 700C</small></button></div>
@@ -673,7 +644,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <button class="danger wide" id="v-stop" hidden>Stop the memo on FM</button>
       <audio id="v-hplay" controls preload="none" style="width:100%" hidden></audio>
       <div class="heard" id="v-list"></div>
-      <p class="note" id="v-none">Memos sent as data are heard here, and on any Kerchunk, while Packet is on.</p>
+      <p class="note" id="v-none">Memos sent as data are heard here, and on any Tropo Pi, while Packet is on.</p>
       <p class="note" id="v-tools" hidden></p>
     </div>
   </div>
@@ -786,7 +757,8 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <a href="#" data-go="s-aprs"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-5-4.6-5-9a5 5 0 0 1 10 0c0 4.4-5 9-5 9z"/><circle cx="12" cy="12" r="1.8"/><path d="M4 8.5a9 9 0 0 0 0 7M20 8.5a9 9 0 0 1 0 7"/></svg><span class="grow">APRS</span><span class="val" id="mo-aprs"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-pkt"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet radio</span><span class="val" id="mo-pkt"></span><span class="badge" id="mo-pktb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-dmr"><svg class="ic" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg><span class="grow">DMR data</span><span class="val" id="mo-dmr"></span><span class="badge" id="mo-dmrb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
-    <a href="#" data-go="s-ball"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/></svg><span class="grow">Ballistics</span><span class="val" id="mo-ball"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-tlk"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 12h8M10 8.5a6 6 0 0 1 4 0M10 15.5a6 6 0 0 0 4 0"/></svg><span class="grow">70 cm link</span><span class="val" id="mo-tlk"></span><span class="badge" id="mo-tlkb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v10.5"/><path d="M9.5 5.5a2.5 2.5 0 0 1 5 0v8a4.5 4.5 0 1 1-5 0z"/><circle cx="12" cy="17" r="1.6"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
   <h3 class="grp">Radio</h3>
   <div class="card rows">
@@ -1007,117 +979,46 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
 </section>
 
-<!-- Ballistics: everything for the radio's ballistic calculator. The Sight (sight.html, over HTTPS: certs.py) sends it
-     the angle and the bearing from the phone's camera; the Kestrel DROP its weather -->
-<section id="s-ball" data-tab="s-more" data-title="Ballistics">
+<section id="s-tlk" data-tab="s-more" data-title="70 cm link">
   <div class="card">
-    <h2>Sight</h2>
-    <p class="note" style="margin-top:0">Your phone's camera with a reticle: aim at the target and send the angle up or
-      down to it and its bearing to the radio's ballistic calculator. A rangefinder connected to the Pi gives the
-      range and the angle instead, whenever there is one.</p>
-    <a class="btn primary wide" id="b-sight" href="#">Open the Sight</a>
-    <p class="note warn" id="b-https" hidden></p>
-    <div class="kv" style="margin-top:12px">
-      <div>Radio</div><div id="b-radio">–</div>
-      <div>Angle from</div><div id="b-angle">–</div>
-      <div>Rangefinder</div><div id="b-lrf">–</div>
-      <div>Declination</div><div id="b-decl">–</div>
-      <div>Last sent</div><div id="b-last">–</div>
+    <div class="row" style="align-items:center">
+      <div style="flex:3"><div class="big" id="t-state" style="font-size:22px">–</div></div>
+      <button id="t-onoff" style="flex:none;min-width:104px" data-dm32>Turn on</button>
     </div>
-  </div>
-  <div class="card rows">
-    <a href="#" data-go="s-bset"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span class="grow">Settings</span><span class="val" id="b-set"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
-    <a href="#" data-go="s-chrono"><svg class="ic" viewBox="0 0 24 24"><path d="M4 16h10M14 12l5 4-5 4"/><path d="M6 12a6 6 0 0 1 12 0"/><path d="M12 6v2"/></svg><span class="grow">Chronograph</span><span class="val" id="b-chrono"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
-    <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <p class="note" id="t-note"></p>
+    <p class="note dm32note">The link needs the DM-32UV on the programming cable: the radio is the modem.</p>
+    <div class="check"><span>Keep it on after a restart<small>For a station left on its own, like the one at home: after a power cut the Pi turns the link on again by itself. Otherwise it is off each time the Pi starts.</small></span><input id="t-keep" type="checkbox"></div>
   </div>
   <div class="card">
-    <h2>Set up a phone for the Sight</h2>
-    <p class="note" style="margin-top:0">A phone gives a page its camera and motion sensors only over HTTPS, so the Pi
-      has a certificate of its own. Install it once on each phone or iPad.</p>
-    <a class="btn wide" id="b-ca" href="/tramper-ca.crt">Get the Pi's certificate</a>
-    <h3 class="sub">iPhone and iPad</h3>
-    <ol class="steps">
-      <li>Tap <b>Get the Pi's certificate</b>, then <b>Allow</b>.</li>
-      <li>In Settings, tap <b>Profile Downloaded</b> near the top, then <b>Install</b> and your passcode.</li>
-      <li>Settings &gt; General &gt; About &gt; <b>Certificate Trust Settings</b>: turn on <b id="b-ca-name2">Kerchunk</b>.</li>
-      <li>Come back here and tap <b>Open the Sight</b>.</li>
-    </ol>
-    <h3 class="sub">Android</h3>
-    <ol class="steps">
-      <li>Tap <b>Get the Pi's certificate</b>: it downloads.</li>
-      <li>Settings &gt; Security &gt; More security settings &gt; Encryption &amp; credentials &gt; <b>Install a
-        certificate</b> &gt; <b>CA certificate</b>, then pick the file (or search Settings for "CA certificate").</li>
-      <li>Come back here and tap <b>Open the Sight</b>.</li>
-    </ol>
-    <div class="kv" style="margin-top:12px">
-      <div>Certificate</div><div id="b-ca-name">–</div>
-      <div>SHA-256</div><div id="b-fp" style="font-size:12px;word-break:break-all">–</div>
+    <h2>Stations heard</h2>
+    <div class="kv" id="t-peers"></div>
+    <p class="note" id="t-nopeers" style="margin:0">None yet. Every transmission on the link begins with the sender's callsign and the fastest speed its radio has, so each station heard shows here with its speed. Tap one to send to it.</p>
+    <p class="note" id="t-speed"></p>
+  </div>
+  <div class="card">
+    <div class="hd"><h2>Messages and files</h2><a href="#" class="note" id="t-clear" style="margin:0" hidden>Clear</a></div>
+    <div class="bubbles" id="t-list"></div>
+    <p class="note" id="t-none" style="margin:0 0 12px">Nothing yet. What you send goes a burst at a time: the other radio acknowledges the blocks it got, and the ones it didn't go again.</p>
+    <p class="note" id="t-coming" hidden></p>
+    <label class="field"><span>To (a callsign, or QST for everyone)</span><input id="t-to" type="text" maxlength="9" placeholder="ZL1ABC-7" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <div class="inline"><input id="t-text" type="text" placeholder="Message" autocomplete="off"><button class="primary" id="t-send" data-dm32>Send</button></div>
+    <p class="note" id="t-count" style="text-align:right;margin-top:4px" hidden></p>
+    <div class="btns">
+      <label class="btn" data-dm32>Send a photo<input id="t-photo" type="file" accept="image/*" hidden></label>
+      <label class="btn" data-dm32>Send a file<input id="t-file" type="file" hidden></label>
     </div>
-    <p class="note">It is this Pi's alone, made on it. It lets the phone trust the Pi's pages: remove it in the same
-      place in Settings if you stop using the Pi.</p>
+    <div class="seg three" id="t-size" style="margin-bottom:0">
+      <button data-z="small">Small<small id="t-z-small"></small></button>
+      <button data-z="medium" class="on">Medium<small id="t-z-medium"></small></button>
+      <button data-z="large">Large<small id="t-z-large"></small></button>
+    </div>
+    <div class="meter" id="t-up" style="margin-top:12px" hidden><i></i></div>
+    <p class="note warn" id="t-err" hidden></p>
+    <p class="note" id="t-lim"></p>
   </div>
 </section>
 
-<section id="s-bset" data-tab="s-ball" data-title="Ballistics settings">
-  <div class="card">
-    <div class="kv">
-      <div>Radio</div><div id="bs-state">–</div>
-      <div id="bs-read-l">Read</div><div id="bs-read">–</div>
-    </div>
-    <p class="note" id="bs-sent" hidden></p>
-    <p class="note" id="bs-note">The radio's ballistic calculator, as it has it. A change goes to the radio at once: it takes it as its own row would (a load brings its BC and velocity, a calibre its first load) and this page shows what it made of it.</p>
-  </div>
-  <!-- The radio's saved profiles: a gun's setup under a name, kept and done by the radio, read again as they change -->
-  <div class="card" id="bs-book" hidden>
-    <h2>Profiles</h2>
-    <p class="note" id="bs-book-note"></p>
-    <div class="heard" id="bs-book-list"></div>
-    <div class="inline" id="bs-book-new"><input type="text" id="bs-book-name" maxlength="16" autocomplete="off"
-      placeholder="Name, as Tikka 308"><button class="primary" id="bs-book-save">Save as new</button></div>
-  </div>
-  <div id="bs-pages"></div>
-</section>
-
-<!-- A radar chronograph (chrono.py): the Pi listens while asked, the string here, its average to the radio's Velocity -->
-<section id="s-chrono" data-tab="s-ball" data-title="Chronograph">
-  <div class="card">
-    <div class="kv">
-      <div>Chronograph</div><div id="ch-state">–</div>
-      <div>Listening</div><div id="ch-until">–</div>
-    </div>
-    <p class="note warn" id="ch-err" hidden></p>
-    <div id="ch-pair" hidden>
-      <p class="note" id="ch-pair-t">On the chronograph, open About: type the 6 digits it shows.</p>
-      <div class="btns"><input type="text" id="ch-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7"
-        placeholder="6 digits"><button class="primary" id="ch-code-go">Pair</button></div>
-    </div>
-    <div class="btns"><button class="primary" id="ch-listen">Listen</button></div>
-    <p class="note">For an FX Pocket Chronograph Pro, D1 or V2. A Pro pairs once: the Pi asks for the 6 digits its About
-      screen shows. A D1 or V2 needs nothing. Close the FX Radar app while the Pi listens.</p>
-  </div>
-  <div class="card">
-    <h2>The string</h2>
-    <div class="wx"><div><small>Average</small><b id="ch-avg">–</b></div><div><small>SD</small><b id="ch-sd">–</b></div>
-      <div><small>Spread</small><b id="ch-es">–</b></div></div>
-    <p class="note" id="ch-sum" style="margin:0 0 4px">No shots yet</p>
-    <table class="ch-shots" id="ch-shots"></table>
-    <div class="btns"><button id="ch-new">New string</button></div>
-  </div>
-  <div class="card">
-    <h2>To the radio</h2>
-    <div class="kv">
-      <div>Velocity</div><div id="ch-mv">–</div>
-      <div>The radio has</div><div id="ch-has">–</div>
-    </div>
-    <div class="bs-row"><div class="l">Measured at<small id="ch-temp-from"></small></div>
-      <div class="num"><input type="text" id="ch-temp" inputmode="decimal"><span>°C</span></div></div>
-    <div class="btns"><button class="primary" id="ch-use" disabled>Put it in the radio</button></div>
-    <p class="note" id="ch-use-note">The string's average becomes the radio's Velocity, with the temperature it was
-      measured at. A factory load becomes your own load, its BC kept.</p>
-  </div>
-</section>
-
-<section id="s-wx" data-tab="s-ball" data-title="Weather station">
+<section id="s-wx" data-tab="s-more" data-title="Weather station">
   <div class="card">
     <h2>Kestrel DROP</h2>
     <div class="wx"><div><small>Temperature</small><b id="w-t">–</b></div><div><small>Humidity</small><b id="w-h">–</b></div>
@@ -1153,7 +1054,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note dm32note">Installing needs the DM-32UV on the programming cable, switched on. One that won't start: see The radio won't start?, below.</p>
     <p class="note warn" id="f-why" hidden></p>
     <div class="btns" id="f-cablebox" hidden><button id="f-cable">Give the cable back</button></div>
-    <p class="note">Over the programming cable, with the radio on and running Tramper Nav Basic: no keys to hold. Its codeplug, settings and codec stay, and the Pi backs up the codeplug first. The radio restarts at the end.</p>
+    <p class="note">Over the programming cable, with the radio on and running Tropo: no keys to hold. Its codeplug, settings and codec stay, and the Pi backs up the codeplug first. The radio restarts at the end.</p>
   </div>
   <div class="card">
     <h2>Builds on the Pi</h2>
@@ -1212,7 +1113,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="btns" id="ce-forcebox" hidden><button class="danger" id="ce-force" data-dm32>Write anyway</button></div>
     <div class="btns"><button data-go="s-cp">Backups</button><a class="btn" id="ce-rf" data-dm32 href="/editor/codeplug/" target="_blank" rel="noopener">RadioFoundry's editor</a></div>
     <p class="note" id="ce-none" hidden>No codeplug on the Pi yet: plug the radio in with the programming cable and switch it on. The Pi backs it up by itself, and it opens here.</p>
-    <p class="note" id="ce-how">Your changes stay on the Pi until you write them. The Pi backs up what's on the radio first, so you can go back. Writing leaves the radio's own settings, like the ballistics calculator's, as the radio has them.</p>
+    <p class="note" id="ce-how">Your changes stay on the Pi until you write them. The Pi backs up what's on the radio first, so you can go back. Writing leaves the radio's own settings as the radio has them.</p>
   </div>
   <div id="ce-body" hidden>
     <div class="seg five" id="ce-seg"><button data-k="channels">Channels</button><button data-k="zones">Zones</button><button data-k="contacts">Contacts</button><button data-k="lists">Groups</button><button data-k="radio">Radio</button></div>
@@ -1328,7 +1229,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <h2>Mailbox</h2>
       <label class="field"><span>Its Gmail address: one just for the radio is best</span><input id="ms-addr" type="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="yourcall.radio@gmail.com"></label>
       <label class="field"><span>Its app password: kept on this Pi only</span><input id="ms-pw" type="password" autocomplete="off" spellcheck="false" placeholder="16 letters from Google"></label>
-      <p class="note" style="margin-top:-4px">Google Account &gt; Security &gt; 2-Step Verification (on) &gt; App passwords: make one for "Kerchunk".</p>
+      <p class="note" style="margin-top:-4px">Google Account &gt; Security &gt; 2-Step Verification (on) &gt; App passwords: make one for "Tropo Pi".</p>
       <label class="field"><span>Your name, on the emails the field sends</span><input id="ms-name" type="text" autocomplete="off" maxlength="60"></label>
       <label class="field"><span>Read the mailbox every</span><select id="ms-every"><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select></label>
       <button class="wide" id="ms-check">Check the mailbox</button>
@@ -1370,7 +1271,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <div>Temperature</div><div id="p-cpu">–</div>
       <div>Free space</div><div id="p-free">–</div>
       <div>Sound card</div><div id="p-card">–</div>
-      <div>In Safari</div><div class="pname">tramper.local</div>
+      <div>In Safari</div><div class="pname">tropo.local</div>
       <div>Addresses</div><div id="p-ip">–</div>
     </div>
     <p class="note">With no internet the Pi takes the time from the radio's GPS while the programming cable is in, or from your phone when you open this page.</p>
@@ -1397,7 +1298,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note warn" id="p-wifi-ro" hidden>The SD card is read-only: a new name lasts until the Pi restarts, then
       the old one is back.</p>
     <p class="note">The phone drops off as the Pi's Wi-Fi starts again under the new name: join it (the password stays
-      the same), then open <span class="pname">tramper.local</span> again. An update keeps the name and the password.</p>
+      the same), then open <span class="pname">tropo.local</span> again. An update keeps the name and the password.</p>
   </div>
   <div class="card">
     <div class="row"><button id="reboot">Restart</button><button class="danger" id="poweroff">Shut down</button></div>
@@ -1414,7 +1315,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
 </main>
 
 <nav>
-  <div class="brand"><b>Kerchunk</b><span id="conn2">connecting…</span></div>
+  <div class="brand"><b>Tropo Pi</b><span id="conn2">connecting…</span></div>
   <button data-s="s-sum" class="on"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>Summary</button>
   <button data-s="s-msg"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/></svg>Messages<span class="badge" id="n-msg" hidden></span></button>
   <button data-s="s-pics"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16l5-5 4 4 3-3 6 6"/></svg>Pictures</button>
@@ -1473,7 +1374,7 @@ document.addEventListener("keydown", e => {
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t);
   toast.t = setTimeout(() => t.classList.remove("on"), 3500); }
 async function api(path, opts = {}) {
-  const o = { method: opts.method || (opts.body ? "POST" : "GET"), headers: { "X-Tramper": "1" } };
+  const o = { method: opts.method || (opts.body ? "POST" : "GET"), headers: { "X-Tropo": "1" } };
   if (opts.body !== undefined) { o.body = JSON.stringify(opts.body); o.headers["Content-Type"] = "application/json"; }
   if (opts.signal) o.signal = opts.signal;
   const r = await fetch(path, o);
@@ -1498,19 +1399,6 @@ function ask(text, okText, danger) {
     s.hidden = false; no.focus();
   });
 }
-// The rangefinder's reader (rangefinder.py): what it is doing, and its last ranging
-function lrfText(rf) {
-  if (!rf || !rf.state) return "The Pi's reader isn't running: update the Pi (More > The Pi)";
-  const name = rf.device || "the rangefinder";
-  if (rf.state === "connecting") return "Connecting to " + name;
-  if (rf.state === "resting") return name + ": let go after 30 s without a ranging, so it can switch off";
-  if (rf.state !== "connected") return "Looking for it: switch it on near the Pi";
-  const l = rf.last;
-  if (!l) return name + ", connected: range a target";
-  const deg = (l.incline > 0 ? "+" : l.incline < 0 ? "−" : "") + Math.abs(l.incline) + "°";
-  return name + ": " + l.range_m.toFixed(1) + " m, " + deg + ", " + ago(Date.now() / 1000 - l.t) +
-    (l.error ? " (not sent: " + l.error + ")" : "");
-}
 
 function ago(sec) { sec = Math.max(0, Math.round(sec));
   return sec < 60 ? sec + " s ago" : sec < 3600 ? Math.round(sec / 60) + " min ago" :
@@ -1529,7 +1417,7 @@ const pc = () => wide() && (layout === "pc" || (layout === "auto" && PCQ.matches
 const SPLIT = new Set(["s-pics", "s-more"]);
 let cur = "s-sum", msgSeg = "aprs";
 const tabOf = id => ($(id) && $(id).dataset.tab) || id;
-// The tab a page is under at the top: More for a page under one of More's (Ballistics > Weather station)
+// The tab a page is under at the top: More for a page under one of More's
 const topOf = id => { for (let k = 0; k < 4 && $(id) && $(id).dataset.tab; k++) id = $(id).dataset.tab; return id; };
 const aprsOn = () => (cur === "s-msg" && msgSeg === "aprs") || (cur === "s-aprs" && apSeg === "msg");
 const voiceOn = () => cur === "s-msg" && msgSeg === "voice";
@@ -1558,9 +1446,7 @@ function go(id, quiet) {
   if (id === "s-pics" || (side && tab === "s-pics")) loadReceived().catch(e => toast(e.message));
   if (id === "s-pkt") pkPoll();
   if (id === "s-dmr") { dmRev = null; dmPoll(); }
-  if (id === "s-ball") ballLoad();
-  if (id === "s-bset") bsLoad();
-  if (id === "s-chrono") chLoad();
+  if (id === "s-tlk") { tkRev = null; tkPoll(); }
   if (id === "s-aprs") apShow();
   if (id === "s-msg") mSeg(msgSeg);
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
@@ -1677,7 +1563,7 @@ function drawModes() {
 $("file").onchange = () => {
   const f = $("file").files[0]; if (!f) return;
   const fd = new FormData(); fd.append("photo", f);
-  const x = new XMLHttpRequest(); x.open("POST", "/api/photos"); x.setRequestHeader("X-Tramper", "1");
+  const x = new XMLHttpRequest(); x.open("POST", "/api/photos"); x.setRequestHeader("X-Tropo", "1");
   $("up").classList.add("on");
   x.upload.onprogress = e => { if (e.lengthComputable) $("up").firstChild.style.width = (100 * e.loaded / e.total) + "%"; };
   x.onload = () => { $("up").classList.remove("on"); $("file").value = "";
@@ -2078,8 +1964,8 @@ $("g-all").addEventListener("toggle", () => {
 // The map (map.js): made when the GPS page first shows, its files loaded then and not before
 let gmap = null, gmapDay = null, gfix = null;
 function gpsMap() {
-  if (!gmap && window.TramperMap) {
-    gmap = new TramperMap($("g-mapbox"), { onNoFix: () => toast("No position from the radio yet, and no day picked") });
+  if (!gmap && window.TropoMap) {
+    gmap = new TropoMap($("g-mapbox"), { onNoFix: () => toast("No position from the radio yet, and no day picked") });
     if (gfix) gmap.setOverlay({ fix: gfix });
     gmap.load("/maps/basemap.bin", "/maps/north-island.topo");
   }
@@ -2143,9 +2029,9 @@ async function pkPoll() {
 function drawPk(j) {
   const st = j.status, s = j.settings;
   let state, note = "", warn = false;
-  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Ballistics > Weather station: it runs the programming cable."; warn = true; }
-  else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tramper Nav Basic on it)."; }
-  else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no packet radio: update Tramper Nav Basic."; warn = true; }
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
+  else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tropo on it)."; }
+  else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no packet radio: update Tropo."; warn = true; }
   else if (!s.on && !st.on) { state = "Off"; note = "APRS messages work with packet off. Turn it on for the terminal, the mailbox, the chat and the stations heard."; }
   else if (st.kiss) { state = "Can't start"; note = "Turn off KISS on USB on the radio (Tools > APRS): it holds the cable."; warn = true; }
   else if (!st.on) { state = "Starting…"; }
@@ -2180,7 +2066,7 @@ function drawPk(j) {
     (s.on ? "" : ", while packet is on") + ". You see them all here." +
     (st && st.mailbox_users && st.mailbox_users.length ? " Connected now: " + st.mailbox_users.join(", ") + "." : ""));
   txt($("k-kissnote"), st && st.kiss_apps !== null && st.kiss_apps !== undefined ?
-    "Apps connect to " + (document.querySelector(".pname").textContent || "tramper.local") + " (or 10.42.0.1), port 8001, as a KISS TNC over TCP. " +
+    "Apps connect to " + (document.querySelector(".pname").textContent || "tropo.local") + " (or 10.42.0.1), port 8001, as a KISS TNC over TCP. " +
     st.kiss_apps + (st.kiss_apps === 1 ? " app connected" : " apps connected") + ": packet stays on while one is." :
     "The radio sends only frames from your callsign, whatever an app asks.");
 }
@@ -2353,6 +2239,8 @@ function drawPkBadge(u) {
   const nb = document.getElementById("nav-mo-pktb"); if (nb) { hid(nb, !u.mailbox); txt(nb, u.mailbox || 0); }
   hid($("mo-dmrb"), !u.dmr); txt($("mo-dmrb"), u.dmr || 0);
   const nd = document.getElementById("nav-mo-dmrb"); if (nd) { hid(nd, !u.dmr); txt(nd, u.dmr || 0); }
+  hid($("mo-tlkb"), !u.tlink); txt($("mo-tlkb"), u.tlink || 0);
+  const nt = document.getElementById("nav-mo-tlkb"); if (nt) { hid(nt, !u.tlink); txt(nt, u.tlink || 0); }
   if (pkUnreadSeen !== null && n > pkUnreadSeen && cur !== "s-msg" && cur !== "s-sum") toast("Something new: see Messages");
   pkUnreadSeen = n;
 }
@@ -2379,9 +2267,9 @@ async function dmPoll() {
 function drawDm(j) {
   const st = j.status, s = j.settings;
   let state, note = "", warn = false;
-  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Ballistics > Weather station: it runs the programming cable."; warn = true; }
-  else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tramper Nav Basic on it)."; }
-  else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no DMR data: update Tramper Nav Basic."; warn = true; }
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
+  else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tropo on it)."; }
+  else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no DMR data: update Tropo."; warn = true; }
   else if (!s.on && st.on && st.mail) { state = "On for mail";
     note = "The radio is in data mode for mail check-ins (More > Mail, DMR data), on " + mhz(st.rx_hz) + ". Messages and files here are off: turn DMR data on to use them too."; }
   else if (!s.on && !st.on) { state = "Off";
@@ -2505,7 +2393,7 @@ function dmUpload(blob, name, extra) {
   return new Promise((resolve, reject) => {
     const fd = new FormData(); fd.append("file", blob, name);
     for (const k in extra || {}) fd.append(k, extra[k]);
-    const x = new XMLHttpRequest(), bar = $("d-up"); x.open("POST", "/api/dmr/file"); x.setRequestHeader("X-Tramper", "1");
+    const x = new XMLHttpRequest(), bar = $("d-up"); x.open("POST", "/api/dmr/file"); x.setRequestHeader("X-Tropo", "1");
     hid(bar, false); bar.firstChild.style.width = "0";
     x.upload.onprogress = e => { if (e.lengthComputable) bar.firstChild.style.width = (90 * e.loaded / e.total) + "%"; };
     x.onload = () => { hid(bar, true); let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
@@ -2532,6 +2420,157 @@ for (const kind of ["link", "speed"]) $("d-t" + kind).onclick = () => {
   dmDo(live ? "/api/dmr/test/stop" : "/api/dmr/test", { body: live ? {} : { kind } });
 };
 
+// --- The 70 cm link (More > 70 cm link): messages and files with the stations on the link's channel, through the
+// radio on the cable. Each burst's blocks are acknowledged by the other radio; the ones it didn't get go again
+let TK = null, tkRev = null, tkT = null, tkBusy = false, tkSize = "medium", tkDrawn = "", tkSoon = 0, tkCountSeen = 0, tkPeersDrawn = "";
+const tkOn = () => cur === "s-tlk";
+async function tkPoll() {
+  clearTimeout(tkT);
+  if (!tkOn() || tkBusy) return;
+  tkBusy = true;
+  try {
+    const j = await api("/api/tlink?read=1&msgs=" + (tkRev === null ? "" : tkRev));
+    TK = j; drawTk(j);
+    if (j.msgs) { tkRev = j.revs.msgs || 0; drawTkList(j.msgs); }
+  } catch (e) {} finally { tkBusy = false; }
+  const going = TK && ((TK.status && (TK.status.going || TK.status.coming)) || tkSoon > Date.now());
+  tkT = setTimeout(tkPoll, going ? 400 : 1200);
+}
+function drawTk(j) {
+  const st = j.status, s = j.settings;
+  let state, note = "", warn = false;
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
+  else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tropo on it)."; }
+  else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no data over the link: put Tropo on it in More > Firmware."; warn = true; }
+  else if (!s.on) { state = "Off";
+    note = "Turned on, the radio takes what is sent to its callsign on the link's channel" + (st.hz ? ", " + mhz(st.hz) : "") +
+      ", and this page sends through it. The LilyGO radios use the same channel, and are faster between themselves." + (st.call ? " This radio is " + st.call + "." : ""); }
+  else if (!st.on) { state = "Starting…"; if (st.note) { note = st.note + "."; warn = true; } }
+  else {
+    state = "On, " + mhz(st.hz);
+    if (st.note) { note = st.note + "."; warn = true; }
+    else note = "Sending and hearing on the link's channel, as " + st.call + ", at " + st.top + ".";
+    if (st.counts && st.counts.lost) note += " " + st.counts.lost + " heard for this Pi were lost: it wasn't reading.";
+  }
+  txt($("t-state"), state); cls($("t-state"), "big " + (warn ? "warn" : st && st.on ? "good" : ""));
+  txt($("t-note"), note);
+  txt($("t-onoff"), s.on ? "Turn off" : "Turn on"); cls($("t-onoff"), s.on ? "" : "primary");
+  $("t-keep").checked = !!s.keep;
+  if (document.activeElement !== $("t-to") && !$("t-to").value) $("t-to").value = s.to || "";
+  const L = j.limits;
+  for (const z of ["small", "medium", "large"]) txt($("t-z-" + z), "about " + dur2(L.photo[z].air_s));
+  txt($("t-lim"), "A photo is shrunk to the size picked. Any other file can be " + Math.round(L.file / 1024) + " KB at most through this radio, about " + dur2(L.file_s) +
+    " on the air. One message or file is never on the air more than " + (L.air_s / 60) + " minutes in all: it stops by itself before that. Nothing is encrypted, and every burst begins with both callsigns.");
+  const c = st && st.coming;
+  hid($("t-coming"), !c); if (c) txt($("t-coming"), "Coming from " + c.from + ": " + Math.round(100 * c.done / Math.max(1, c.total)) + "% of " + kb(c.total));
+  drawTkPeers(j.peers || []);
+}
+function drawTkPeers(peers) {
+  const key = JSON.stringify(peers.map(p => [p.call, p.top, Math.round(p.t / 60)])); if (key === tkPeersDrawn) return; tkPeersDrawn = key;
+  const box = $("t-peers"); box.textContent = "";
+  for (const p of peers) {
+    const a = document.createElement("div"), b = document.createElement("div"), l = document.createElement("a");
+    l.href = "#"; l.textContent = p.call; l.onclick = e => { e.preventDefault(); $("t-to").value = p.call; tkTo(); $("t-text").focus(); };
+    a.appendChild(l); b.textContent = p.name + " · " + when(p.t); box.appendChild(a); box.appendChild(b);
+  }
+  hid($("t-nopeers"), peers.length > 0); hid(box, !peers.length);
+  txt($("t-speed"), peers.length ? "The speed is the fastest that station's radio has. Through this radio everything goes at 1 kbit/s, the speed every radio on the link has; two LilyGO radios pick a faster one between themselves." : "");
+}
+function tkState(m) {
+  const file = m.kind === "file", air = m.air_ms ? " · " + secs(m.air_ms / 1000) + " on the air" : "";
+  if (m.dir === "in") return "From " + m.peer + " · " + when(m.t) + (m.state === "failed" ? " · " + (m.error || "It didn't come whole") : "");
+  const to = m.peer === "QST" ? "everyone" : m.peer;
+  if (m.state === "queued") return "To " + to + " · waiting for the radio";
+  if (m.state === "sending") return "To " + to + " · " + (file || m.total > 200 ? Math.round(100 * m.done / Math.max(1, m.total)) + "% acknowledged" + (m.est_s ? " · about " + dur2(m.est_s) + " in all" : "") : "sending…");
+  if (m.state === "delivered") return "✓✓ " + to + " has it" + (file ? ", checked" : "") + " · " + when(m.t_done || m.t) + air;
+  if (m.state === "sent") return "✓ Sent to everyone · " + when(m.t_done || m.t) + air;
+  return "To " + to + " · " + when(m.t) + " · Not delivered: " + (m.error || "it didn't go") + air;
+}
+function drawTkList(msgs) {
+  const key = JSON.stringify(msgs); if (key === tkDrawn) return; tkDrawn = key;
+  const box = $("t-list"), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60 || msgs.length > tkCountSeen;
+  tkCountSeen = msgs.length; box.textContent = "";
+  for (const m of msgs) {
+    const d = document.createElement("div"), sm = document.createElement("small"); d.className = "bub " + m.dir;
+    if (m.kind === "text") d.textContent = m.text;
+    else {
+      // A picture is shown when its bytes are one's (the Pi looks); anything else that came is only ever saved
+      const url = "/tlink/file/" + m.id, photo = m.has_file && m.img && m.state !== "failed";
+      if (photo) { const im = document.createElement("img"); im.src = url; im.alt = m.name; im.style.maxWidth = "min(100%, 440px)"; im.style.maxHeight = "330px";
+        im.onclick = () => view(url, m.name); d.appendChild(im); }
+      const fn = document.createElement("span"); fn.className = "fn"; fn.textContent = m.name + " · " + kb(m.bytes); d.appendChild(fn);
+      if (m.has_file && m.dir === "in" && m.state === "received") { const a = document.createElement("a"); a.href = url + "?save=1"; a.textContent = "Save"; a.className = "btn";
+        a.style.cssText = "min-height:36px;padding:6px 14px;margin:6px 0 0;font-size:14px"; a.setAttribute("download", m.name); d.appendChild(a); }
+    }
+    if (m.dir === "out" && m.state === "sending" && m.total > 200) { const mt = document.createElement("div"); mt.className = "meter"; const i = document.createElement("i");
+      i.style.width = (100 * m.done / Math.max(1, m.total)) + "%"; mt.appendChild(i); d.appendChild(mt); }
+    sm.textContent = tkState(m);
+    if (m.state === "failed") sm.className = "bad";
+    if (m.dir === "out" && (m.state === "queued" || m.state === "sending")) { const x = document.createElement("a"); x.href = "#"; x.textContent = "Stop";
+      x.onclick = e => { e.preventDefault(); tkDelete(m.id); }; sm.appendChild(x); }
+    if (m.state === "failed") {
+      if (m.dir === "out") { const a = document.createElement("a"); a.href = "#"; a.textContent = "Send again";
+        a.onclick = e => { e.preventDefault(); tkAgain(m.id); }; sm.appendChild(a); }
+      const x = document.createElement("a"); x.href = "#"; x.className = "del"; x.textContent = "Delete";
+      x.onclick = e => { e.preventDefault(); tkDelete(m.id); }; sm.appendChild(x); }
+    d.appendChild(sm); box.appendChild(d);
+  }
+  hid($("t-none"), msgs.length > 0); hid($("t-clear"), !msgs.length);
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+function tkErr(msg) { txt($("t-err"), msg || ""); hid($("t-err"), !msg); }
+function tkLook() { tkRev = null; tkSoon = Date.now() + 4000; return tkPoll(); }
+async function tkDo(path, opts, after) { tkErr(""); try { await api(path, opts); if (after) after(); await tkLook(); } catch (e) { tkErr(e.message); toast(e.message); } }
+const tkAgain = id => tkDo("/api/tlink/msg/" + id + "/again", { body: {} });
+const tkDelete = id => tkDo("/api/tlink/msg/" + id, { method: "DELETE" });
+// The station the page sends to: kept on the Pi once it is one the link can carry
+async function tkTo() {
+  const el = $("t-to"); el.value = el.value.trim().toUpperCase();
+  try { const j = await api("/api/tlink/settings", { body: { to: el.value } }); if (TK) TK.settings = j.settings; el.value = j.settings.to; tkErr(""); return true; }
+  catch (e) { tkErr(e.message); return false; }
+}
+$("t-to").addEventListener("change", tkTo);
+$("t-onoff").onclick = () => tkDo("/api/tlink/settings", { body: { on: !(TK && TK.settings.on) } });
+$("t-keep").onchange = async () => {
+  try { const j = await api("/api/tlink/settings", { body: { keep: $("t-keep").checked } }); if (TK) TK.settings = j.settings; tkErr(""); }
+  catch (e) { toast(e.message); $("t-keep").checked = !$("t-keep").checked; } };
+function tkCount() { const n = new TextEncoder().encode($("t-text").value).length, max = TK ? TK.limits.text : 600;
+  hid($("t-count"), n < max - 100); txt($("t-count"), n + " / " + max); cls($("t-count"), "note" + (n > max ? " bad" : "")); }
+$("t-text").oninput = tkCount;
+$("t-send").onclick = () => tkDo("/api/tlink/send", { body: { text: $("t-text").value, to: $("t-to").value } }, () => { $("t-text").value = ""; tkCount(); });
+$("t-text").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("t-send").click(); } };
+$("t-clear").onclick = async e => { e.preventDefault();
+  if (await ask("Clear the messages and files here? What is going now stays.", "Clear", true)) tkDo("/api/tlink/msgs", { method: "DELETE" }); };
+$("t-size").querySelectorAll("button").forEach(b => b.onclick = () => { tkSize = b.dataset.z;
+  $("t-size").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); });
+function tkUpload(blob, name, extra) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData(); fd.append("file", blob, name);
+    for (const k in extra || {}) fd.append(k, extra[k]);
+    const x = new XMLHttpRequest(), bar = $("t-up"); x.open("POST", "/api/tlink/file"); x.setRequestHeader("X-Tropo", "1");
+    hid(bar, false); bar.firstChild.style.width = "0";
+    x.upload.onprogress = e => { if (e.lengthComputable) bar.firstChild.style.width = (90 * e.loaded / e.total) + "%"; };
+    x.onload = () => { hid(bar, true); let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
+      if (x.status === 200 && j.ok) resolve(j); else reject(new Error(j.error || "It didn't go to the Pi")); };
+    x.onerror = () => { hid(bar, true); reject(new Error("It didn't go to the Pi: is the phone still on its Wi-Fi?")); };
+    x.send(fd);
+  });
+}
+$("t-photo").onchange = async () => {
+  const f = $("t-photo").files[0]; $("t-photo").value = ""; if (!f) return;
+  tkErr("");
+  try { await tkUpload(await smaller(f), "photo.jpg", { name: f.name, size: tkSize, to: $("t-to").value }); tkLook(); }
+  catch (e) { tkErr(e.message); }
+};
+$("t-file").onchange = async () => {
+  const f = $("t-file").files[0]; $("t-file").value = ""; if (!f) return;
+  tkErr("");
+  const image = /^image\//.test(f.type), most = TK ? TK.limits.file : 8192;
+  if (!image && f.size > most) { tkErr(f.name + " is " + kb(f.size) + ": a file over the link is " + Math.round(most / 1024) + " KB at most through this radio."); return; }
+  try { await tkUpload(image ? await smaller(f) : f, f.name, { name: f.name, size: tkSize, to: $("t-to").value }); tkLook(); }
+  catch (e) { tkErr(e.message); }
+};
+
 // --- APRS: the stations the radio hears, on the map and in a list, and the messenger beside them ---
 const APRS_HZ = [144575000, 432575000];       // New Zealand's APRS channels (the band plan): 2 m and 70 cm
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
@@ -2539,8 +2578,8 @@ const AMB_M = [0, 185, 1850, 18500, 111000];  // how far off a position can be, 
 let AP = null, apHours = 3, apSel = null, apSeg = "st", apLoaded = 0, apFitted = false, amap = null;
 try { apHours = Number(localStorage.getItem("aprs.hours")) || 3; } catch (e) { /* no storage here */ }
 function aprsMap() {
-  if (!amap && window.TramperMap) {
-    amap = new TramperMap($("ap-mapbox"), { key: "tmap.aprs", bounds: [-800000, -1150000, 450000, 450000],
+  if (!amap && window.TropoMap) {
+    amap = new TropoMap($("ap-mapbox"), { key: "tmap.aprs", bounds: [-800000, -1150000, 450000, 450000],
       onPick: id => apPick(id), onNoFix: () => toast("No position from the radio yet, and no stations") });
     if (gfix) amap.setOverlay({ fix: gfix });
     amap.load("/maps/basemap.bin", "/maps/north-island.topo");
@@ -2642,7 +2681,7 @@ function apShowStation(call, lat, lon) {
   apCentre({ lat, lon });
 }
 function apCentre(s) {
-  if (amap) { const g = TramperMap.lib.grid(s.lat, s.lon); amap.center(g[0], g[1], Math.min(amap.view.r, 40)); }
+  if (amap) { const g = TropoMap.lib.grid(s.lat, s.lon); amap.center(g[0], g[1], Math.min(amap.view.r, 40)); }
   if (!wide()) scrollToEl($("ap-mapbox"));
 }
 const ll = (v, p, n) => Math.abs(v).toFixed(5) + "° " + (v < 0 ? n : p);
@@ -2738,7 +2777,7 @@ function drawBeacon(j) {
   const settable = !!(r && r.wx_settable);
   $("ap-bwx").classList.toggle("ap-dis", !settable);
   const rd = S && S.bridge && S.bridge.reading;
-  txt($("ap-bwxnote"), r && r.built && !settable ? "Update Tramper Nav Basic (More > Firmware) to pick this here. Until then it goes as set on the radio (Tools > APRS > Send weather)." :
+  txt($("ap-bwxnote"), r && r.built && !settable ? "Update Tropo (More > Firmware) to pick this here. Until then it goes as set on the radio (Tools > APRS > Send weather)." :
     apB.wx === "off" ? "No weather in it." : rd ? "From the DROP: " + [fmt(rd.temp_c, 1, " °C"), fmt(rd.rh, 0, " %"), fmt(rd.press_hpa, 0, " hPa")].join(", ") +
     (apB.wx === "station" ? ". As a weather station the radio also sends it as your callsign -13, once it has stood still 3 minutes." : ".") :
     "No reading from the DROP now: the beacon goes without weather.");
@@ -2770,9 +2809,9 @@ $("ap-bfix").onclick = async () => {
 function drawAprsHead(j) {
   const st = j.status, on = !!(j.settings && j.settings.on), now = apNow();
   let state, note = "", tone = "";
-  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Ballistics > Weather station: it runs the programming cable."; tone = "warn"; }
+  if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; tone = "warn"; }
   else if (!st || !st.radio) { state = "Radio not on the cable"; note = "The Pi hears APRS through the radio: plug in its programming cable."; tone = "warn"; }
-  else if (st.supported === false) { state = "Not on this radio"; note = "Update Tramper Nav Basic: this firmware has no packet mode."; tone = "warn"; }
+  else if (st.supported === false) { state = "Not on this radio"; note = "Update Tropo: this firmware has no packet mode."; tone = "warn"; }
   else if (!on) { state = "Not listening"; note = "Turn on Listen to hear the stations around you."; }
   else if (st.kiss) { state = "Can't listen"; note = "Turn off KISS on USB on the radio (Tools > APRS): it holds the cable."; tone = "warn"; }
   else if (!st.on) state = "Starting…";
@@ -2824,7 +2863,7 @@ async function vLoad(force) {
     "The radio plays it on the channel it's on, at that channel's power, then sends your callsign in Morse. No PTT to " +
     "hold. Pick an FM channel you may talk on first; PTT on the radio stops it.");
   const fmNote = card ? (j.callsign ? "" : "Put your callsign in first: More > Callsign and pictures.") : !rv ? "" :
-    rv.supported === false ? "The radio's firmware can't play memos yet: update Tramper Nav Basic (More > Firmware)." :
+    rv.supported === false ? "The radio's firmware can't play memos yet: update Tropo (More > Firmware)." :
     rv.note ? rv.note + "." : "";
   txt($("v-fmnote"), fmNote); hid($("v-fmnote"), !fmNote);
   const fmOk = !card && rv && rv.supported && !rv.note ? "Ready on " + rv.channel_mhz.toFixed(4) + " MHz" +
@@ -2880,7 +2919,7 @@ document.querySelectorAll("#v-mode button").forEach(b => b.onclick = () => { V.m
 $("v-file").onchange = () => {
   const f = $("v-file").files[0]; if (!f) return;
   const fd = new FormData(); fd.append("audio", f, f.name);
-  const x = new XMLHttpRequest(); x.open("POST", "/api/memos"); x.setRequestHeader("X-Tramper", "1");
+  const x = new XMLHttpRequest(); x.open("POST", "/api/memos"); x.setRequestHeader("X-Tropo", "1");
   $("v-up").classList.add("on");
   x.upload.onprogress = e => { if (e.lengthComputable) $("v-up").firstChild.style.width = (100 * e.loaded / e.total) + "%"; };
   x.onload = () => { $("v-up").classList.remove("on"); $("v-file").value = "";
@@ -3119,7 +3158,7 @@ $("f-stockfile").onchange = () => {
   const f = $("f-stockfile").files[0]; $("f-stockfile").value = ""; if (!f) return;    // the same file again: a change too
   const fd = new FormData(); fd.append("stock", f);
   toast("Checking " + f.name + "…");
-  fetch("/api/firmware/stock", { method: "POST", body: fd, headers: { "X-Tramper": "1" } })
+  fetch("/api/firmware/stock", { method: "POST", body: fd, headers: { "X-Tropo": "1" } })
     .then(r => r.json().catch(() => ({ error: "The Pi didn't take it (HTTP " + r.status + ")" }))).then(j => {
     if (!j.ok) throw new Error(j.error || "Not taken");
     toast("Stock file kept: " + (j.stock.name || j.stock.file)); rLoad();
@@ -3652,14 +3691,15 @@ function openNews(it) {
   else if (it.kind === "email") { go("s-msg"); mSeg("mail"); if (window.mailOpen) mailOpen(it.ref); }
   else if (it.kind === "mailbox") { go("s-pkt"); $("k-tabs").querySelector('[data-k="mail"]').click(); }
   else if (it.kind === "dmr") go("s-dmr");
+  else if (it.kind === "tlink") go("s-tlk");
 }
 // More: a word on each row about how it stands
 function drawMore(j) {
   txt($("mo-pkt"), j.packet_on ? "On" : "Off");
   txt($("mo-dmr"), j.dmr_on ? "On" : "Off");
+  txt($("mo-tlk"), j.tlink_on ? "On" : "Off");
   txt($("mo-aprs"), j.aprs_heard ? j.aprs_heard + " heard" : j.packet_on ? "Listening" : "");
   txt($("mo-wx"), j.bridge.service !== "active" ? "Stopped" : j.bridge.state === "connected" ? "Running" : "Running, no DROP");
-  txt($("mo-ball"), (j.bridge.rangefinder || {}).connected ? "Rangefinder" : j.bridge.state === "connected" ? "DROP" : "");
   txt($("mo-call"), j.settings.callsign || "not set");
   txt($("mo-snd"), j.settings.level + " %");
   txt($("mo-pi"), j.pi.cpu_c ? j.pi.cpu_c.toFixed(0) + " °C" : "");
@@ -4019,7 +4059,7 @@ function upload(path, field, blob, name, extra) {
   return new Promise((resolve, reject) => {
     const fd = new FormData(); fd.append(field, blob, name);
     for (const k in extra || {}) fd.append(k, extra[k]);
-    const x = new XMLHttpRequest(); x.open("POST", path); x.setRequestHeader("X-Tramper", "1");
+    const x = new XMLHttpRequest(); x.open("POST", path); x.setRequestHeader("X-Tropo", "1");
     hid($("ml-up"), false); $("ml-up").firstChild.style.width = "0";
     x.upload.onprogress = e => { if (e.lengthComputable) $("ml-up").firstChild.style.width = (90 * e.loaded / e.total) + "%"; };
     x.onload = () => { hid($("ml-up"), true); let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {}
@@ -4144,441 +4184,6 @@ $("ms-addappb").onclick = async () => {
     drawMailSet(); toast(r.addr + " approved" + (r.let ? ": " + r.let + " held " + (r.let === 1 ? "email goes" : "emails go") + " to the field" : "")); }
   catch (e) { toast(e.message); } };
 
-// --- Ballistics: the Sight (sight.html, over HTTPS), what the radio's calculator gets from it, setting up a phone ---
-let ballT = 0;
-// --- Ballistics settings: the radio's calculator (ball_profile.py), shown and changed, in step with the radio while
-// it is on the cable. Its rows come from the profile described (from the radio's own tables); a change goes as the
-// value is stored. The page asks the Pi in a long poll: an answer as soon as the radio's calculator changes (the
-// radio's own change, or ours taken), so both stay in step within about a second ---
-const BS = { desc: null, j: null, wait: 0, sentSerial: null, sending: new Set(), drawn: "", note: null, loop: false,
-  dope: false };
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function bsLoad() {
-  if (BS.loop) return;
-  BS.loop = true;
-  try {
-    while (cur === "s-bset") {
-      let q = "?desc=" + (BS.desc ? "0" : "1") + (BS.dope ? "&dope=1" : "");
-      const j0 = BS.j, live = j0 && j0.serial != null;
-      if (live) q += "&wait=1&since=" + j0.serial + "&flags=" + j0.flags +
-        (BS.dope ? "&rows=" + (j0.rows && j0.rows.serial != null ? j0.rows.serial : -1) : "") +
-        (j0.book && j0.book.book != null ? "&book=" + j0.book.book : "");
-      let j;
-      BS.abort = new AbortController();
-      try { j = await api("/api/ballistics/profile" + q, { signal: BS.abort.signal }); }
-      catch (e) {
-        if (e.name === "AbortError") continue;          // asked again at once (the chart shown or hidden)
-        txt($("bs-state"), e.message); await sleep(2000); continue;
-      }
-      if (cur !== "s-bset") break;
-      bsGot(j);
-      if (j.serial == null) await sleep(2500);    // a radio without the live state: its saved profile, now and then
-    }
-  } finally { BS.loop = false; }
-}
-function bsGot(j) {
-  if (j.description) BS.desc = j.description;
-  bkTaken(BS.j, j);
-  BS.j = j;
-  // what was sent, taken: the radio's state moved on (or its saved profile read again), or 6 s on
-  if (BS.wait && ((j.serial != null && j.serial !== BS.sentSerial && !j.pending) ||
-      (j.serial == null && j.read && j.read * 1000 > BS.wait + 600) || Date.now() - BS.wait > 6000)) {
-    BS.wait = 0; BS.sending.clear();
-    if (j.sent && j.sent.error) toast(j.sent.error);
-  }
-  bsDraw();
-}
-function bsVal(key) {
-  const v = BS.desc.values.find(x => x.key === key);
-  return v && BS.j.values ? BS.j.values[v.index] : null;
-}
-function bsChoices(v) {
-  const D = BS.desc, val = BS.j.values;
-  if (v.kind === "pick") {
-    if (v.picker === "gun") return D.guns;
-    if (v.picker === "cal") return D.calibres.filter(c => c.guns.includes(bsVal("gun")) || c.value === val[v.index]);
-    if (v.picker === "load") return [{ value: -1, text: D.own_load }].concat(D.loads.filter(l => l.cal === bsVal("cal")));
-    return null;
-  }
-  if (v.key === "cclick" && bsVal("cunit") === 1 && v.choices_moa) return v.choices_moa;
-  // Weather from: the sensor by its name when the Pi can tell it's its own Kestrel
-  if (v.key === "wsrc" && BS.j.sensor_from && v.choices)
-    return v.choices.map(c => c.value === 1 ? { value: 1, text: BS.j.sensor_from } : c);
-  return v.choices || null;
-}
-const fixedNum = (v, dec) => (v / Math.pow(10, dec)).toFixed(dec);
-// An angle in the scope's unit as the radio shows it (optics.c's opt_urad_to_m, then a tenth): "1.4"
-function bsAngle(urad, moa) {
-  const d = moa ? 290888 : 1000000, p = Math.abs(urad) * 1000000, m = Math.floor((p + Math.floor(d / 2)) / d);
-  return { text: Math.floor((m + 50) / 1000) + "." + (Math.floor((m + 50) / 100) % 10), shows: Math.floor((m + 50) / 100) !== 0 };
-}
-function bsRow(v) {
-  const now = BS.j.values[v.index], row = document.createElement("div");
-  row.className = "bs-row" + (BS.sending.has(v.key) ? " sending" : "");
-  const l = document.createElement("div"); l.className = "l"; l.textContent = v.label;
-  const hint = { lat: "Used without a GPS fix", bear: "From true north", incl: "Up +, down −" }[v.key];
-  if (hint) { const s = document.createElement("small"); s.textContent = hint; l.append(s); }
-  row.append(l);
-  const off = !BS.j.takes || !!BS.wait;
-  const ch = bsChoices(v);
-  if (ch) {
-    const sel = document.createElement("select");
-    for (const c of ch) { const o = document.createElement("option"); o.value = c.value; o.textContent = c.text; sel.append(o); }
-    sel.value = String(now); sel.disabled = off;
-    sel.onchange = () => bsSend(v, Number(sel.value));
-    row.append(sel);
-  } else {
-    const box = document.createElement("div"); box.className = "num";
-    const inp = document.createElement("input");
-    inp.type = "text"; inp.inputMode = v.lo < 0 ? "text" : "decimal"; inp.value = fixedNum(now, v.dec); inp.disabled = off;
-    inp.onchange = () => {
-      const x = Number(inp.value.replace(",", ".").replace("−", "-"));
-      const stored = Math.round(x * Math.pow(10, v.dec));
-      if (!inp.value.trim() || !isFinite(x) || stored < v.lo || stored > v.hi) {
-        toast(v.label + ": " + fixedNum(v.lo, v.dec) + " to " + fixedNum(v.hi, v.dec) + v.unit);
-        inp.value = fixedNum(now, v.dec);
-        return;
-      }
-      if (stored !== now) bsSend(v, stored);
-    };
-    box.append(inp);
-    if (v.unit.trim()) { const u = document.createElement("span"); u.textContent = v.unit.trim(); box.append(u); }
-    row.append(box);
-  }
-  return row;
-}
-// A line of the radio's own text under a card's title (the solution, the effect, the sensor's reading)
-function bsLines(text, cls) {
-  const box = document.createElement("div"); box.className = "bs-text" + (cls ? " " + cls : "");
-  for (const line of String(text || "").split("\n")) {
-    const d = document.createElement("div"); d.textContent = line; box.append(d);
-  }
-  return box;
-}
-// The dope chart as the radio works it out (the range, up and the wind in the scope's unit, fps, ft-lb), at the bottom
-// of the Dope chart card under its From, Every and To: one big button shows it (the radio works it out only then) and
-// hides it again
-function bsChart(card) {
-  const j = BS.j, btn = document.createElement("button");
-  btn.className = "primary wide bs-big"; btn.textContent = "Dope chart " + (BS.dope ? "\u25B4" : "\u25BE");
-  btn.setAttribute("aria-expanded", BS.dope ? "true" : "false");
-  btn.onclick = () => { BS.dope = !BS.dope; BS.drawn = ""; bsDraw(); if (BS.abort) BS.abort.abort(); };
-  card.append(btn);
-  if (!BS.dope) return;
-  const rows = j.rows && j.rows.rows, moa = (j.rows ? j.rows.unit : j.unit) === 1;
-  if (!rows) {
-    card.append(bsLines(j.serial == null ? "The chart needs the radio's newest firmware" : "Working it out…", "dim bs-chart"));
-  } else {
-    const t = document.createElement("table"); t.className = "bs-dope bs-chart";
-    const head = ["m", moa ? "MOA" : "mil", "wind", "fps", "ft-lb"];
-    const tr0 = document.createElement("tr");
-    for (const x of head) { const th = document.createElement("th"); th.textContent = x; tr0.append(th); }
-    t.append(tr0);
-    const range = bsVal("range");
-    for (const r of rows) {
-      const tr = document.createElement("tr");
-      if (r.m === range) tr.className = "here";
-      if (!r.ok) tr.className += " out";
-      const up = bsAngle(r.up, moa), wind = bsAngle(r.wind, moa);
-      const cells = [r.m, !r.ok ? "-" : (r.up < 0 && up.shows ? "-" : "") + up.text,
-        !r.ok ? "-" : (wind.shows ? (r.wind < 0 ? "L" : "R") : "") + wind.text, r.ok ? r.fps : "-", r.ok ? r.ftlb : "-"];
-      for (const c of cells) { const td = document.createElement("td"); td.textContent = c; tr.append(td); }
-      t.append(tr);
-    }
-    card.append(t);
-    if (j.flags & 0x10) card.append(bsLines("40 rows at most: a bigger step reaches To", "dim"));
-  }
-}
-function bsDraw() {
-  const j = BS.j, D = BS.desc;
-  // The radio away: the Pi's own copy of its calculator, worked out as the radio does, changes waiting for it
-  txt($("bs-state"), j.copy ? (j.takes ? "Away: the Pi works it out" : "Away") :
-    !j.answering ? "Not on the programming cable" : !j.takes ? (j.newer ?
-    "Its firmware is newer than this Pi knows" : "Its firmware doesn't take settings yet") : BS.wait ? "Sending…" :
-    j.serial != null ? "In step" : "Ready");
-  txt($("bs-read-l"), j.copy ? "For the radio" : "Read");
-  txt($("bs-read"), j.copy ? (j.waiting ? j.waiting + (j.waiting === 1 ? " change waiting" : " changes waiting") :
-    "Nothing waiting") : !j.read ? "Not read yet" : j.live && j.serial != null ? "Live" :
-    ago(Date.now() / 1000 - j.read) + (j.live ? "" : ", off the cable since"));
-  // What went to the radio when it came back, and what couldn't (a profile renamed or deleted on it meanwhile)
-  const n = j.notes, recent = n && Date.now() / 1000 - n.t < 600 && (n.sent || n.left.length);
-  hid($("bs-sent"), !recent);
-  if (recent) {
-    $("bs-sent").classList.toggle("warn", n.left.length > 0);
-    txt($("bs-sent"), (n.sent ? "Sent to the radio when it came back: " + n.sent + (n.sent === 1 ? " change." :
-      " changes.") : "") + (n.left.length ? " " + n.left.join(". ") + "." : ""));
-  }
-  txt($("b-set"), j.values ? (D.calibres.find(c => c.value === bsVal("cal")) || {}).text || "" : "");
-  bkDraw();
-  const key = JSON.stringify([j.values, j.takes, !!BS.wait, [...BS.sending], j.main, j.effect, j.sensor, j.sensor_from,
-    j.rows && j.rows.serial, BS.dope]);
-  // not under a finger: a number being typed keeps what is typed
-  if (key === BS.drawn || (document.activeElement && document.activeElement.closest("#bs-pages input"))) return;
-  BS.drawn = key;
-  const box = $("bs-pages");
-  if (BS.note === null) BS.note = $("bs-note").textContent;
-  txt($("bs-note"), !j.values ? "The radio's settings show here once it has been on the programming cable." :
-    j.copy && j.takes ? "The radio isn't on the cable, so the Pi works its calculator out itself, the same way. " +
-    "Changes wait here and go to the radio when it's back on the cable, over any it made to the same settings." :
-    !j.takes && (j.answering || j.copy) && !j.newer ? "Update the radio's firmware (More > Firmware) to change them from here." :
-    j.newer ? "Update the Pi (More > The Pi) to change them from here." : BS.note);
-  if (!j.values) { box.replaceChildren(); return; }
-  // The firearm's page: the shotgun's, a pistol's (an older radio's, where a pistol was a type of its own), else the
-  // rifle's (a rifle's or a pistol's alike)
-  const gun = bsVal("gun"), have = new Set(D.pages.map(p => p.key));
-  const firearm = gun === 1 && have.has("shotgun") ? "shotgun" : gun === 2 && have.has("pistol") ? "pistol" : "rifle";
-  const cards = [], pages = D.pages.slice();
-  // Coriolis above the dope chart: the chart, the longest, last
-  const ci = pages.findIndex(p => p.key === "coriolis"), di = pages.findIndex(p => p.key === "dope");
-  if (di >= 0 && ci > di) pages.splice(di, 0, pages.splice(ci, 1)[0]);
-  for (const p of pages) {
-    if (["rifle", "pistol", "shotgun"].includes(p.key) && p.key !== firearm) continue;
-    const card = document.createElement("div"); card.className = "card";
-    const h = document.createElement("h2"); h.textContent = p.key === "shot" ? "The shot" : p.title; card.append(h);
-    if (p.key === "shot" && j.serial != null)
-      card.append(bsLines(j.flags & 0x02 ? j.main : "Working it out…", j.flags & 0x02 ? "sol" : "dim"));
-    if (p.key === "weather" && j.serial != null)    // where it comes from, when the Pi can tell: its own Kestrel
-      card.append(bsLines(j.sensor ? (j.sensor_from || "Sensor") + ": " + j.sensor : "Sensor: no reading",
-        j.sensor ? "" : "dim"));
-    for (const i of p.rows) card.append(bsRow(D.values[i]));
-    if (p.key === "coriolis" && j.serial != null && j.effect) card.append(bsLines(j.effect, "dim"));
-    if (p.key === "dope") bsChart(card);
-    cards.push(card);
-  }
-  box.replaceChildren(...cards);
-}
-// --- Saved profiles: the radio's (ball_profile.py), a gun's setup each (the firearm, the scope, the dope chart's
-// ranges) under a name. The radio keeps them and does each operation as its own screens do; this card asks it, then
-// shows what it has once it has read them again (the book counter moved, or the values with a load) ---
-const BK = { sel: null, renaming: null, wait: 0, op: null, drawn: "" };
-const BK_DONE = { save: "Saved ", load: "Loaded ", rename: "Renamed ", delete: "Deleted " };
-function bkTaken(was, j) {
-  if (!BK.wait) return;
-  const b = j.book, moved = b && was && was.book && b.book !== was.book.book;
-  if (moved || (BK.op.op === "load" && j.serial != null && j.serial !== BK.op.serial)) {
-    toast(BK_DONE[BK.op.op] + BK.op.name); BK.wait = 0; BK.drawn = "";
-  } else if (Date.now() - BK.wait > 8000) {
-    toast(j.sent && j.sent.error ? j.sent.error : "The radio didn't say: look at its list"); BK.wait = 0; BK.drawn = "";
-  }
-}
-async function bkOp(op, slot, name, shown) {
-  try {
-    await api("/api/ballistics/profiles", { body: { op, slot, name: name || "" } });
-    BK.wait = Date.now(); BK.op = { op, name: shown || name, serial: BS.j && BS.j.serial };
-    if (op === "delete") BK.sel = null;
-    BK.renaming = null; BK.drawn = ""; bkDraw();
-    return true;
-  } catch (e) { toast(e.message); return false; }
-}
-function bkButton(label, kind, fn, can) {
-  const b = document.createElement("button"); b.textContent = label; if (kind) b.className = kind;
-  b.disabled = !can; b.onclick = fn; return b;
-}
-function bkDraw() {
-  const j = BS.j, b = j && j.book, card = $("bs-book");
-  hid(card, !b && !(j && j.keeps));
-  if (!b && !(j && j.keeps)) return;
-  const here = j.answering || j.copy;     // the radio, or the Pi's copy of its calculator while it's away
-  const can = here && j.keeps && !BK.wait;
-  const key = JSON.stringify([b, can, BK.sel, BK.renaming, !!BK.wait, j.answering, j.copy, j.keeps]);
-  if (key === BK.drawn || (document.activeElement && document.activeElement.closest("#bs-book-list input"))) return;
-  BK.drawn = key;
-  const used = b ? b.slots.filter(Boolean) : [], inuse = b && b.active ? b.slots[b.active - 1] : null;
-  txt($("bs-book-note"), !j.keeps && here ? "Update the radio's firmware (More > Firmware) to save profiles." :
-    BK.wait ? (j.copy ? "Saving…" : "Sending to the radio…") :
-    !here ? "The radio's profiles as last read: on the cable it can change them." :
-    inuse ? "In use: " + inuse.name + (b.changed ? ", changed since it was saved" : "") :
-    used.length ? "None in use." : "None saved yet. A profile keeps the firearm, the scope and the dope chart's ranges.");
-  const rows = [];
-  for (const s of used) {
-    const row = document.createElement("div"), sel = BK.sel === s.slot;
-    row.className = "h pick" + (sel ? " sel" : ""); row.tabIndex = 0;
-    row.setAttribute("role", "button"); row.setAttribute("aria-expanded", sel ? "true" : "false");
-    const name = document.createElement("b"); name.textContent = s.name;
-    const what = document.createElement("small");
-    if (b.active === s.slot) {
-      const tag = document.createElement("span"); tag.className = "tag";
-      tag.textContent = b.changed ? "In use, changed" : "In use"; what.append(tag, " · ");
-    }
-    what.append(s.what);
-    row.append(name, what);
-    row.onclick = () => { BK.sel = sel ? null : s.slot; BK.renaming = null; BK.drawn = ""; bkDraw(); };
-    row.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); row.onclick(); } };
-    rows.push(row);
-    if (!sel) continue;
-    const line = document.createElement("div"); line.className = "inline wrap";
-    if (BK.renaming === s.slot) {
-      const inp = document.createElement("input"); inp.type = "text"; inp.maxLength = b.name_max; inp.value = s.name;
-      inp.setAttribute("aria-label", "New name for " + s.name);
-      const go = async () => { if (await bkOp("rename", s.slot, inp.value.trim())) inp.blur(); };
-      inp.onkeydown = e => { if (e.key === "Enter") go(); if (e.key === "Escape") { BK.renaming = null; BK.drawn = ""; bkDraw(); } };
-      line.append(inp, bkButton("Rename", "primary", go, can),
-        bkButton("Cancel", "", () => { BK.renaming = null; BK.drawn = ""; bkDraw(); }, true));
-      rows.push(line);
-      setTimeout(() => { inp.focus(); inp.select(); }, 0);
-      continue;
-    }
-    // Save changes on the one in use once changed (first then: what changed saved into it); Load, Rename, Delete
-    if (b.active === s.slot && b.changed)
-      line.append(bkButton("Save changes", "primary", () => bkOp("save", s.slot, "", s.name), can));
-    line.append(bkButton("Load", b.active === s.slot && b.changed ? "" : "primary", () => bkOp("load", s.slot, "", s.name), can),
-      bkButton("Rename", "", () => { BK.renaming = s.slot; BK.drawn = ""; bkDraw(); }, can),
-      bkButton("Delete", "danger", async () => {
-        if (await ask("Delete the profile " + s.name + "?", "Delete", true)) bkOp("delete", s.slot, "", s.name); }, can));
-    rows.push(line);
-  }
-  $("bs-book-list").replaceChildren(...rows);
-  const full = b && used.length >= b.max;
-  hid($("bs-book-new"), !!full || !here);
-  $("bs-book-save").disabled = $("bs-book-name").disabled = !can;
-  if (full) txt($("bs-book-note"), $("bs-book-note").textContent + " " + b.max + " profiles at most: delete one to save another.");
-}
-$("bs-book-save").onclick = async () => {
-  const name = $("bs-book-name").value.trim();
-  if (!name) { toast("Give the profile a name"); $("bs-book-name").focus(); return; }
-  if (await bkOp("save", 0, name)) { $("bs-book-name").value = ""; $("bs-book-name").blur(); }
-};
-$("bs-book-name").onkeydown = e => { if (e.key === "Enter") $("bs-book-save").onclick(); };
-async function bsSend(v, value) {
-  try {
-    BS.sentSerial = BS.j ? BS.j.serial : null;
-    await api("/api/ballistics/set", { body: { changes: [{ key: v.key, value }] } });
-    BS.sending.add(v.key); BS.wait = Date.now();
-    BS.drawn = ""; bsDraw();
-  } catch (e) {
-    toast(e.message);
-    BS.drawn = ""; bsDraw();
-  }
-}
-
-// --- Chronograph: a radar chronograph's shots (chrono.py on the Pi listens while asked), the string, and its average
-// to the radio's Velocity with the temperature it was measured at. The page asks the Pi every second while it shows ---
-const CH = { j: null, loop: false, tempTyped: false, drawn: "" };
-const CH_STATE = { off: "Not listening", looking: "Looking for it…", hearing: "Hearing %", connecting: "Connecting to %…",
-  pairing: "Pairing with %…", connected: "Connected to %", unread: "Hearing %, but not its shots" };
-const chMs = fps => (fps * 0.3048).toFixed(1);
-const chFps = x => x.kind === "pro" || x.fps % 1 ? x.fps.toFixed(1) : String(x.fps);   // the Pro gives tenths
-async function chLoad() {
-  if (CH.loop) return;
-  CH.loop = true;
-  try {
-    while (cur === "s-chrono") {
-      try { chGot(await api("/api/ballistics/chrono")); }
-      catch (e) { txt($("ch-state"), e.message); }
-      await sleep(1000);
-    }
-  } finally { CH.loop = false; }
-}
-function chGot(j) {
-  CH.j = j;
-  const st = j.status || {}, on = j.listening != null, down = j.service !== "active";
-  let state = down ? "The listener isn't running: update the Pi (More > The Pi)" :
-    (CH_STATE[st.state] || "–").replace("%", st.device || "the chronograph");
-  if (!down && st.state === "hearing" && st.battery != null) state += ", battery " + st.battery + "%";
-  txt($("ch-state"), state);
-  txt($("ch-until"), on ? "Until " + new Date(j.listening * 1000).toTimeString().slice(0, 5) : "No");
-  txt($("ch-listen"), on ? "Stop listening" : "Listen"); cls($("ch-listen"), on ? "" : "primary");
-  $("ch-listen").disabled = down;
-  const err = !on ? "" : st.error || (st.state === "unread" ? "It may be a model the Pi doesn't read yet. Fire a few " +
-    "shots, then on the Pi: journalctl -u tramper-chrono -n 40, and send what it shows." : "");
-  hid($("ch-err"), !err); txt($("ch-err"), err);
-  hid($("ch-pair"), !(on && st.kind === "pro" && (st.passkey || st.state === "pairing" || /pair/i.test(st.error || ""))));
-  txt($("ch-pair-t"), st.passkey ? "The chronograph asks now: open About on it and type the 6 digits it shows." :
-    "On the chronograph, open About: type the 6 digits it shows.");
-  const str = j.string, s = str.stats;
-  txt($("ch-avg"), s ? s.avg.toFixed(1) : "–");
-  txt($("ch-sd"), s && s.sd != null ? s.sd.toFixed(1) : "–");
-  txt($("ch-es"), s ? s.es.toFixed(1) : "–");
-  txt($("ch-sum"), !str.shots.length ? (on ? "No shots yet: fire away" : "No shots yet") : !s ? "Every shot dropped" :
-    "In fps, from " + s.n + " shot" + (s.n === 1 ? "" : "s") + ". Average " + chMs(s.avg) + " m/s");
-  const key = JSON.stringify(str.shots.map(x => [x.t, x.dropped]));
-  if (key !== CH.drawn) { CH.drawn = key; chShots(str.shots); }
-  const r = j.radio || {}, used = str.used;
-  txt($("ch-mv"), s ? Math.round(s.avg) + " fps" : "–");
-  txt($("ch-has"), r.mv == null ? "–" : r.mv + " fps at " + r.mvtemp + "°C");
-  if (!CH.tempTyped && document.activeElement !== $("ch-temp")) $("ch-temp").value = j.temp ? String(Math.round(j.temp.c)) : "";
-  txt($("ch-temp-from"), CH.tempTyped ? "As you typed it" : !j.temp ? "Type it" : j.temp.from === "station" ?
-    "The weather station's" : "The radio's calculator's");
-  $("ch-use").disabled = !s || !(r.answering || r.copy) || !r.takes;
-  const rest = "A factory load becomes your own load, its BC kept." +
-    (r.copy ? " The radio is away: it gets it when it's back on the cable." : "");
-  txt($("ch-use-note"), !r.answering && !r.copy ? "The radio isn't on the programming cable." : !r.takes ?
-    "The radio's firmware doesn't take settings yet: update it (More > Firmware)." : used ? "Put in the radio " +
-    ago(Date.now() / 1000 - used.t) + ": " + used.fps + " fps" + (used.temp != null ? " at " + used.temp + "°C" : "") +
-    ". " + rest : "The string's average becomes the radio's Velocity, with the temperature it was measured at. " + rest);
-}
-function chShots(shots) {
-  $("ch-shots").replaceChildren(...shots.slice().reverse().map(x => {
-    const tr = document.createElement("tr"); if (x.dropped) tr.className = "dropped";
-    const n = document.createElement("td"); n.textContent = x.i;
-    const v = document.createElement("td"), b = document.createElement("b"), u = document.createElement("small"),
-      m = document.createElement("span");
-    b.textContent = chFps(x); u.textContent = " fps"; m.className = "ms"; m.textContent = chMs(x.fps) + " m/s";
-    v.append(b, u, m);
-    const when = document.createElement("td"); when.textContent = new Date(x.t * 1000).toTimeString().slice(0, 8);
-    if (x.missed) { const k = document.createElement("span"); k.className = "ms"; k.textContent = x.missed + " missed before"; when.append(k); }
-    const act = document.createElement("td"), btn = document.createElement("button");
-    btn.textContent = x.dropped ? "Keep" : "Drop";
-    btn.onclick = () => chDo({ op: "drop", t: x.t, back: x.dropped });
-    act.append(btn);
-    tr.append(n, v, when, act);
-    return tr;
-  }));
-}
-async function chDo(body, done) {
-  try {
-    const r = await api("/api/ballistics/chrono", { body });
-    if (done) done(r);
-    chGot(await api("/api/ballistics/chrono"));
-  } catch (e) { toast(e.message); }
-}
-$("ch-listen").onclick = () => chDo({ op: "listen", on: !(CH.j && CH.j.listening != null) });
-$("ch-code-go").onclick = () => chDo({ op: "passkey", code: $("ch-code").value },
-  () => { $("ch-code").value = ""; toast("The Pi pairs with it now"); });
-$("ch-new").onclick = async () => {
-  if (CH.j && CH.j.string.shots.length && !await ask("Start a new string? This one's shots stay in the Pi's log.", "New string")) return;
-  chDo({ op: "new" });
-};
-$("ch-temp").oninput = () => { CH.tempTyped = $("ch-temp").value.trim() !== ""; };
-$("ch-use").onclick = () => {
-  const t = $("ch-temp").value.trim().replace(",", ".").replace("−", "-"), body = { op: "use" };
-  if (t) {
-    const x = Number(t);
-    if (!isFinite(x)) { toast("Measured at: a temperature in °C"); return; }
-    body.temp = x;
-  }
-  chDo(body, r => toast("To the radio: " + r.fps + " fps" + (body.temp != null ? " at " + Math.round(body.temp) + "°C" : "")));
-};
-
-// Open the Sight works before the page has heard from the Pi: HTTPS on its usual port, on this page's own name
-$("b-sight").href = "https://" + location.hostname + "/sight";
-async function ballLoad() {
-  ballT = Date.now();
-  let j;
-  try { j = await api("/api/ballistics"); }
-  catch (e) { txt($("b-radio"), "The Pi didn't answer: " + e.message); return; }
-  const ch = j.chrono || {};
-  txt($("b-chrono"), ch.listening ? "Listening" : ch.avg ? Math.round(ch.avg) + " fps" : "");
-  const t = j.tls || {}, r = j.radio || {}, a = j.aim;
-  // The Sight on this page's own name or address: the Pi's certificate has them all
-  $("b-sight").href = "https://" + location.hostname + (t.port && t.port !== 443 ? ":" + t.port : "") + "/sight";
-  hid($("b-sight"), !t.on); hid($("b-ca"), !t.on);
-  hid($("b-https"), t.on); txt($("b-https"), "HTTPS isn't running on the Pi" + (t.error ? ": " + t.error : "") +
-    ". The Sight needs it. Restart the Pi, or update it (More > The Pi).");
-  txt($("b-ca-name"), t.ca || "–"); txt($("b-ca-name2"), t.ca || "Kerchunk"); txt($("b-fp"), t.fingerprint || "–");
-  txt($("b-radio"), !r.answering && r.copy ? "Away: the Pi works the calculator out till it's back" :
-    !r.answering ? (r.service && r.service !== "active" ? "The bridge is stopped" : r.cable ?
-    "Not answering on the cable" : "No programming cable") : r.takes_aims ? "Ready" :
-    "Its firmware doesn't take aims yet: update it (More > Firmware)");
-  txt($("b-angle"), j.rangefinder ? "The rangefinder (connected)" : "The phone (no rangefinder connected)");
-  txt($("b-lrf"), lrfText(j.rf));
-  txt($("b-decl"), j.declination == null ? "Unknown until the radio has a GPS fix, or the phone gives its position" :
-    Math.abs(j.declination).toFixed(1) + "° " + (j.declination >= 0 ? "east" : "west") + " where the radio is");
-  txt($("b-last"), !a ? "Nothing yet" : a.error ? a.error : a.sent ? "Sent to the radio " + ago(Date.now() / 1000 - a.sent) :
-    a.kept ? "Worked out on the Pi " + ago(Date.now() / 1000 - a.kept) + ", for the radio when it's back" :
-    "Waiting for the radio");
-}
-
 // --- Status ---
 // One status request at a time: one asked for meanwhile (a button's poll()) goes as soon as it's back, and the
 // polling carries on as one loop, not two side by side
@@ -4603,9 +4208,6 @@ async function poll() {
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
     if (cur === "s-gps") loadGps().catch(() => {});
     if (cur === "s-sum" && Date.now() - sumT > 4000) sumLoad();
-    if (cur === "s-ball" && Date.now() - ballT > 3000) ballLoad();
-    if (cur === "s-bset") bsLoad();       // its long poll, started again if it stopped
-    if (cur === "s-chrono") chLoad();     // its own loop, started again if it stopped
   } catch (e) {
     if (Date.now() - lastOk > 4000) for (const c of ["conn", "conn2"]) { txt($(c), "not connected"); cls($(c), "bad"); }
   } finally { polling = false; }

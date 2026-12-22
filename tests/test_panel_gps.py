@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# test_panel_gps.py - the phone panel's GPS tab (pi/tramper_pi.py): what the page reads (the days, and what still
+# test_panel_gps.py - the phone panel's GPS tab (pi/tropo_pi.py): what the page reads (the days, and what still
 # waits for a radio to delete), a day's points, and days deleted: gone from the Pi's copy at once, kept for the radio
 # to delete from its own track, the cable's owner nudged; what is said of a radio on the cable, of one away, and of
 # one whose firmware can't; what is refused.
@@ -14,13 +14,13 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
-if "tramper_pi" not in sys.modules:                 # alone: the panel's own places in a folder of ours
+if "tropo_pi" not in sys.modules:                 # alone: the panel's own places in a folder of ours
     _TMP = tempfile.TemporaryDirectory()
-    os.environ.setdefault("TRAMPER_PI_DATA", _TMP.name)
-    os.environ.setdefault("TRAMPER_PI_RUN", os.path.join(_TMP.name, "run"))
+    os.environ.setdefault("TROPO_PI_DATA", _TMP.name)
+    os.environ.setdefault("TROPO_PI_RUN", os.path.join(_TMP.name, "run"))
     os.environ.setdefault("KESTREL_STATUS", os.path.join(_TMP.name, "status.json"))
 import gps_store     # noqa: E402
-import tramper_pi    # noqa: E402
+import tropo_pi    # noqa: E402
 
 DAYS = ["2026-12-10", "2026-12-11", "2026-12-13", "2026-12-20"]
 
@@ -34,22 +34,22 @@ def walk(day, n=30):
 class TestGps(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.c = tramper_pi.app.test_client()
-        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
+        cls.c = tropo_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TROPO"] = "1"      # as the panel's page sends it
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         d = self.tmp.name
         self.nudge = os.path.join(d, "nudge")
-        for obj, name, value in ((tramper_pi, "GPS_DB", os.path.join(d, "gps.db")),
-                                 (tramper_pi, "BRIDGE_STATUS", os.path.join(d, "bridge.json")),
-                                 (tramper_pi, "run", lambda *cmd, timeout=10: (0, "active")),
+        for obj, name, value in ((tropo_pi, "GPS_DB", os.path.join(d, "gps.db")),
+                                 (tropo_pi, "BRIDGE_STATUS", os.path.join(d, "bridge.json")),
+                                 (tropo_pi, "run", lambda *cmd, timeout=10: (0, "active")),
                                  (gps_store, "NUDGE", self.nudge)):
             p = mock.patch.object(obj, name, value)
             p.start()
             self.addCleanup(p.stop)
-        s = gps_store.Store(tramper_pi.GPS_DB)
+        s = gps_store.Store(tropo_pi.GPS_DB)
         for day in DAYS:
             s.add_points(walk(day), "uid1")
         s.put("place:uid1", [1, 5])
@@ -59,9 +59,9 @@ class TestGps(unittest.TestCase):
     def bridge(self, radio="uid1", forgets=True):
         st = {"gps": {"state": "up to date" if radio else "no cable",
                       "radio": {"id": radio, "board": "dm32", "forgets": forgets} if radio else None}}
-        with open(tramper_pi.BRIDGE_STATUS, "w") as f:
+        with open(tropo_pi.BRIDGE_STATUS, "w") as f:
             json.dump(st, f)
-        tramper_pi._bridge_cache = (0.0, None)
+        tropo_pi._bridge_cache = (0.0, None)
 
     def page(self):
         return self.c.get("/api/gps").get_json()
@@ -92,7 +92,7 @@ class TestGps(unittest.TestCase):
         self.assertEqual(self.c.get("/api/gps/day/2026-12-20").status_code, 404)
         self.assertNotIn("2026-12-20", self.c.get("/gps/all.gpx").get_data(as_text=True))
         # The radio has deleted them (as the cable's owner writes it down): nothing waits
-        s = gps_store.Store(tramper_pi.GPS_DB)
+        s = gps_store.Store(tropo_pi.GPS_DB)
         for fid, _, _, _ in s.forgets("uid1"):
             s.forgot("uid1", fid)
         s.close()
@@ -123,7 +123,7 @@ class TestGps(unittest.TestCase):
         self.assertFalse(os.path.exists(self.nudge))
         self.assertEqual(self.page()["points"], 120)
         # Only from the panel's own page
-        r = tramper_pi.app.test_client().post("/api/gps/delete", json={"days": ["2026-12-13"]})
+        r = tropo_pi.app.test_client().post("/api/gps/delete", json={"days": ["2026-12-13"]})
         self.assertEqual(r.status_code, 403)
         self.assertEqual(self.page()["points"], 120)
 

@@ -117,7 +117,7 @@ class TestThroughTheRelay(RelayBench):
         self.assertTrue(all(f.digis == [RELAY + (True,)] and (f.src, f.dst) in ((FIELD, HOME), (HOME, FIELD))
                             for f in relayed))
         self.assertEqual({f.info for f in relayed if f.src == FIELD}, {f.info for f in self.rf.frames()})
-        self.assertIn(b"Kerchunk mail check-in, ZL1ABC-7 to ZL1ABC-10 through ZL1ABC-2", self.rf.frames()[0].info)
+        self.assertIn(b"Tropo Pi mail check-in, ZL1ABC-7 to ZL1ABC-10 through ZL1ABC-2", self.rf.frames()[0].info)
         # Each end within half the limit, so the relay, which sends both, stays within the 2.5 minutes
         half = (mf.CHECKIN_AIR_S - mail_link.RELAY_SPARE_S) / 2
         self.assertLessEqual(self.rf.air_s, half)
@@ -188,7 +188,7 @@ class TestAuto(RelayBench):
         self.mail_both_ways()
         ck = self.checkin()
         self.assertEqual((ck["state"], ck["via"]), ("done", "ZL1ABC-2"), ck)
-        hellos = [f for f in self.rf.frames() if b"Kerchunk mail check-in" in f.info]
+        hellos = [f for f in self.rf.frames() if b"Tropo Pi mail check-in" in f.info]
         self.assertEqual([bool(f.digis) for f in hellos], [False, False, True])
         self.assertEqual(self.field.mail.get("path"), "relay")
         self.assertLessEqual(self.rf.air_s, mf.CHECKIN_AIR_S)

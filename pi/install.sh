@@ -1,29 +1,37 @@
 #!/bin/sh
-# install.sh - turn a Raspberry Pi running Raspberry Pi OS Lite into the radio's companion: the Kestrel DROP to radio
-# bridge, the radio's GPS copy on a topographic map of the North Island, SSTV sending and colour SSTV receiving, packet
-# radio, email by radio (to and from a home station's Gmail), the radio's firmware updates and codeplug backups, NZART's
-# repeater maps and band plans, with its own Wi-Fi hotspot and a control panel for your phone, all started at power-up
-# and nothing else. Run it once, with the Pi on the internet by Ethernet:
+# install.sh - turn a Raspberry Pi running Raspberry Pi OS Lite into Tropo Pi, the DM-32UV's companion: SSTV sending and
+# colour SSTV receiving, APRS, packet radio, DMR data, messages and files over the 70 cm link the LilyGO radios share,
+# email by radio (to and from a home station's Gmail), the radio's firmware updates and codeplug backups through the
+# programming cable, the radio's GPS copy on a topographic map of the North Island, a Kestrel DROP's weather into the
+# radio (and into its APRS beacons), NZART's repeater maps and band plans, with its own Wi-Fi hotspot and a control
+# panel for your phone, iPad or computer, all started at power-up and nothing else. Ham radio and maps only. Run it
+# once, with the Pi on the internet by Ethernet:
 #
 #     sudo sh install.sh                                   asks for a password for the Pi's Wi-Fi (the first time)
 #     sudo sh install.sh --wifi-password 'longpassword'    the same without asking, or a new one
-#     sudo sh install.sh --wifi-name MyPi                  another network name (default TramperPi; the panel can
-#                                                          rename it too: More > The Pi)
+#     sudo sh install.sh --wifi-name MyPi                  another network name (default TropoPi, or the name the
+#                                                          Pi's hotspot had; the panel can rename it too: More >
+#                                                          The Pi)
 #     sudo sh install.sh --name mypi                       the Pi's name: the panel at http://mypi.local (default
-#                                                          tramper: http://tramper.local, and ssh user@tramper.local)
+#                                                          tropo: http://tropo.local, and ssh user@tropo.local)
 #     sudo sh install.sh --readonly                        also make the SD card read-only, so pulling the plug
 #                                                          can't hurt it (photos and settings then last until a reboot)
 #     sudo sh install.sh --desktop                         the shack Pi instead: a Pi 5 (or 4) with Raspberry Pi OS
 #                                                          with desktop keeps its desktop and its own name, turns on
 #                                                          Raspberry Pi Connect, never lets the hotspot take its Wi-Fi
 #                                                          off your home network, leaves the shack's other radios on
-#                                                          USB alone (tramper-usb names the DM-32UV's cable and sound
+#                                                          USB alone (tropo-usb names the DM-32UV's cable and sound
 #                                                          card) and adds the station's programs (README.md: The shack
 #                                                          Pi)
 #
 # Run it again to update the programs (or tap Update in the panel: More > The Pi > Updates): the Wi-Fi keeps its name
 # and password unless given. Undo the read-only card with:
 #     sudo raspi-config nonint disable_overlayfs && sudo reboot
+#
+# On a Pi that ran Kerchunk (the kit this grew from), Kerchunk's programs are stopped and switched off, since the two
+# can't share the radio's cable, the sound card or the hotspot. Its programs and what it kept stay where they are
+# (/opt/tramper-pi, /var/lib/tramper-pi); Tropo Pi starts with a copy of the GPS copy, mail, messages, pictures,
+# codeplug backups and settings, and the Wi-Fi keeps its name and password.
 set -e
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo sh install.sh"; exit 1; }
@@ -47,53 +55,79 @@ if [ -n "$DESKTOP" ]; then
 	[ -z "$READONLY" ] || { echo "--readonly is for the kit: a desktop Pi would lose everything at each restart."; exit 1; }
 	[ -e /etc/init.d/lightdm ] || { echo "--desktop needs Raspberry Pi OS with desktop, and this has none (Lite?)."; exit 1; }
 fi
-# The kit is tramper.local; the shack Pi keeps the name it was given in Imager, so the two never clash at home
+# The kit is tropo.local; the shack Pi keeps the name it was given in Imager, so the two never clash at home
 if [ -z "$NAME" ]; then
-	if [ -n "$DESKTOP" ]; then NAME=$(hostname); else NAME=tramper; fi
+	if [ -n "$DESKTOP" ]; then NAME=$(hostname); else NAME=tropo; fi
 fi
-# An update keeps the hotspot's name and password (the panel may have renamed it), unless given above
-[ -n "$SSID" ] || SSID=$(nmcli -e no -g 802-11-wireless.ssid connection show tramper-hotspot 2>/dev/null || true)
-[ -n "$SSID" ] || SSID=TramperPi
-[ -n "$PASS" ] || PASS=$(nmcli -s -e no -g 802-11-wireless-security.psk connection show tramper-hotspot 2>/dev/null || true)
+# An update keeps the hotspot's name and password (the panel may have renamed it), unless given above; so does a first
+# install on a Pi that ran Kerchunk, whose hotspot this one replaces
+for c in tropo-hotspot tramper-hotspot; do
+	[ -n "$SSID" ] || SSID=$(nmcli -e no -g 802-11-wireless.ssid connection show "$c" 2>/dev/null || true)
+	[ -n "$PASS" ] || PASS=$(nmcli -s -e no -g 802-11-wireless-security.psk connection show "$c" 2>/dev/null || true)
+done
+[ -n "$SSID" ] || SSID=TropoPi
 while [ ${#PASS} -lt 8 ]; do
 	[ -n "$PASS" ] && echo "At least 8 characters, please."
 	printf "A password for the Pi's Wi-Fi \"%s\" (8 or more characters): " "$SSID"
 	read -r PASS
 done
 
-echo "== Packages: Bluetooth LE, serial, the web panel, SSTV pictures and sound, the band plan's pages, the hotspot,"
-echo "   voice memos (ffmpeg reads a phone's recordings, Codec2 squeezes them for packet), the panel's own certificate"
-echo "   for HTTPS (openssl: the Sight's camera)"
+echo "== Packages: Bluetooth LE (the Kestrel DROP), serial, the web panel, SSTV pictures and sound, the band plan's"
+echo "   pages, the hotspot, voice memos (ffmpeg reads a phone's recordings, Codec2 squeezes them for packet)"
 apt-get update
 apt-get install -y python3-bleak python3-serial bluez rfkill \
 	python3-flask python3-waitress python3-pil python3-numpy python3-venv python3-pip fonts-dejavu-core \
-	alsa-utils dnsmasq-base iw poppler-utils ffmpeg codec2 openssl
+	alsa-utils dnsmasq-base iw poppler-utils ffmpeg codec2
 command -v nmcli >/dev/null || { echo "This needs Raspberry Pi OS Bookworm or newer (NetworkManager)."; exit 1; }
 
-echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, DMR data, email by radio,"
-echo "   codeplug backups), the SSTV receiver, the panel, the home station's mailbox, the chronograph's listener (it"
-echo "   listens only when the panel asks), the rangefinder's reader, and the hourly fetch (firmware builds, NZART's"
-echo "   maps)"
-install -d /opt/tramper-pi
-install -m 755 kestrel_serial_bridge.py tramper_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py \
-	mail_home.py rangefinder_explorer.py chrono.py rangefinder.py pi_update.py /opt/tramper-pi/
+# A Pi that ran Kerchunk: its programs would fight these for the radio's cable, the sound card, port 80 and the
+# hotspot, so they are stopped and switched off. Nothing of it is removed
+WAS_KERCHUNK=
+for u in kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-mail.service tramper-fetch.timer \
+	 tramper-fetch.service tramper-chrono.service tramper-rangefinder.service; do
+	if [ -e "/etc/systemd/system/$u" ]; then
+		WAS_KERCHUNK=1
+		systemctl disable --now "$u" >/dev/null 2>&1 || true
+	fi
+done
+if [ -n "$WAS_KERCHUNK" ]; then
+	echo "== Kerchunk was on this Pi: its programs are stopped and switched off. They and what they kept stay in"
+	echo "   /opt/tramper-pi and /var/lib/tramper-pi"
+	if [ -d /var/lib/tramper-pi ] && [ ! -e /var/lib/tropo-pi ]; then
+		echo "   Tropo Pi starts with a copy of the GPS copy, mail, messages, pictures, codeplug backups and settings"
+		install -d /var/lib/tropo-pi
+		for f in gps packet dmr mail memos photos received codeplug nzart settings.json icon.png; do
+			[ -e "/var/lib/tramper-pi/$f" ] && cp -a "/var/lib/tramper-pi/$f" /var/lib/tropo-pi/ || true
+		done
+	fi
+	# The shack Pi's choice of USB devices (tropo-usb): the same cable and sound card
+	[ -e /etc/default/tramper-pi ] && [ ! -e /etc/default/tropo-pi ] &&
+		sed 's/TRAMPER_/TROPO_/g; s/tramper-usb/tropo-usb/g; s/tramper-pi/tropo-pi/g' /etc/default/tramper-pi \
+			> /etc/default/tropo-pi || true
+	rm -f /etc/NetworkManager/dnsmasq-shared.d/tramper-portal.conf     # this install writes its own, the same
+fi
+
+echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, DMR data, the 70 cm link, email"
+echo "   by radio, codeplug backups), the SSTV receiver, the panel, the home station's mailbox, and the hourly fetch"
+echo "   (firmware builds, NZART's maps)"
+install -d /opt/tropo-pi
+install -m 755 tropo_bridge.py tropo_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py \
+	mail_home.py pi_update.py /opt/tropo-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
 	mail_format.py mail_filter.py map.js codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
-	dmr_store.py aim.py certs.py wmm.py sight.html sight.js ball_profile.py ballistics_profile.json ble_agent.py \
-	usb_choice.py ball_copy.py /opt/tramper-pi/
-install -m 755 tramper-usb.sh /usr/local/bin/tramper-usb    # names the radio's cable and sound card (usb_choice.py)
-install -d /opt/tramper-pi/maps             # the GPS page's map: the radio's own basemap and height map
-install -m 644 maps/basemap.bin maps/north-island.topo /opt/tramper-pi/maps/
-rm -rf /opt/kestrel-bridge                  # where an earlier install put the bridge
-[ -x /opt/tramper-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tramper-pi/venv
-/opt/tramper-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"
-install -m 644 kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-fetch.service tramper-fetch.timer \
-	tramper-mail.service tramper-chrono.service tramper-rangefinder.service /etc/systemd/system/
+	dmr_store.py radio_tlink.py tlink.py link_store.py usb_choice.py /opt/tropo-pi/
+install -m 755 tropo-usb.sh /usr/local/bin/tropo-usb    # names the radio's cable and sound card (usb_choice.py)
+install -d /opt/tropo-pi/maps             # the GPS page's map: the radio's own basemap and height map
+install -m 644 maps/basemap.bin maps/north-island.topo /opt/tropo-pi/maps/
+[ -x /opt/tropo-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tropo-pi/venv
+/opt/tropo-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"
+install -m 644 tropo-bridge.service tropo-sstv.service tropo-pi.service tropo-fetch.service tropo-fetch.timer \
+	tropo-mail.service /etc/systemd/system/
 
 systemctl daemon-reload
-systemctl enable bluetooth.service kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-fetch.timer \
-	tramper-mail.service tramper-chrono.service tramper-rangefinder.service
+systemctl enable bluetooth.service tropo-bridge.service tropo-sstv.service tropo-pi.service tropo-fetch.timer \
+	tropo-mail.service
 
 # Days in the GPS tab are New Zealand days, unless the Pi was given its own time zone
 [ "$(timedatectl show -p Timezone --value 2>/dev/null)" = "Etc/UTC" ] && timedatectl set-timezone Pacific/Auckland
@@ -108,16 +142,16 @@ fi
 
 echo "== The captive portal: a phone joining \"$SSID\" opens the panel by itself"
 # Phones ask one of these whether a Wi-Fi has internet; on the hotspot they get the Pi, which answers with the panel
-# (tramper_pi.py). NetworkManager's DNS for the hotspot reads this directory
+# (tropo_pi.py). NetworkManager's DNS for the hotspot reads this directory
 install -d /etc/NetworkManager/dnsmasq-shared.d
 {
-	echo "# Kerchunk's captive portal (install.sh): the phones' internet checks come to the Pi"
+	echo "# Tropo Pi's captive portal (install.sh): the phones' internet checks come to the Pi"
 	for h in captive.apple.com www.appleiphonecell.com www.itools.info www.ibook.info www.airport.us \
 		 www.thinkdifferent.us connectivitycheck.gstatic.com connectivitycheck.android.com clients3.google.com \
 		 www.msftconnecttest.com www.msftncsi.com detectportal.firefox.com; do
 		echo "address=/$h/10.42.0.1"
 	done
-} > /etc/NetworkManager/dnsmasq-shared.d/tramper-portal.conf
+} > /etc/NetworkManager/dnsmasq-shared.d/tropo-portal.conf
 
 echo "== The Wi-Fi hotspot \"$SSID\" on the Pi's own Wi-Fi or a USB adapter: the Pi is 10.42.0.1"
 raspi-config nonint do_wifi_country NZ 2>/dev/null || true
@@ -130,14 +164,15 @@ AUTO=yes
 PRIO=0
 if [ -n "$DESKTOP" ]; then
 	HOME_WIFI=$(nmcli -t -f NAME,TYPE connection show 2>/dev/null | sed -n 's/:802-11-wireless$//p' |
-		grep -vx tramper-hotspot | head -n 1 || true)
+		grep -vx -e tropo-hotspot -e tramper-hotspot | head -n 1 || true)
 	PRIO=-10
 	[ -z "$HOME_WIFI" ] || AUTO=no
 fi
-nmcli connection delete tramper-hotspot >/dev/null 2>&1 || true
+nmcli connection delete tropo-hotspot >/dev/null 2>&1 || true
+nmcli connection delete tramper-hotspot >/dev/null 2>&1 || true        # Kerchunk's: this one takes its place
 # WPA2 with AES and no protected management frames (pmf): the built-in Wi-Fi of a Pi 3 or newer offers them but can't
 # keep them, so a phone that uses them sees the network and can't join
-nmcli connection add type wifi ifname '*' con-name tramper-hotspot autoconnect "$AUTO" ssid "$SSID" \
+nmcli connection add type wifi ifname '*' con-name tropo-hotspot autoconnect "$AUTO" ssid "$SSID" \
 	connection.autoconnect-priority "$PRIO" \
 	802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 802-11-wireless.powersave 2 \
 	ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled \
@@ -147,9 +182,9 @@ if [ -n "$HOME_WIFI" ]; then
 	HOME_SSID=$(nmcli -e no -g 802-11-wireless.ssid connection show "$HOME_WIFI" 2>/dev/null || true)
 	[ -n "$HOME_SSID" ] || HOME_SSID=$HOME_WIFI
 	echo "The Pi is on your Wi-Fi \"$HOME_SSID\", so the hotspot starts only when you start it:"
-	echo "sudo nmcli connection up tramper-hotspot (down to stop it). That takes the Pi's Wi-Fi off \"$HOME_SSID\";"
+	echo "sudo nmcli connection up tropo-hotspot (down to stop it). That takes the Pi's Wi-Fi off \"$HOME_SSID\";"
 	echo "on Ethernet, or with a USB Wi-Fi adapter for the hotspot, it can have both."
-elif nmcli connection up tramper-hotspot >/dev/null 2>&1; then
+elif nmcli connection up tropo-hotspot >/dev/null 2>&1; then
 	echo "Hotspot up. A phone that joined it before the update: forget $SSID on it, then join again."
 else
 	echo "The hotspot starts when the Pi has Wi-Fi that can be an access point: its own (a Pi 3 or newer) or a USB"
@@ -161,11 +196,11 @@ if [ -n "$DESKTOP" ]; then
 	raspi-config nonint do_boot_behaviour B4 || systemctl set-default graphical.target
 	# ModemManager tries every new serial port as a modem (the radios' cables, a NanoVNA, an Arduino): off here too
 	systemctl disable --now ModemManager.service 2>/dev/null || true
-	# The DM-32UV's cable and sound card are named (tramper-usb), so nothing here opens an Icom's port or sound card.
+	# The DM-32UV's cable and sound card are named (tropo-usb), so nothing here opens an Icom's port or sound card.
 	# Until then, none: a first install chooses nothing, and an update keeps what was chosen
-	[ -e /etc/default/tramper-pi ] || printf '%s\n' \
-		"# /etc/default/tramper-pi - which USB devices are the DM-32UV's: sudo tramper-usb chooses them" \
-		'TRAMPER_CABLE=""' 'TRAMPER_SOUND=""' > /etc/default/tramper-pi
+	[ -e /etc/default/tropo-pi ] || printf '%s\n' \
+		"# /etc/default/tropo-pi - which USB devices are the DM-32UV's: sudo tropo-usb chooses them" \
+		'TROPO_CABLE=""' 'TROPO_SOUND=""' > /etc/default/tropo-pi
 else
 	echo "== Nothing else: boot to the console, without what an appliance doesn't need"
 	systemctl set-default multi-user.target
@@ -175,12 +210,11 @@ else
 	done
 fi
 
-systemctl restart kestrel-bridge.service sstv-rx.service tramper-pi.service tramper-mail.service tramper-chrono.service \
-	tramper-rangefinder.service
-systemctl restart tramper-fetch.timer
+systemctl restart tropo-bridge.service tropo-sstv.service tropo-pi.service tropo-mail.service
+systemctl restart tropo-fetch.timer
 # The first fetch now, while the Pi is on the internet: the newest firmware build (its tools back up the codeplug), and
-# NZART's maps and band plans. It goes on in the background: journalctl -u tramper-fetch -f
-systemctl start --no-block tramper-fetch.service
+# NZART's maps and band plans. It goes on in the background: journalctl -u tropo-fetch -f
+systemctl start --no-block tropo-fetch.service
 
 MISSED=
 CONNECT=
@@ -247,7 +281,7 @@ echo
 if [ -n "$DESKTOP" ]; then
 	echo "== Done. The panel: http://$NAME.local from your phone or PC on your home network (in Safari, Share > Add to"
 	echo "   Home Screen gives it an icon)."
-	echo "   The DM-32UV's cable and SSTV sound card: plug them in, then  sudo tramper-usb  (unplug and plug in each"
+	echo "   The DM-32UV's cable and SSTV sound card: plug them in, then  sudo tropo-usb  (unplug and plug in each"
 	echo "   when it asks), so the Pi never takes an Icom's."
 	case "$CONNECT" in
 	signedin) echo "   Pi Connect: on. connect.raspberrypi.com > Devices > $NAME > Connect via > Screen sharing." ;;
@@ -261,18 +295,18 @@ else
 	echo "== Done. On your phone: join the Wi-Fi \"$SSID\" and the panel pops up. In Safari it's http://$NAME.local"
 	echo "   (Share > Add to Home Screen gives it an icon). SSH from now on: ssh $(logname 2>/dev/null || echo user)@$NAME.local"
 fi
-echo "   Logs: journalctl -u tramper-pi -u kestrel-bridge -u sstv-rx -u tramper-fetch -u tramper-mail -u tramper-chrono"
-echo "   -u tramper-rangefinder -f"
+echo "   Logs: journalctl -u tropo-pi -u tropo-bridge -u tropo-sstv -u tropo-fetch -u tropo-mail -f"
+[ -z "$WAS_KERCHUNK" ] || echo "   Kerchunk is switched off, not removed: what it kept is still in /var/lib/tramper-pi."
 
 # What it was installed with, for the panel's updates (More > The Pi > Updates: pi_update.py) to do the same; and the
-# version, known only when such an update runs this (KERCHUNK_SHA: it writes version.json after), else not known
-install -d /var/lib/tramper-pi
+# version, known only when such an update runs this (TROPO_SHA: it writes version.json after), else not known
+install -d /var/lib/tropo-pi
 # (and who ran it: an update from the panel runs it as root, and the shack Pi's Pi Connect is that user's)
 WHO=${SUDO_USER:-$(logname 2>/dev/null || true)}
 printf '{"name": "%s", "desktop": %s, "readonly": %s, "user": "%s"}\n' "$NAME" \
 	"$([ -n "$DESKTOP" ] && echo true || echo false)" "$([ -n "$READONLY" ] && echo true || echo false)" \
-	"$WHO" > /var/lib/tramper-pi/install.json
-[ -n "$KERCHUNK_SHA" ] || rm -f /var/lib/tramper-pi/version.json
+	"$WHO" > /var/lib/tropo-pi/install.json
+[ -n "$TROPO_SHA" ] || rm -f /var/lib/tropo-pi/version.json
 
 if [ -n "$READONLY" ]; then
 	echo "== Read-only SD card (takes effect after the reboot)"

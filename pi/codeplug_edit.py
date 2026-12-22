@@ -3,7 +3,7 @@
 # its channels, zones, contacts and RX group lists, and changed record by record in a working copy that the panel then
 # writes to the radio (radio_panel.py: a restore of it, after a backup).
 #
-# The layout is RadioFoundry's open-firmware codeplug (Tramper Nav Basic's docs/spec/open-firmware-cps.md 7). Records
+# The layout is RadioFoundry's open-firmware codeplug (Tropo's docs/spec/open-firmware-cps.md 7). Records
 # are written as the radio's own editor writes them (core/codeplug/codeplug.c): a new channel starts from the blank
 # record a CPS writes, and of a record that exists only the fields edited here change; every other byte stays as it
 # was. Names are ASCII here (a macron is written without: Ngāruawāhia as Ngaruawahia), as the radio shows them.

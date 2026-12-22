@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# test_panel_voice.py - the phone panel's voice memos (pi/tramper_pi.py, the Voice tab): a recording added (any sound
+# test_panel_voice.py - the phone panel's voice memos (pi/tropo_pi.py, the Voice tab): a recording added (any sound
 # file ffmpeg reads), listened to, sent as packet data (packet turned on, the command for the bridge, the Codec2 kept)
 # and on FM (the job for radio_link.py with the DM-32UV on the cable; else through the sound card, VOX's tone first
 # and the callsign in Morse after), a memo heard played (and so read), deleting, errors as the panel shows them.
@@ -19,11 +19,11 @@ import wave
 from unittest import mock
 
 TMP = tempfile.TemporaryDirectory()
-os.environ.setdefault("TRAMPER_PI_DATA", TMP.name)
-os.environ.setdefault("TRAMPER_PI_RUN", os.path.join(TMP.name, "run"))
+os.environ.setdefault("TROPO_PI_DATA", TMP.name)
+os.environ.setdefault("TROPO_PI_RUN", os.path.join(TMP.name, "run"))
 os.environ.setdefault("KESTREL_STATUS", os.path.join(TMP.name, "status.json"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
-import tramper_pi  # noqa: E402
+import tropo_pi  # noqa: E402
 import voice_memo  # noqa: E402
 
 
@@ -41,19 +41,19 @@ def wav_bytes(seconds=3.0, rate=22050):
 
 def bridge(dm32=True):
     """The bridge's status: the DM-32UV on the cable and able to play memos, or no radio there"""
-    with open(tramper_pi.BRIDGE_STATUS, "w") as f:
+    with open(tropo_pi.BRIDGE_STATUS, "w") as f:
         json.dump({"gps": {"state": "up to date" if dm32 else "no cable"}, "voice": {"supported": dm32}}, f)
-    tramper_pi._bridge_cache = (0.0, None)
+    tropo_pi._bridge_cache = (0.0, None)
 
 
 @unittest.skipUnless(voice_memo.have_ffmpeg() and voice_memo.have_codec(), "needs ffmpeg and codec2")
 class TestPanelVoice(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.c = tramper_pi.app.test_client()
-        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
+        cls.c = tropo_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TROPO"] = "1"      # as the panel's page sends it
         cls.spool = tempfile.TemporaryDirectory()
-        tramper_pi.VOICE_SPOOL = cls.spool.name
+        tropo_pi.VOICE_SPOOL = cls.spool.name
         bridge(True)
 
     @classmethod
@@ -72,7 +72,7 @@ class TestPanelVoice(unittest.TestCase):
         return r
 
     def test_flow(self):
-        db = tramper_pi.pkt()
+        db = tropo_pi.pkt()
         db.set_settings({"on": False})
         r = self.add()
         self.assertEqual(r.status_code, 200, r.get_json())
@@ -97,7 +97,7 @@ class TestPanelVoice(unittest.TestCase):
         self.assertEqual((m["dir"], m["via"], m["peer"], m["mode"], m["state"]), ("out", "packet", "ZL2XYZ", "700C",
                                                                                    "queued"))
         self.assertIn(("memo", {"id": mid}), db.take_cmds())
-        self.assertTrue(os.path.exists(os.path.join(tramper_pi.MEMO_REC, rec["id"], "memo-700C.c2")))
+        self.assertTrue(os.path.exists(os.path.join(tropo_pi.MEMO_REC, rec["id"], "memo-700C.c2")))
         r = self.post("/api/memos/rec/%s/packet" % rec["id"], {"to": "not a call"})
         self.assertEqual(r.status_code, 400)
         self.assertIn("isn't a callsign", r.get_json()["error"])
@@ -112,7 +112,7 @@ class TestPanelVoice(unittest.TestCase):
             job = json.load(f)
         self.assertEqual((job["id"], job["rec"]), (r.get_json()["id"], rec["id"]))
         self.assertEqual(voice_memo.read_wav(os.path.join(self.spool.name, "job.wav"))[:100],
-                         voice_memo.read_wav(os.path.join(tramper_pi.MEMO_REC, rec["id"], "memo.wav"))[:100])
+                         voice_memo.read_wav(os.path.join(tropo_pi.MEMO_REC, rec["id"], "memo.wav"))[:100])
         self.assertIn("waiting to go on FM already", self.post("/api/memos/rec/%s/fm" % rec["id"]).get_json()["error"])
         # Stopped before the bridge took it (the radio off the cable, the bridge stopped: it never would): taken back
         # here, and another can go
@@ -134,7 +134,7 @@ class TestPanelVoice(unittest.TestCase):
 
         # A memo heard: played, and so read; deleted with its file
         hid = db.memo_add("in", "packet", peer="ZL1ABC-7", to="", mode="1300", state="heard")
-        voice_memo.write_wav(os.path.join(tramper_pi.MEMOS, "heard-%d.wav" % hid), bytes(1600))
+        voice_memo.write_wav(os.path.join(tropo_pi.MEMOS, "heard-%d.wav" % hid), bytes(1600))
         db.memo_set(hid, file="heard-%d.wav" % hid)
         self.assertEqual(self.get("/api/status").get_json()["memos_unread"], 1)
         r = self.get("/memos/heard/%d.wav" % hid)
@@ -143,7 +143,7 @@ class TestPanelVoice(unittest.TestCase):
         self.assertEqual(db.memo_get(hid)["read"], 1)
         self.assertEqual(self.get("/api/status").get_json()["memos_unread"], 0)
         self.assertTrue(self.c.delete("/api/memos/%d" % hid, base_url="http://localhost").get_json()["ok"])
-        self.assertFalse(os.path.exists(os.path.join(tramper_pi.MEMOS, "heard-%d.wav" % hid)))
+        self.assertFalse(os.path.exists(os.path.join(tropo_pi.MEMOS, "heard-%d.wav" % hid)))
         self.assertEqual(self.get("/memos/heard/%d.wav" % mid).status_code, 404)     # ours: no such file
 
         self.assertTrue(self.c.delete("/api/memos/rec/%s" % rec["id"], base_url="http://localhost").get_json()["ok"])
@@ -153,25 +153,25 @@ class TestPanelVoice(unittest.TestCase):
         # No DM-32UV on the cable: the sound card plays it, into whatever radio is on the APRS-K1 cable
         rec = self.add().get_json()["recording"]
         bridge(False)
-        saved = tramper_pi.load_settings()
+        saved = tropo_pi.load_settings()
         try:
-            tramper_pi.save_settings({"callsign": "", "vox": True})
+            tropo_pi.save_settings({"callsign": "", "vox": True})
             self.assertEqual(self.get("/api/memos").get_json()["fm_via"], "card")
             r = self.post("/api/memos/rec/%s/fm" % rec["id"])
             self.assertEqual(r.status_code, 400)
             self.assertIn("callsign", r.get_json()["error"])
-            tramper_pi.save_settings({"callsign": "ZL1ABC"})
-            with mock.patch.object(tramper_pi.sender, "start") as start:
+            tropo_pi.save_settings({"callsign": "ZL1ABC"})
+            with mock.patch.object(tropo_pi.sender, "start") as start:
                 r = self.post("/api/memos/rec/%s/fm" % rec["id"])
             self.assertEqual(r.get_json(), {"ok": True, "id": mock.ANY, "via": "card", "vox": True})
             mid = r.get_json()["id"]
             start.assert_called_once_with("memo", pid=rec["id"], memo=mid)
-            self.assertEqual(tramper_pi.pkt().memo_get(mid)["state"], "queued")
+            self.assertEqual(tropo_pi.pkt().memo_get(mid)["state"], "queued")
             # Send through: the radio, set by hand, goes to the radio's job whatever is plugged in
-            tramper_pi.save_settings({"send_via": "radio"})
+            tropo_pi.save_settings({"send_via": "radio"})
             self.assertEqual(self.get("/api/memos").get_json()["fm_via"], "radio")
         finally:
-            tramper_pi.save_settings({k: saved[k] for k in ("callsign", "vox", "send_via")})
+            tropo_pi.save_settings({k: saved[k] for k in ("callsign", "vox", "send_via")})
             bridge(True)
 
     def test_not_sound(self):
@@ -187,7 +187,7 @@ class TestSoundCardAudio(unittest.TestCase):
 
     def setUp(self):
         self.rid = "a1b2c3d4e5f6"
-        self.folder = os.path.join(tramper_pi.MEMO_REC, self.rid)
+        self.folder = os.path.join(tropo_pi.MEMO_REC, self.rid)
         os.makedirs(self.folder, exist_ok=True)
         pcm = b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * i / 8000))) for i in range(8000))
         voice_memo.write_wav(os.path.join(self.folder, "memo.wav"), pcm, 8000)
@@ -200,23 +200,23 @@ class TestSoundCardAudio(unittest.TestCase):
 
     def test_morse(self):
         # PARIS timing at 20 wpm: a dot 60 ms. DE ZL1ABC is 98 dots long, gaps and all
-        dot = int(tramper_pi.RATE * 1.2 / 20)
-        self.assertEqual(len(tramper_pi.morse("DE ZL1ABC")), 98 * dot)
-        self.assertEqual(len(tramper_pi.morse("E")), 4 * dot)
-        self.assertLessEqual(max(abs(tramper_pi.morse("ZL1ABC"))), 1.0)
+        dot = int(tropo_pi.RATE * 1.2 / 20)
+        self.assertEqual(len(tropo_pi.morse("DE ZL1ABC")), 98 * dot)
+        self.assertEqual(len(tropo_pi.morse("E")), 4 * dot)
+        self.assertLessEqual(max(abs(tropo_pi.morse("ZL1ABC"))), 1.0)
 
     def test_memo_audio(self):
-        R = tramper_pi.RATE
-        s = dict(tramper_pi.DEFAULTS, callsign="ZL1ABC", vox=True)
-        with_vox = tramper_pi.memo_audio(self.rid, s)
-        plain = tramper_pi.memo_audio(self.rid, dict(s, vox=False))
-        morse = len(tramper_pi.morse("DE ZL1ABC"))
+        R = tropo_pi.RATE
+        s = dict(tropo_pi.DEFAULTS, callsign="ZL1ABC", vox=True)
+        with_vox = tropo_pi.memo_audio(self.rid, s)
+        plain = tropo_pi.memo_audio(self.rid, dict(s, vox=False))
+        morse = len(tropo_pi.morse("DE ZL1ABC"))
         self.assertEqual(len(plain), R + int(R * 0.4) + morse + int(R * 0.2))         # the memo, a pause, the ID
-        self.assertEqual(len(with_vox) - len(plain), int(R * tramper_pi.VOX_LEAD_S))   # VOX's tone first
+        self.assertEqual(len(with_vox) - len(plain), int(R * tropo_pi.VOX_LEAD_S))   # VOX's tone first
         self.assertAlmostEqual(float(max(abs(plain[:R]))), 0.9, 2)                   # the memo at full level
         self.assertGreater(float(max(abs(with_vox[:int(R * 0.4)]))), 0.4)            # the tone
         with self.assertRaises(ValueError):
-            tramper_pi.memo_audio(self.rid, dict(s, callsign=""))
+            tropo_pi.memo_audio(self.rid, dict(s, callsign=""))
 
     def test_sender(self):
         # The sender with VOX: no countdown, the memo's row through its states, the WAV it plays
@@ -232,25 +232,25 @@ class TestSoundCardAudio(unittest.TestCase):
 
             def wait(self, timeout=None):
                 return 0
-        saved = tramper_pi.load_settings()
-        db = tramper_pi.pkt()
+        saved = tropo_pi.load_settings()
+        db = tropo_pi.pkt()
         try:
-            tramper_pi.save_settings({"callsign": "ZL1ABC", "vox": True, "countdown": 5})
+            tropo_pi.save_settings({"callsign": "ZL1ABC", "vox": True, "countdown": 5})
             mid = db.memo_add("out", "fm", rec=self.rid, ms=1000, state="queued")
-            with mock.patch.object(tramper_pi, "sound_card", return_value=("default", None)), \
-                    mock.patch.object(tramper_pi.subprocess, "Popen", Aplay):
+            with mock.patch.object(tropo_pi, "sound_card", return_value=("default", None)), \
+                    mock.patch.object(tropo_pi.subprocess, "Popen", Aplay):
                 t0 = time.time()
-                tramper_pi.sender.start("memo", pid=self.rid, memo=mid)
-                while tramper_pi.sender.busy() and time.time() - t0 < 10:
+                tropo_pi.sender.start("memo", pid=self.rid, memo=mid)
+                while tropo_pi.sender.busy() and time.time() - t0 < 10:
                     time.sleep(0.05)
-            st = tramper_pi.sender.status()
+            st = tropo_pi.sender.status()
             self.assertEqual((st["state"], st["title"], st["vox"]), ("done", "Voice memo", True))
             self.assertLess(time.time() - t0, 4)                      # no 5 s countdown with VOX
             self.assertEqual(played[0][:2], ["aplay", "-q"])
             m = db.memo_get(mid)
             self.assertEqual((m["state"], m["done"], m["total"]), ("sent", m["total"], round(st["seconds"])))
         finally:
-            tramper_pi.save_settings({k: saved[k] for k in ("callsign", "vox", "countdown")})
+            tropo_pi.save_settings({k: saved[k] for k in ("callsign", "vox", "countdown")})
 
 
 if __name__ == "__main__":

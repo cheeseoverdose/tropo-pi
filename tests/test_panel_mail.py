@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# test_panel_mail.py - the phone panel's email by radio (pi/tramper_pi.py's /api/mail): writing an email with a photo
+# test_panel_mail.py - the phone panel's email by radio (pi/tropo_pi.py's /api/mail): writing an email with a photo
 # and a file, the air-time sums, the outbox, asking for a check-in, reading and replying, the rest of a long email, at
 # home the app password kept to itself, the approved list and a held email let through.
 #
@@ -14,13 +14,13 @@ import unittest
 from email.message import EmailMessage
 
 TMP = tempfile.TemporaryDirectory()
-os.environ.setdefault("TRAMPER_PI_DATA", TMP.name)
-os.environ.setdefault("TRAMPER_PI_RUN", os.path.join(TMP.name, "run"))
+os.environ.setdefault("TROPO_PI_DATA", TMP.name)
+os.environ.setdefault("TROPO_PI_RUN", os.path.join(TMP.name, "run"))
 os.environ.setdefault("KESTREL_STATUS", os.path.join(TMP.name, "status.json"))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
 import mail_format as mf  # noqa: E402
 import mail_home  # noqa: E402
-import tramper_pi  # noqa: E402
+import tropo_pi  # noqa: E402
 
 
 def jpeg(w=1280, h=960):
@@ -37,12 +37,12 @@ def jpeg(w=1280, h=960):
 class TestPanelMail(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.c = tramper_pi.app.test_client()
-        cls.c.environ_base["HTTP_X_TRAMPER"] = "1"      # as the panel's page sends it
-        cls.db = tramper_pi.mail()
+        cls.c = tropo_pi.app.test_client()
+        cls.c.environ_base["HTTP_X_TROPO"] = "1"      # as the panel's page sends it
+        cls.db = tropo_pi.mail()
 
     def setUp(self):
-        with tramper_pi.mail_lock:
+        with tropo_pi.mail_lock:
             for m in self.db.box("draft", "out", "sent", "in", "wait", "held", "gone", limit=1000):
                 self.db.delete(m["id"])
             self.db.take_cmds()
@@ -179,7 +179,7 @@ class TestPanelMail(unittest.TestCase):
         self.assertNotIn("abcdefghijklmnop", r.get_data(as_text=True))
         self.assertNotIn("abcdefghijklmnop", self.get("/api/mail/settings").get_data(as_text=True))
         self.assertNotIn("abcdefghijklmnop", self.get("/api/status").get_data(as_text=True))
-        path = os.path.join(tramper_pi.MAIL_DIR, "secret.json")
+        path = os.path.join(tropo_pi.MAIL_DIR, "secret.json")
         self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
         self.assertEqual(self.db.secret(), "abcdefghijklmnop")
         s = self.get("/api/status").get_json()["mail"]

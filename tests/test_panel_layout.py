@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# test_panel_layout.py - the phone panel's five tabs (pi/panel.html, pi/tramper_pi.py): every element the page's script
+# test_panel_layout.py - the phone panel's five tabs (pi/panel.html, pi/tropo_pi.py): every element the page's script
 # asks for by id is in the page, every link to a page goes somewhere, the status carries what the Summary and the
 # badges show, the Summary's list of what's new, pictures go out only in modes under 2.5 minutes on the air, and the
 # GPS tab's map gets its script and the radio's two map files (and nothing else from that folder).
@@ -15,12 +15,12 @@ import unittest
 from unittest import mock
 
 TMP = tempfile.TemporaryDirectory()
-os.environ["TRAMPER_PI_DATA"] = TMP.name
-os.environ["TRAMPER_PI_RUN"] = os.path.join(TMP.name, "run")
+os.environ["TROPO_PI_DATA"] = TMP.name
+os.environ["TROPO_PI_RUN"] = os.path.join(TMP.name, "run")
 os.environ["KESTREL_STATUS"] = os.path.join(TMP.name, "status.json")
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "pi"))
-import tramper_pi  # noqa: E402
+import tropo_pi  # noqa: E402
 
 PANEL = os.path.join(HERE, "..", "pi", "panel.html")
 
@@ -54,7 +54,7 @@ class TestPanelPage(unittest.TestCase):
             if parent:
                 under[sid] = parent.group(1)
         for sid, parent in under.items():
-            # under a tab, or under a page that is (Ballistics > Weather station): one level more at most
+            # under a tab, or under a page that is: one level more at most
             self.assertTrue(parent in tabs or under.get(parent) in tabs, sid)
         for target in re.findall(r'data-go="([^"]+)"', self.html):
             self.assertIn(target, names)
@@ -83,12 +83,12 @@ class TestPanelPage(unittest.TestCase):
         self.assertIn("function scrollToEl(", self.js)
 
     def test_writes_from_the_panel(self):
-        # Every request of the page's that changes something carries X-Tramper, which the Pi asks for (api() sends it;
+        # Every request of the page's that changes something carries X-Tropo, which the Pi asks for (api() sends it;
         # the uploads that go by XMLHttpRequest or fetch set it themselves)
-        self.assertIn('headers: { "X-Tramper": "1" }', re.search(r"async function api\(.*?\n}", self.js, re.S).group(0))
+        self.assertIn('headers: { "X-Tropo": "1" }', re.search(r"async function api\(.*?\n}", self.js, re.S).group(0))
         for line in self.js.splitlines():
             if re.search(r'\.open\("POST"', line) or re.search(r'fetch\("/api/[^"]*", \{ method: "(POST|DELETE)"', line):
-                self.assertIn('"X-Tramper"', line, line.strip())
+                self.assertIn('"X-Tropo"', line, line.strip())
 
     def test_wide_layout(self):
         self.assertIn("@media (min-width: 1000px)", self.page)
@@ -105,28 +105,28 @@ class TestPanelPage(unittest.TestCase):
 
     def test_map(self):
         self.assertIn('<script src="/map.js"></script>', self.html)
-        for name in tramper_pi.MAP_FILES:
+        for name in tropo_pi.MAP_FILES:
             self.assertIn('"/maps/%s"' % name, self.js)
 
 
 class TestPanelStatus(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.c = tramper_pi.app.test_client()
+        cls.c = tropo_pi.app.test_client()
 
     def get(self, path):
         return self.c.get(path, base_url="http://localhost")
 
     def post(self, path, body=None):
-        return self.c.post(path, json=body or {}, headers={"X-Tramper": "1"}, base_url="http://localhost")
+        return self.c.post(path, json=body or {}, headers={"X-Tropo": "1"}, base_url="http://localhost")
 
     def test_only_from_the_panel(self):
-        # Anything that changes something only from the panel's page (it sends X-Tramper): a web page from anywhere
+        # Anything that changes something only from the panel's page (it sends X-Tropo): a web page from anywhere
         # else, open on the phone, can't make the radio send or delete a thing. Reading stays open, and the editor's
         # page closing (a beacon, with no headers) still gives the cable back
-        refused = {"ok": False, "error": "Only from the Kerchunk panel"}
-        with mock.patch.object(tramper_pi.sender, "start") as start, \
-                mock.patch.object(tramper_pi, "run", return_value=(0, "")) as run:
+        refused = {"ok": False, "error": "Only from the Tropo Pi panel"}
+        with mock.patch.object(tropo_pi.sender, "start") as start, \
+                mock.patch.object(tropo_pi, "run", return_value=(0, "")) as run:
             for method, path in (("post", "/api/tone"), ("post", "/api/send"), ("post", "/api/packet/line"),
                                  ("post", "/api/packet/aprs"), ("post", "/api/packet/connect"),
                                  ("post", "/api/mail/checkin"), ("post", "/api/memos/fm/stop"),
@@ -152,55 +152,55 @@ class TestPanelStatus(unittest.TestCase):
             def start(self):
                 self.fn(*self.args)
         answers = {"poweroff": (1, "Failed to power off system via logind: Access denied")}
-        with mock.patch.object(tramper_pi.threading, "Timer", Now), \
-                mock.patch.object(tramper_pi, "run", lambda *cmd, **kw: (ran.append(cmd), answers.get(cmd[-1], (0, "")))[1]):
+        with mock.patch.object(tropo_pi.threading, "Timer", Now), \
+                mock.patch.object(tropo_pi, "run", lambda *cmd, **kw: (ran.append(cmd), answers.get(cmd[-1], (0, "")))[1]):
             for action in ("reboot", "poweroff"):
                 r = self.c.post("/api/system/" + action, json={}, base_url="http://localhost")
                 self.assertEqual(r.status_code, 403, action)                # not from the panel: refused
-                r = self.c.post("/api/system/" + action, json={}, headers={"X-Tramper": "1"}, base_url="http://localhost")
+                r = self.c.post("/api/system/" + action, json={}, headers={"X-Tropo": "1"}, base_url="http://localhost")
                 self.assertEqual(r.get_json(), {"ok": True}, action)
             self.assertEqual([c for c in ran if c[0] == "systemctl"], [("systemctl", "reboot"), ("systemctl", "poweroff")])
-            self.assertEqual(tramper_pi.pi_status()["power_error"],
+            self.assertEqual(tropo_pi.pi_status()["power_error"],
                              "Didn't shut down: Failed to power off system via logind: Access denied")
-            self.assertEqual(self.c.post("/api/system/halt", headers={"X-Tramper": "1"}, base_url="http://localhost").status_code, 404)
-            self.c.post("/api/system/reboot", json={}, headers={"X-Tramper": "1"}, base_url="http://localhost")
-            self.assertNotIn("power_error", tramper_pi.pi_status())          # that one went
+            self.assertEqual(self.c.post("/api/system/halt", headers={"X-Tropo": "1"}, base_url="http://localhost").status_code, 404)
+            self.c.post("/api/system/reboot", json={}, headers={"X-Tropo": "1"}, base_url="http://localhost")
+            self.assertNotIn("power_error", tropo_pi.pi_status())          # that one went
 
     def test_status_commands_not_every_poll(self):
         # The status comes every second or so (every 0.4 s while a picture goes out): what changes seldom and costs a
         # command (the addresses, the clock's sync, the sound card) is asked every 10 s, the receiver's service every 1 s
-        tramper_pi._slow["v"] = None
-        tramper_pi._rx_unit["state"] = None
-        with mock.patch.object(tramper_pi, "run", return_value=(0, "active")) as run:
+        tropo_pi._slow["v"] = None
+        tropo_pi._rx_unit["state"] = None
+        with mock.patch.object(tropo_pi, "run", return_value=(0, "active")) as run:
             for _ in range(5):
                 self.assertEqual(self.get("/api/status").status_code, 200)
         cmds = [c.args for c in run.call_args_list]
-        for cmd in (("hostname", "-I"), ("aplay", "-l"), ("systemctl", "is-active", tramper_pi.RX_UNIT)):
+        for cmd in (("hostname", "-I"), ("aplay", "-l"), ("systemctl", "is-active", tropo_pi.RX_UNIT)):
             self.assertEqual(sum(1 for c in cmds if c[:len(cmd)] == cmd), 1, cmd)
         self.assertEqual(sum(1 for c in cmds if c[0] == "timedatectl"), 1)
-        tramper_pi._slow["v"] = None
-        tramper_pi._rx_unit["state"] = None
+        tropo_pi._slow["v"] = None
+        tropo_pi._rx_unit["state"] = None
 
     def test_status(self):
         j = self.get("/api/status").get_json()
         self.assertEqual([m["id"] for m in j["modes"]], ["robot36", "scottie1", "martin1", "pd120"])
-        self.assertEqual(set(j["unread"]), {"aprs", "mailbox", "memos", "email", "dmr"})
+        self.assertEqual(set(j["unread"]), {"aprs", "mailbox", "memos", "email", "dmr", "tlink"})
         self.assertIs(j["packet_on"], False)
         self.assertIs(j["dmr_on"], False)
 
     def test_modes_under_the_most_on_air(self):
-        self.assertTrue(all(tramper_pi.MODE_SECONDS[m] < tramper_pi.AIR_MAX_S for m in tramper_pi.SEND_MODES))
-        self.assertEqual(tramper_pi.AIR_MAX_S, 150)
+        self.assertTrue(all(tropo_pi.MODE_SECONDS[m] < tropo_pi.AIR_MAX_S for m in tropo_pi.SEND_MODES))
+        self.assertEqual(tropo_pi.AIR_MAX_S, 150)
         r = self.post("/api/settings", {"mode": "scottie2"})
         self.assertEqual(r.status_code, 400)
-        with open(tramper_pi.SETTINGS_FILE, "w") as f:
+        with open(tropo_pi.SETTINGS_FILE, "w") as f:
             json.dump({"mode": "scottie2"}, f)
-        self.assertEqual(tramper_pi.load_settings()["mode"], "robot36")
-        os.remove(tramper_pi.SETTINGS_FILE)
+        self.assertEqual(tropo_pi.load_settings()["mode"], "robot36")
+        os.remove(tropo_pi.SETTINGS_FILE)
 
     def test_summary(self):
         self.assertEqual(self.get("/api/summary").get_json()["items"], [])
-        db = tramper_pi.pkt()
+        db = tropo_pi.pkt()
         db.aprs_import("ZL1ABC-7", [{"ms": 1000, "state": 0, "state_name": "received", "station": "ZL2XYZ-7",
                                      "msgno": "1", "text": "Saw your track", "read": 0, "age": 60}], [], now=1797400000)
         items = self.get("/api/summary").get_json()["items"]
@@ -215,20 +215,20 @@ class TestPanelStatus(unittest.TestCase):
         r = self.get("/map.js")
         self.assertEqual(r.status_code, 200)
         self.assertIn("javascript", r.headers["Content-Type"])
-        self.assertIn(b"class TramperMap", r.data)
+        self.assertIn(b"class TropoMap", r.data)
         r.close()
-        for name in tramper_pi.MAP_FILES:
+        for name in tropo_pi.MAP_FILES:
             r = self.get("/maps/" + name)
             self.assertEqual(r.status_code, 200, name)
             self.assertIn("ETag", r.headers)
-            self.assertEqual(int(r.headers["Content-Length"]), os.path.getsize(os.path.join(tramper_pi.MAPS, name)))
+            self.assertEqual(int(r.headers["Content-Length"]), os.path.getsize(os.path.join(tropo_pi.MAPS, name)))
             etag = r.headers["ETag"]
             r.close()
             # The phone asks again each time and gets "not modified" while the file is the same
             r = self.c.get("/maps/" + name, base_url="http://localhost", headers={"If-None-Match": etag})
             self.assertEqual(r.status_code, 304, name)
             r.close()
-        for bad in ("README.md", "..%2Fpanel.html", "../tramper_pi.py", "nope.bin"):
+        for bad in ("README.md", "..%2Fpanel.html", "../tropo_pi.py", "nope.bin"):
             self.assertEqual(self.get("/maps/" + bad).status_code, 404, bad)
 
 

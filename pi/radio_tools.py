@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # radio_tools.py - the radio jobs the phone panel runs on the programming cable, with the RadioFoundry tools of a
-# Tramper Nav Basic build (fw_store.py keeps them): run by tramper_pi.py as its own process while the bridge is
+# Tropo build (fw_store.py keeps them): run by tropo_pi.py as its own process while the bridge is
 # stopped, one job at a time, telling the panel how it goes as JSON lines on stdout ({"log"}, {"progress"},
 # {"state"}, then {"result"} or {"error"}).
 #
@@ -18,7 +18,7 @@
 #           earlier backup) only the blocks that changed are read
 # restore   the codeplug back: only the 4 KB blocks that differ, then compared with the radio's again; with
 #           --keep-settings not the codeplug settings area (the Pi's codeplug editor: the radio's own settings, as
-#           the ballistics calculator's, stay as the radio has them)
+#           its weather sources and sound tones, stay as the radio has them)
 # update    the firmware, as rfoundry flash does on the serial route (RadioFoundry's tools/rfoundry/rfoundry/
 #           serialflash.py): auto through stub entry, with the radio running RadioFoundry (no keys to hold, the codec and
 #           the codeplug stay), and nothing else; bootloader through Baofeng's update mode (PTT and SK1 at power-on),
@@ -103,8 +103,8 @@ def probe(dev, stub=True):
 def need_rfoundry(dev):
     p = probe(dev, stub=False)
     if not p:
-        raise JobError("The radio doesn't answer on the programming cable: is it switched on, running Tramper Nav "
-                       "Basic, with the cable in?")
+        raise JobError("The radio doesn't answer on the programming cable: is it switched on, running Tropo, with "
+                       "the cable in?")
     from rfoundry import boards
     b = boards.from_debuglink_name(p.get("board") or "")
     if b is None or b.id != BOARD:

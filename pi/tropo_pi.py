@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# tramper_pi.py - the Pi's control panel for your phone, over the Pi's own Wi-Fi hotspot (install.sh sets it up).
+# tropo_pi.py - the Pi's control panel for your phone, over the Pi's own Wi-Fi hotspot (install.sh sets it up).
 #
 # Join the Pi's Wi-Fi and the panel pops up by itself (a captive portal: install.sh points the phone's "is there
-# internet?" check at the Pi). In Safari it is at http://tramper.local (or http://10.42.0.1); Share > Add to Home
+# internet?" check at the Pi). In Safari it is at http://tropo.local (or http://10.42.0.1); Share > Add to Home
 # Screen gives it an icon. Five tabs (a sidebar on an iPad in landscape or a laptop: the screen's width decides):
 #   Summary   the radio, the GPS, the weather and packet at a glance, and what's new
 #   Messages  APRS text messages (the bridge's packet radio: radio_packet.py, packet.py, packet_store.py), voice memos
@@ -13,22 +13,18 @@
 #             (radio_link.py, gps_store.py): each day's walk, GPX files to download
 #   More      NZART's repeater maps and band plan; packet radio (a terminal for BBSs, nodes and other stations, your
 #             own mailbox others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS
-#             TNC); Ballistics: the Sight (sight.html, the phone's camera with a reticle: the bearing and the angle to
-#             a target sent to the radio's ballistic calculator, aim.py) and the Kestrel bridge (what the DROP reads,
-#             start and stop it); the radio's firmware and codeplug (radio_panel.py); the callsign and picture
+#             TNC); the weather station (the Kestrel bridge: what the DROP reads, start and stop it); the radio's
+#             firmware and codeplug (radio_panel.py); the callsign and picture
 #             settings, the sound card, mail; the Pi's clock, temperature, storage, restart and shut down
 #
-# SSTV goes two ways. With the programming cable in and Tools > SSTV open on the radio (Tramper Nav Basic), the
-# radio sends the picture itself (the cable's owner, kestrel_serial_bridge.py, hands it over: radio_link.py) and
+# SSTV goes two ways. With the programming cable in and Tools > SSTV open on the radio (Tropo), the
+# radio sends the picture itself (the cable's owner, tropo_bridge.py, hands it over: radio_link.py) and
 # forwards what it hears, decoded here in colour: no PTT to hold, and the weather and GPS copy go on. With the BTECH
 # APRS-K1 cable in instead, SSTV goes out of a USB sound card into the radio's microphone and comes back from its
 # speaker (sstv_rx.py); the DM-32UV's VOX can't be relied on, so the panel counts down and you hold PTT. Send through:
 # Auto takes the radio when it answers on the cable with its SSTV screen open, else the sound card.
 #
-# The Sight needs the camera and the motion sensors, which a phone gives a page only over HTTPS: the panel answers
-# there too (port 443) with a certificate of the Pi's own (certs.py), its authority installed on the phone once.
-#
-#   sudo /opt/tramper-pi/venv/bin/python tramper_pi.py [--port 80] [--https-port 443]
+#   sudo /opt/tropo-pi/venv/bin/python tropo_pi.py [--port 80]
 
 import argparse
 import io
@@ -53,6 +49,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import dmr_link     # noqa: E402
 import dmr_store    # noqa: E402
+import link_store   # noqa: E402
 import gps_store    # noqa: E402
 import mail_filter  # noqa: E402
 import mail_format as mf  # noqa: E402
@@ -60,29 +57,25 @@ import mail_home    # noqa: E402
 import mail_store   # noqa: E402
 import packet_store  # noqa: E402
 import pi_update    # noqa: E402
-import aim          # noqa: E402
-import ball_copy    # noqa: E402
-import ball_profile  # noqa: E402
-import certs        # noqa: E402
 import radio_aprs  # noqa: E402
 import radio_panel  # noqa: E402
+import tlink        # noqa: E402
 import usb_choice   # noqa: E402
 import voice_memo   # noqa: E402
-import wmm          # noqa: E402
-DATA = os.environ.get("TRAMPER_PI_DATA", "/var/lib/tramper-pi")
-RUN = os.environ.get("TRAMPER_PI_RUN", "/run/tramper-pi")
+DATA = os.environ.get("TROPO_PI_DATA", "/var/lib/tropo-pi")
+RUN = os.environ.get("TROPO_PI_RUN", "/run/tropo-pi")
 PHOTOS = os.path.join(DATA, "photos")
 SETTINGS_FILE = os.path.join(DATA, "settings.json")
-BRIDGE_STATUS = os.environ.get("KESTREL_STATUS", "/run/kestrel-bridge/status.json")
-BRIDGE_UNIT = "kestrel-bridge.service"
-RX_UNIT = "sstv-rx.service"
-RX_RUN = os.environ.get("SSTV_RUN", "/run/sstv-rx")
+BRIDGE_STATUS = os.environ.get("KESTREL_STATUS", "/run/tropo-bridge/status.json")
+BRIDGE_UNIT = "tropo-bridge.service"
+RX_UNIT = "tropo-sstv.service"
+RX_RUN = os.environ.get("SSTV_RUN", "/run/tropo-sstv")
 RECEIVED = os.path.join(DATA, "received")
-SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/kestrel-bridge/sstv")        # radio_link.py takes pictures from here
-RADIO_RX_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/kestrel-bridge/sstv-rx")  # the radio's pictures, coming in
+SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/tropo-bridge/sstv")        # radio_link.py takes pictures from here
+RADIO_RX_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/tropo-bridge/tropo-sstv")  # the radio's pictures, coming in
 SENDING_FLAG = os.path.join(RUN, "sending")      # sstv_rx.py doesn't take our own picture for one heard
-GPS_DB = os.environ.get("TRAMPER_GPS_DB", os.path.join(DATA, "gps", "gps.db"))
-PACKET_DB = os.environ.get("TRAMPER_PACKET_DB", os.path.join(DATA, "packet", "packet.db"))
+GPS_DB = os.environ.get("TROPO_GPS_DB", os.path.join(DATA, "gps", "gps.db"))
+PACKET_DB = os.environ.get("TROPO_PACKET_DB", os.path.join(DATA, "packet", "packet.db"))
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 RATE = 22050            # SSTV audio samples a second
 
@@ -213,28 +206,8 @@ def bridge_status():
     r = st.get("reading")
     if r and time.time() - r.get("time", 0) > 600:
         st["reading"] = None            # as the radio does: a reading 10 minutes old is no reading
-    rf = rangefinder_status()
-    if rf:
-        st["rangefinder"] = rf          # the rangefinder's reader, a service of its own (aim.rangefinder_connected)
     _bridge_cache = (time.monotonic(), st)
     return dict(st)
-
-
-RF_RUN = os.environ.get("RANGEFINDER_RUN", "/run/tramper-rangefinder")
-RF_STALE_S = 45                         # the reader rewrites its status every 15 s: older, it isn't running
-
-
-def rangefinder_status():
-    """What the rangefinder's reader (rangefinder.py) says it is doing: looking, connecting or connected, the
-    rangefinder, its last reading; {} when it isn't running"""
-    try:
-        with open(os.path.join(RF_RUN, "status.json")) as f:
-            st = json.load(f)
-        if time.time() - float(st.get("updated", 0)) > RF_STALE_S:
-            return {}
-    except (OSError, ValueError, TypeError, AttributeError):
-        return {}
-    return st
 
 
 def weather_caption():
@@ -432,11 +405,11 @@ def picture(pid, mode, s):
 
 def sound_card():
     """The plugged-in sound card's ALSA device (not the Pi's own headphone or HDMI output), or the default output
-    when there is none: (device, its name or None). Where tramper-usb chose the card (usb_choice.py: a Pi with other
+    when there is none: (device, its name or None). Where tropo-usb chose the card (usb_choice.py: a Pi with other
     radios' sound cards on USB too) only that one, and with it missing nowhere at all ("null"): the default output
     there could be an Icom's, and the picture would go into that radio."""
     code, out = run("aplay", "-l")
-    want = usb_choice.chosen("TRAMPER_SOUND")
+    want = usb_choice.chosen("TROPO_SOUND")
     for line in out.splitlines():
         m = re.match(r"card (\d+): (\S+) \[([^\]]*)\], device (\d+):", line)
         if not m:
@@ -514,10 +487,10 @@ class Sender:
                 w.writeframes(pcm.tobytes())
             seconds = len(pcm) / RATE
             device, card = sound_card()
-            if device == "null":                    # tramper-usb chose the cards, and the one for this isn't here
+            if device == "null":                    # tropo-usb chose the cards, and the one for this isn't here
                 raise RuntimeError("The sound card chosen for this isn't plugged in"
-                                   if usb_choice.chosen("TRAMPER_SOUND") else
-                                   "No sound card chosen for this yet (sudo tramper-usb on the Pi)")
+                                   if usb_choice.chosen("TROPO_SOUND") else
+                                   "No sound card chosen for this yet (sudo tropo-usb on the Pi)")
             start = time.time() + (0 if s["vox"] else s["countdown"])
             open(SENDING_FLAG, "w").close()
             self.st.update(state="countdown", title=title, seconds=round(seconds, 1), start=start, card=card, vox=s["vox"])
@@ -592,7 +565,7 @@ class Sender:
                 tx = bridge_status().get("sstv_tx") or {}
                 if tx.get("id") != jid:
                     if time.time() - asked > 8:
-                        raise RuntimeError("The bridge didn't take the picture: is kestrel-bridge running?")
+                        raise RuntimeError("The bridge didn't take the picture: is tropo-bridge running?")
                     time.sleep(0.25)
                     continue
                 state = tx.get("state")
@@ -690,13 +663,13 @@ def send_path(s):
 sender = Sender()
 
 
-# --- Pictures heard (sstv_rx.py, sstv-rx.service) ----------------------------------------------------------------
+# --- Pictures heard (sstv_rx.py, tropo-sstv.service) ----------------------------------------------------------------
 
 _rx_unit = {"at": 0.0, "state": None}
 
 
 def rx_unit_state():
-    """sstv-rx.service: active or not (asked at most once a second: the page's poll and the live picture ask)"""
+    """tropo-sstv.service: active or not (asked at most once a second: the page's poll and the live picture ask)"""
     now = time.monotonic()
     if _rx_unit["state"] is None or now - _rx_unit["at"] > 1.0:
         code, out = run("systemctl", "is-active", RX_UNIT)
@@ -790,13 +763,14 @@ def pkt_unread():
 
 def unread():
     """What hasn't been read yet, for the badges: the Messages tab's (APRS, emails, voice memos), the packet
-    mailbox's (More > Packet radio) and DMR data's (More > DMR data)"""
+    mailbox's (More > Packet radio), DMR data's (More > DMR data) and the 70 cm link's (More > 70 cm link)"""
     with pkt_lock:
         db = pkt()
         out = {"aprs": db.aprs_unread(), "mailbox": db.mail_unread(db.get("mycall")), "memos": db.memo_unread(),
                "packet_on": bool(db.settings().get("on"))}
     out["email"] = mail_unread()
     out["dmr"] = dmr_unread()
+    out["tlink"] = tlink_unread()
     return out
 
 
@@ -822,6 +796,7 @@ def summary_items(limit=5):
                                   "text": "Packet mailbox · " + m["subject"]})
     items += mail_summary_items()
     items += dmr_summary_items()
+    items += tlink_summary_items()
     items.sort(key=lambda x: x["t"] or 0, reverse=True)
     return items[:limit]
 
@@ -868,7 +843,7 @@ def checkin_now(db):
         # Through a relay, and on the relay, a turn's answer takes three turns' time: longer between steps
         slow = c.get("via") or c.get("role") == "relay"
         if time.time() - (c.get("at") or c.get("t0") or 0) > (30 if asked else 150 if slow else 90):
-            why = "The radio's side didn't answer: is the cable's bridge running (More > Ballistics > Weather station)?" if asked \
+            why = "The radio's side didn't answer: is the cable's bridge running (More > Weather station)?" if asked \
                 else "The check-in stopped: the radio's side went quiet"
             c = dict(c, state="failed", error=why, step=why, t=time.time())
             db.put("checkin", c, bump="checkin")
@@ -1318,9 +1293,9 @@ def api_mail_home_now():
 # --- Voice memos (voice_memo.py): recordings from the phone, sent as packet data (the bridge's packet radio) or on FM
 # (the radio plays it: radio_link.py takes it from VOICE_SPOOL); the memos heard (the bridge keeps them) ----------
 
-MEMOS = os.path.join(DATA, "memos")             # the bridge's TRAMPER_DATA/memos: heard-<id>.wav, rec/<id>/
+MEMOS = os.path.join(DATA, "memos")             # the bridge's TROPO_DATA/memos: heard-<id>.wav, rec/<id>/
 MEMO_REC = os.path.join(MEMOS, "rec")
-VOICE_SPOOL = os.environ.get("VOICE_SPOOL", "/run/kestrel-bridge/voice")   # radio_link.py takes job.* from here
+VOICE_SPOOL = os.environ.get("VOICE_SPOOL", "/run/tropo-bridge/voice")   # radio_link.py takes job.* from here
 REC_RE = re.compile(r"^[0-9a-f]{12}$")
 memo_lock = threading.Lock()                    # one encoding at a time (a Pi has little to spare)
 
@@ -1396,10 +1371,10 @@ def card_read_only(mounts="/proc/mounts"):
         return False
 
 
-# --- The Pi's own Wi-Fi: the hotspot install.sh makes (NetworkManager's tramper-hotspot). Renamed from the Pi page; an
+# --- The Pi's own Wi-Fi: the hotspot install.sh makes (NetworkManager's tropo-hotspot). Renamed from the Pi page; an
 # update keeps the name and the password ----------------------------------------------------------------------------
 
-HOTSPOT = "tramper-hotspot"
+HOTSPOT = "tropo-hotspot"
 _wifi = {"error": None, "t": 0.0}
 
 
@@ -1427,9 +1402,9 @@ def hotspot_restart():
 @app.route("/api/wifi", methods=["POST"])
 def api_wifi():
     """A new name for the Pi's Wi-Fi: set at once, the hotspot started again under it a second and a half after the
-    answer has gone (the phone asking drops off with the rest). Only from the panel (X-Tramper)"""
-    if request.headers.get("X-Tramper") != "1":
-        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+    answer has gone (the phone asking drops off with the rest). Only from the panel (X-Tropo)"""
+    if request.headers.get("X-Tropo") != "1":
+        return jsonify(ok=False, error="Only from the Tropo Pi panel"), 403
     name = str((request.get_json(force=True) or {}).get("name", "")).strip()
     if not name:
         raise ValueError("A name, please")
@@ -1507,7 +1482,7 @@ def own_hosts():
     now = time.time()
     if now - _own["at"] > 60:
         name = os.uname().nodename.lower()
-        hosts = {HOTSPOT_IP, "localhost", "127.0.0.1", name, name + ".local", "tramper.local", "raspberrypi.local"}
+        hosts = {HOTSPOT_IP, "localhost", "127.0.0.1", name, name + ".local", "tropo.local", "raspberrypi.local"}
         code, out = run("hostname", "-I")
         if code == 0:
             hosts.update(out.split())
@@ -1551,19 +1526,19 @@ def captive_portal():
         body, code, kind = answer
         return Response(body, status=code, mimetype=kind)
     return Response('<html><head><meta http-equiv="refresh" content="0;url=%s"></head>'
-                    '<body><a href="%s">Kerchunk</a></body></html>' % (PORTAL_URL, PORTAL_URL),
+                    '<body><a href="%s">Tropo Pi</a></body></html>' % (PORTAL_URL, PORTAL_URL),
                     status=302, headers={"Location": PORTAL_URL, "Cache-Control": "no-store"})
 
 
 @app.before_request
 def from_the_panel_only():
-    """Anything that changes something (a POST or a DELETE to /api/) only from the Pi's own page: it sends X-Tramper,
+    """Anything that changes something (a POST or a DELETE to /api/) only from the Pi's own page: it sends X-Tropo,
     which a page from anywhere else can send only after asking the Pi (CORS), and the Pi never agrees. So no web page
     open on the phone can make the radio send, or delete anything. The editor's page closing (a beacon, which can't
     carry it) only gives the cable back"""
     if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/") and \
-            request.path != "/api/link/close" and request.headers.get("X-Tramper") != "1":
-        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+            request.path != "/api/link/close" and request.headers.get("X-Tropo") != "1":
+        return jsonify(ok=False, error="Only from the Tropo Pi panel"), 403
     return None
 
 
@@ -1576,7 +1551,7 @@ def index():
 
 # The GPS page's map: map.js draws it on the phone from the radio's own two map files, kept in maps/ (install.sh puts
 # them beside the panel). They change only with an update, so a phone asks each time whether its copy is current
-MAPS = os.environ.get("TRAMPER_MAPS", os.path.join(HERE, "maps"))
+MAPS = os.environ.get("TROPO_MAPS", os.path.join(HERE, "maps"))
 MAP_FILES = ("basemap.bin", "north-island.topo")
 
 
@@ -1594,7 +1569,7 @@ def map_file(name):
 
 @app.route("/manifest.json")
 def manifest():
-    return jsonify(name="Kerchunk", short_name="Kerchunk", start_url="/", display="standalone",
+    return jsonify(name="Tropo Pi", short_name="Tropo Pi", start_url="/", display="standalone",
                    background_color="#101418", theme_color="#101418",
                    icons=[{"src": "/icon.png", "sizes": "180x180", "type": "image/png"}])
 
@@ -1625,10 +1600,12 @@ def api_status():
         aprs_heard = pkt().aprs_count(1.0)     # More > APRS: how many with a position in the last hour
     with dmr_lock:
         dmr_on = bool(dmr().settings()["on"])
+    with tlink_lock:
+        tlink_on = bool(tlink_db().settings()["on"])
     return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
                    path=send_path(s), modes=[{"id": k, "name": MODES[k][1]} for k in SEND_MODES],
                    packet_unread=u["aprs"] + u["mailbox"], memos_unread=u["memos"], unread=u, packet_on=packet_on,
-                   aprs_heard=aprs_heard, dmr_on=dmr_on,
+                   aprs_heard=aprs_heard, dmr_on=dmr_on, tlink_on=tlink_on,
                    radio=radio_panel.status(), **mail_status_kw())
 
 
@@ -1866,11 +1843,11 @@ def gps_gpx(name):
         abort(404)
     db = gps_db()
     try:
-        text = db.gpx(None if name == "all" else name, "Tramper Nav " + name)
+        text = db.gpx(None if name == "all" else name, "Tropo " + name)
     finally:
         db.close()
     return Response(text, mimetype="application/gpx+xml",
-                    headers={"Content-Disposition": 'attachment; filename="tramper-%s.gpx"' % name})
+                    headers={"Content-Disposition": 'attachment; filename="tropo-%s.gpx"' % name})
 
 
 @app.route("/api/packet")
@@ -1973,9 +1950,9 @@ def api_aprs():
 
 
 def from_panel():
-    """A request that puts something on the air comes from the panel only (X-Tramper, which a page from anywhere else
+    """A request that puts something on the air comes from the panel only (X-Tropo, which a page from anywhere else
     can't send without asking the Pi first, and the Pi never agrees)"""
-    if request.headers.get("X-Tramper") != "1":
+    if request.headers.get("X-Tropo") != "1":
         abort(403)
 
 
@@ -2174,7 +2151,7 @@ def api_memo_rec_delete(rid):
 
 @app.route("/api/memos/rec/<rid>/packet", methods=["POST"])
 def api_memo_packet(rid):
-    """Send a recording as packet data: to a station (its Kerchunk plays it), or to anyone. Packet mode goes on for it
+    """Send a recording as packet data: to a station (its Tropo Pi plays it), or to anyone. Packet mode goes on for it
     and off after, unless you had it on"""
     folder = rec_dir(rid)
     j = request.get_json(force=True) or {}
@@ -2481,6 +2458,195 @@ def dmr_file(mid):
                      download_name=dmr_link.clean_name(m["name"]))
 
 
+# --- The 70 cm link (the bridge runs it; both open link_store.py's file): messages and files with the stations on the
+# link's channel (the LilyGO radios, another Pi with its radio), each block acknowledged by the other radio ----------
+
+TLINK_DIR = os.path.join(DATA, "link")
+_tlink = {"db": None}
+tlink_lock = threading.Lock()   # one connection, shared by the server's threads in turn
+# A photo over the link through an FM radio, by the size picked: its bytes at most (about half a minute, a minute and
+# a minute and a half on the air when nothing is lost)
+TLINK_PHOTO = (("small", 2400), ("medium", 5000), ("large", link_store.FILE_MAX - 200))
+TLINK_WIDTHS = (640, 560) + mail_filter.WIDTHS
+TLINK_UPLOAD_MAX = 30 << 20     # what the phone may send the Pi to shrink
+
+
+def tlink_db():
+    if _tlink["db"] is None:
+        _tlink["db"] = link_store.Store(TLINK_DIR)
+    return _tlink["db"]
+
+
+def tlink_unread():
+    with tlink_lock:
+        return tlink_db().unread()
+
+
+def tlink_summary_items():
+    """What came over the 70 cm link and hasn't been seen, for the Summary"""
+    with tlink_lock:
+        return [{"kind": "tlink", "who": m["peer"], "t": m["t"], "ref": m["id"],
+                 "text": "70 cm link · " + ((m["text"] or "").split("\n")[0][:80] if m["kind"] == "text" else m["name"])}
+                for m in tlink_db().list(50) if m["dir"] == "in" and not m["read"] and m["state"] == "received"]
+
+
+def tlink_view(m):
+    """A message or file as the page shows it"""
+    v = {k: m[k] for k in ("id", "t", "dir", "peer", "kind", "text", "name", "bytes", "state", "error", "done", "total",
+                           "t_done", "read", "img", "air_ms")}
+    v["has_file"] = bool(m["file"])
+    if m["dir"] == "out" and m["state"] in ("queued", "sending"):
+        v["est_s"] = round(tlink.air_s(m["total"] or m["bytes"] or 0))
+    return v
+
+
+def tlink_to(db, to=None):
+    """The station to send to (the one given, or the one the page last sent to), with the link on: ValueError saying
+    what's missing. It is the page's station from then on"""
+    st = db.settings()
+    if not st["on"]:
+        raise ValueError("Turn the link on first")
+    call = tlink.norm_call(to) if str(to or "").strip() else st["to"]
+    if not call:
+        raise ValueError("Say which station it is for: its callsign, or QST for everyone")
+    mine = ((bridge_status().get("link") or {}).get("call") or "").upper()
+    if mine and call == mine:
+        raise ValueError("%s is this station's own radio" % call)
+    if call != st["to"]:
+        db.set_settings({"to": call})
+    return call
+
+
+@app.route("/api/tlink")
+def api_tlink():
+    """What the 70 cm link's page shows: the bridge's status, the settings, the stations heard, and the messages and
+    files when their counter isn't the one the page has (?msgs=)"""
+    with tlink_lock:
+        db = tlink_db()
+        if request.args.get("read"):
+            db.mark_read()
+        br = bridge_status()
+        revs = db.revs()
+        out = {"status": br.get("link"), "service": br.get("service"), "settings": db.settings(), "revs": revs,
+               "unread": db.unread(), "peers": db.peers(),
+               "limits": {"text": link_store.TEXT_MAX, "file": link_store.FILE_MAX, "air_s": tlink.AIR_MAX_S,
+                          "file_s": round(tlink.least_air_s(link_store.FILE_MAX)),
+                          "photo": {n: {"bytes": b, "air_s": round(tlink.least_air_s(b))} for n, b in TLINK_PHOTO}}}
+        if request.args.get("msgs") != str(revs.get("msgs", 0)):
+            out["msgs"] = [tlink_view(m) for m in db.list(200)]
+    return jsonify(out)
+
+
+@app.route("/api/tlink/settings", methods=["POST"])
+def api_tlink_settings():
+    with tlink_lock:
+        return ok(settings=tlink_db().set_settings(request.get_json(force=True) or {}))
+
+
+@app.route("/api/tlink/send", methods=["POST"])
+def api_tlink_send():
+    j = request.get_json(force=True) or {}
+    text = str(j.get("text", "")).replace("\r\n", "\n").strip()
+    if not text:
+        raise ValueError("Type a message first")
+    size = len(text.encode("utf-8"))
+    if size > link_store.TEXT_MAX:
+        raise ValueError("That is %d bytes: a message is %d at most" % (size, link_store.TEXT_MAX))
+    with tlink_lock:
+        db = tlink_db()
+        return ok(id=db.add("out", tlink_to(db, j.get("to")), "text", "queued", text=text, bytes=size))
+
+
+@app.route("/api/tlink/file", methods=["POST"])
+def api_tlink_file():
+    """A photo or a file for a station on the link. A photo is shrunk to the size picked (WebP); another file goes as it
+    is, if it is 8 KB or less (link_store.FILE_MAX): through an FM radio that is the two minutes one message may have
+    on the air"""
+    f = request.files.get("file")
+    if f is None:
+        raise ValueError("No file came")
+    data = f.read(TLINK_UPLOAD_MAX + 1)
+    if len(data) > TLINK_UPLOAD_MAX:
+        raise ValueError("That is too big for the Pi to take")
+    if not data:
+        raise ValueError("That file is empty")
+    name = tlink.clean_name(request.form.get("name") or f.filename or "file")
+    with tlink_lock:
+        peer = tlink_to(tlink_db(), request.form.get("to"))
+    if peer == tlink.CALL_ALL:
+        raise ValueError("A file goes to one station, which acknowledges each block: give its callsign")
+    photo = (f.mimetype or "").lower() in mail_filter.PHOTO_TYPES or \
+        name.lower().rsplit(".", 1)[-1] in ("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
+    if photo:
+        most = dict(TLINK_PHOTO).get(request.form.get("size") or "medium")
+        if most is None:
+            raise ValueError("Small, medium or large")
+        try:
+            got = mail_filter.fit_photo(mail_filter.open_image(data), most, TLINK_WIDTHS)
+        except ValueError as ex:
+            raise ValueError("That photo: %s" % ex)
+        if got is None:
+            raise ValueError("Even shrunk, that photo doesn't fit")
+        blob = got[0]
+        name = tlink.clean_name((os.path.splitext(name)[0][:30] or "photo") + ".webp")
+    else:
+        blob = data
+        if len(blob) > link_store.FILE_MAX:
+            raise ValueError("%s is %s: a file can be %d KB at most over the link through this radio (photos are "
+                             "shrunk instead)" % (name, mail_filter.size_text(len(blob)), link_store.FILE_MAX // 1024))
+    with tlink_lock:
+        db = tlink_db()
+        mid = db.add("out", peer, "file", "queued", name=name, file=db.save_file(name, blob), bytes=len(blob),
+                     img=1 if tlink.image_type(blob) else 0)
+        return ok(**tlink_view(db.msg(mid)))
+
+
+@app.route("/api/tlink/msg/<int:mid>/again", methods=["POST"])
+def api_tlink_again(mid):
+    with tlink_lock:
+        db = tlink_db()
+        if not db.settings()["on"]:
+            raise ValueError("Turn the link on first")
+        return ok(id=db.again(mid))
+
+
+@app.route("/api/tlink/msg/<int:mid>", methods=["DELETE"])
+def api_tlink_delete(mid):
+    with tlink_lock:
+        tlink_db().delete(mid)
+    return ok()
+
+
+@app.route("/api/tlink/msgs", methods=["DELETE"])
+def api_tlink_clear():
+    with tlink_lock:
+        tlink_db().clear()
+    return ok()
+
+
+@app.route("/tlink/file/<int:mid>")
+def tlink_file(mid):
+    """A file that came or one of ours as it went: a picture to look at (only when its bytes are one's: what comes off
+    the air is anybody's), anything else to save"""
+    with tlink_lock:
+        db = tlink_db()
+        m = db.msg(mid)
+        if m is None or not m["file"]:
+            abort(404)
+        path = db.path(m["file"])
+    if not os.path.exists(path):
+        abort(404)
+    with open(path, "rb") as f:
+        mime = tlink.image_type(f.read(16))
+    if mime and not request.args.get("save"):
+        r = send_file(path, mimetype=mime)
+    else:
+        r = send_file(path, mimetype="application/octet-stream", as_attachment=True,
+                      download_name=tlink.clean_name(m["name"]))
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    return r
+
+
 @app.route("/api/clock", methods=["POST"])
 def api_clock():
     """The phone's clock, for a Pi with no internet and no clock of its own: set when it is a minute out."""
@@ -2506,22 +2672,22 @@ def power(action):
 
 @app.route("/api/system/<action>", methods=["POST"])
 def api_system(action):
-    """Restart or shut down the Pi, a second after the answer has gone. Only from the panel (X-Tramper, as on the
+    """Restart or shut down the Pi, a second after the answer has gone. Only from the panel (X-Tropo, as on the
     radio's routes): a page from anywhere else can't send that without asking the Pi first, and the Pi never agrees"""
     if action not in ("reboot", "poweroff"):
         abort(404)
-    if request.headers.get("X-Tramper") != "1":
-        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+    if request.headers.get("X-Tropo") != "1":
+        return jsonify(ok=False, error="Only from the Tropo Pi panel"), 403
     _power.update(action=action, error=None, t=time.time())
     threading.Timer(1.0, power, args=(action,)).start()
     return ok()
 
 
-# --- Updates: Kerchunk updating itself from GitHub (pi_update.py), from More > The Pi > Updates. GitHub is asked for the
+# --- Updates: Tropo Pi updating itself from GitHub (pi_update.py), from More > The Pi > Updates. GitHub is asked for the
 # newest at most every 10 minutes; the update runs as a unit of its own (systemd-run), so it outlives the panel, which
 # install.sh restarts on the way -------------------------------------------------------------------------------------
 
-UPDATE_UNIT = "tramper-update"
+UPDATE_UNIT = "tropo-update"
 NEWEST_S = 600
 _newest = {"at": None, "v": None, "error": None}
 
@@ -2557,10 +2723,10 @@ def update_run():
 @app.route("/api/system/update", methods=["GET", "POST"])
 def api_update():
     """GET: what is installed, the newest on GitHub (?check=1: asked again now), the last update. POST {sha}: update to
-    that version, only from the panel (X-Tramper, as for a restart)"""
+    that version, only from the panel (X-Tropo, as for a restart)"""
     if request.method == "POST":
-        if request.headers.get("X-Tramper") != "1":
-            return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+        if request.headers.get("X-Tropo") != "1":
+            return jsonify(ok=False, error="Only from the Tropo Pi panel"), 403
         sha = str((request.get_json(silent=True) or {}).get("sha") or "")
         if sha and not pi_update.SHA.match(sha):
             raise ValueError("A version is 7 to 40 hex digits")
@@ -2583,704 +2749,12 @@ def api_update():
                    read_only=card_read_only())
 
 
-# --- Ballistics: the Sight page (sight.html, sight.js) and its aim to the radio (aim.py), the magnetic declination
-# (wmm.py), and HTTPS for it (certs.py): a phone gives a web page its camera and motion sensors only over HTTPS --------
-
-TLS_DIR = os.path.join(DATA, "tls")
-_tls = {"on": False, "port": None, "error": None, "ctx": None, "mtime": 0.0}
-def radio_fix():
-    """Where the radio is, from its last fix the GPS copy read: (lat, lon), or None"""
-    fix = ((bridge_status().get("gps") or {}).get("info") or {}).get("fix")
-    if fix and fix.get("lat") is not None and fix.get("lon") is not None:
-        return fix["lat"], fix["lon"]
-    return None
-
-
-def declination(lat=None, lon=None):
-    """The declination where the phone is (its position, when it gives one) or else where the radio is: (degrees east,
-    "phone" or "radio"), or (None, None) with neither"""
-    if lat is not None and lon is not None:
-        if not (-90 <= lat <= 90 and -180 <= lon <= 360):
-            raise ValueError("Not a position")
-        return round(wmm.declination(lat, lon), 2), "phone"
-    fix = radio_fix()
-    if fix is None:
-        return None, None
-    return round(wmm.declination(*fix), 2), "radio"
-
-
-def number(j, key):
-    v = j.get(key)
-    if v is None or v == "":
-        return None
-    v = float(v)
-    if v != v or v in (float("inf"), float("-inf")):
-        raise ValueError("Not a number: " + key)
-    return v
-
-
-def tls_info():
-    info = {"on": _tls["on"], "port": _tls["port"], "error": _tls["error"]}
-    if os.path.exists(os.path.join(TLS_DIR, "ca.crt")):
-        try:
-            info.update(ca=certs.ca_name(TLS_DIR), fingerprint=certs.fingerprint(TLS_DIR))
-        except Exception as e:      # openssl gone or the file spoilt: the page says HTTPS isn't there
-            info.update(on=False, error=str(e))
-    return info
-
-
-@app.route("/sight")
-def sight_page():
-    return send_from_directory(HERE, "sight.html", max_age=0)
-
-
-@app.route("/sight.js")
-def sight_js():
-    return send_from_directory(HERE, "sight.js", mimetype="text/javascript", max_age=0)
-
-
-@app.route("/tramper-ca.crt")
-def tls_ca():
-    """The Pi's certificate authority for the phone to install (iPhone: a profile; Android: Settings > Security)"""
-    if not os.path.exists(os.path.join(TLS_DIR, "ca.crt")):
-        abort(404)
-    return Response(certs.ca_der(TLS_DIR), mimetype="application/x-x509-ca-cert",
-                    headers={"Content-Disposition": 'attachment; filename="tramper-pi-ca.crt"',
-                             "Cache-Control": "no-store"})
-
-
-def part(what, fn, default=None):
-    """One part of a page's answer, or `default` when working it out failed (said in the log): the rest of the page
-    still shows. A ValueError is the request's own fault, and goes back as one"""
-    try:
-        return fn()
-    except ValueError:
-        raise
-    except Exception as e:
-        print("%s: %r" % (what, e), flush=True)
-        return default
-
-
-def chrono_summary():
-    stats = chrono_string()["stats"]
-    return {"listening": chrono_listening() is not None, "state": chrono_status().get("state"),
-            "avg": stats and stats["avg"], "n": stats and stats["n"]}
-
-
-@app.route("/api/ballistics")
-def api_ballistics():
-    """For the Ballistics page and the Sight page: the declination (at ?lat=&lon=, the phone's, or where the radio is),
-    whether the radio takes aims, the last aim and what came of it, the rangefinder, HTTPS, the chronograph's string"""
-    lat, lon = request.args.get("lat", type=float), request.args.get("lon", type=float)
-    d, src = part("The declination", lambda: declination(lat, lon), (None, None))
-    st = bridge_status()
-    radio = (st.get("gps") or {}).get("radio")
-    return jsonify(ok=True, declination=d, declination_from=src, aim=st.get("aim"),
-                   rangefinder=aim.rangefinder_connected(st), rf=st.get("rangefinder") or None,
-                   radio={"answering": radio is not None, "takes_aims": bool(radio and radio.get("aims")),
-                          "cable": st.get("cable"), "service": st.get("service"),
-                          "copy": ball_away(st) is not None},
-                   tls=part("HTTPS", tls_info, {"on": _tls["on"], "port": _tls["port"], "error": None}),
-                   chrono=part("The chronograph", chrono_summary))
-
-
-@app.route("/api/ballistics/aim", methods=["POST"])
-def api_aim():
-    """An aim from the Sight page: the bearing from magnetic north (the phone's compass) and the angle; the bearing
-    made true by the declination where the phone is, or else where the radio is (magnetic if neither is known), the
-    angle left out while a rangefinder is connected (its own is the one the radio takes), left for the cable's owner
-    to send"""
-    j = request.get_json(force=True) or {}
-    mag, incline = number(j, "magnetic"), number(j, "incline")
-    d, src = declination(number(j, "lat"), number(j, "lon"))
-    bearing, ref = None, "T"
-    if mag is not None:
-        if not 0 <= mag <= 360:
-            raise ValueError("A bearing is 0 to 360 degrees")
-        bearing, ref = ((mag + d) % 360.0, "T") if d is not None else (mag % 360.0, "M")
-    st = bridge_status()
-    lrf = aim.rangefinder_connected(st)
-    if lrf:
-        incline = None
-    if ball_away(st) is not None:       # the radio away: into the Pi's copy, to wait for it there
-        aim.check(bearing, incline, None)
-        ball_copy.apply([{"kind": "aim", "source": "P", "bearing": bearing, "ref": ref, "incline": incline,
-                          "range": None}], ball_engine(), ball_copy.weather_now(st))
-        seq = None
-    else:
-        seq = aim.put("P", bearing, ref, incline)
-    return ok(seq=seq, kept=seq is None, bearing=None if bearing is None else round(bearing, 1), ref=ref,
-              incline=None if incline is None else round(incline, 1), angle_from="rangefinder" if lrf else "phone",
-              declination=d, declination_from=src)
-
-
-# --- Ballistics settings: the radio's calculator's profile, shown and changed from the phone (ball_profile.py). The
-# cable's owner reads it (CPKV GET) and sends the changes; the last one read is kept here for the radio off the cable --
-
-BALL_DIR = os.path.join(DATA, "ballistics")
-ball_copy.DIR = BALL_DIR            # the Pi's own copy of the calculator: kept with the rest (the cable's owner's too)
-
-
-def ball_description():
-    """(the profile described, where from): the radio's own build's, else the newest build's, else the copy"""
-    return ball_profile.description(ball_copy.release_dirs())
-
-
-_engine_kept = {"at": -1e9, "path": None}
-
-
-def ball_engine():
-    """The calculator built for the Pi (ball_copy.engine: the radio's build's, else the newest's), looked for again
-    every half a minute: the settings page asks ten times a second"""
-    if time.monotonic() - _engine_kept["at"] > 30:
-        _engine_kept.update(at=time.monotonic(), path=ball_copy.engine())
-    return _engine_kept["path"]
-
-
-def ball_away(st):
-    """The radio isn't answering on the cable, and the Pi has its own copy of the calculator to work with instead
-    (ball_copy.py: the radio read once, the calculator built for the Pi there): the copy, else None"""
-    if (st.get("gps") or {}).get("radio"):
-        return None
-    c = ball_copy.load()
-    return c if c["record"] is not None and ball_engine() else None
-
-
-def copy_got(c):
-    """The Pi's copy as the page has the radio's state: the values, the texts, counters that move with each change"""
-    s = c.get("state") or {}
-    serial = (c["rev"] * 1000003 + int((c.get("worked") or 0) * 10)) % 0x7FFFFFFF
-    return {"values": s.get("values"), "main": s.get("main"), "effect": s.get("effect"), "sensor": s.get("sensor"),
-            "serial": serial, "flags": s.get("flags"), "unit": s.get("unit"), "read": c.get("worked"),
-            "rows": {"serial": serial, "rows": c.get("rows") or []}, "rec": c["record"]}
-
-
-def copy_book(c):
-    """The copy's saved profiles as the radio's are kept here (ball_book)"""
-    return {"book": c["rev"], "slots": [h or None for h in c["book"]], "read": c.get("worked"), "radio": c.get("radio")}
-
-
-def bridge_file():
-    """The bridge's status file alone (no systemctl): what the settings page's long poll reads ten times a second"""
-    try:
-        with open(BRIDGE_STATUS) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
-
-
-_ball_kept = {"key": None, "at": 0.0, "data": None}
-
-
-def ball_cached(st):
-    """The calculator as last read from the radio: the bridge's newest, kept here (a radio off the cable shows it
-    still); written when it changes, or half a minute on"""
-    path = os.path.join(BALL_DIR, "profile.json")
-    now = st.get("ballistics")
-    if now and (now.get("rec") is not None or now.get("live")):
-        key = (now.get("radio"), now.get("serial"), now.get("flags"), now.get("rec"),
-               (now.get("rows") or {}).get("serial"))
-        if key != _ball_kept["key"] or time.monotonic() - _ball_kept["at"] > 30:
-            os.makedirs(BALL_DIR, exist_ok=True)
-            with open(path + ".part", "w") as f:
-                json.dump(now, f)
-            os.replace(path + ".part", path)
-            _ball_kept.update(key=key, at=time.monotonic())
-        _ball_kept["data"] = now
-        return now
-    if _ball_kept["data"] is None:
-        try:
-            with open(path) as f:
-                _ball_kept["data"] = json.load(f)
-        except (OSError, ValueError):
-            return None
-    return _ball_kept["data"]
-
-
-_book_kept = {"key": None, "data": None}
-
-
-def ball_book(st):
-    """The radio's saved profiles as last read (the bridge's newest, kept here for a radio off the cable): {book,
-    slots: [record hex or None] x 8, read, radio}, or None before the first read"""
-    path = os.path.join(BALL_DIR, "book.json")
-    now = st.get("ball_book")
-    if now and isinstance(now.get("slots"), list):
-        key = (now.get("radio"), now.get("book"), tuple(now["slots"]))
-        if key != _book_kept["key"]:
-            os.makedirs(BALL_DIR, exist_ok=True)
-            with open(path + ".part", "w") as f:
-                json.dump(now, f)
-            os.replace(path + ".part", path)
-            _book_kept["key"] = key
-        _book_kept["data"] = now
-        return now
-    if _book_kept["data"] is None:
-        try:
-            with open(path) as f:
-                _book_kept["data"] = json.load(f)
-        except (OSError, ValueError):
-            return None
-    return _book_kept["data"]
-
-
-def book_view(desc, values, bk):
-    """The saved profiles for the page: each slot's name, a line of what it is (its calibre or the shotgun, its load
-    and zero) or None when free; the one in use and whether a value it keeps differs from it now"""
-    if bk is None or not desc.get("profiles"):
-        return None
-    by = {v["key"]: v["index"] for v in desc["values"]}
-    cals = {c["value"]: c["text"] for c in desc["calibres"]}
-    loads = {lo["value"]: lo["text"] for lo in desc["loads"]}
-    slots = []
-    for n, h in enumerate(bk.get("slots") or []):
-        got = ball_profile.decode_book(bytes.fromhex(h)) if h else None
-        if got is None:
-            slots.append(None)
-            continue
-        v = got["values"]
-        if v.get(by.get("gun")) == 1:
-            what = ["Shotgun 12 ga"]
-        else:
-            what = [cals.get(v.get(by.get("cal")), "")]
-            load = v.get(by.get("load"))
-            what.append(desc.get("own_load", "Own load") if load == -1 else loads.get(load, ""))
-        if by.get("zero") in v:
-            what.append("zero %d m" % v[by["zero"]])
-        slots.append({"slot": n + 1, "name": got["name"], "what": ", ".join(w for w in what if w),
-                      "values": v})
-    active = values[by["profile"]] if values and "profile" in by and by["profile"] < len(values) else 0
-    mine = slots[active - 1] if 1 <= active <= len(slots) else None
-    changed = bool(mine and values and any(i < len(values) and values[i] != val for i, val in mine["values"].items()
-                                           if i in desc["profiles"]["values"]))
-    for s in slots:
-        if s:
-            del s["values"]
-    return {"slots": slots, "active": active if mine else 0, "changed": changed, "book": bk.get("book"),
-            "read": bk.get("read"), "max": desc["profiles"]["slots"], "name_max": desc["profiles"]["name_max"]}
-
-
-def ball_values(desc, got):
-    """Every described value as the radio has it: as it is now (BALL), else its record, the radio's defaults for what
-    neither holds"""
-    if got and got.get("live"):
-        if got.get("values") is None:
-            return None
-        vals = got["values"]
-        return [vals[v["index"]] if v["index"] < len(vals) else v["def"] for v in desc["values"]]
-    return ball_profile.values_of(desc, bytes.fromhex(got["rec"]) if got and got.get("rec") is not None else None)
-
-
-KESTREL_FRESH_S = 90            # the DROP's reading this recent: the bridge sends one to the radio every 15 s
-
-
-def sensor_from(st, text):
-    """Where the radio's weather reading comes from, when the Pi can tell: "Kestrel" while the bridge has the DROP's
-    reading fresh and the radio's reads the same (the bridge sends it on; a radio taking an APRS station's instead
-    reads another), else None. text: the radio's, as "22.6° 59% 1012hPa" (each part only when it has it)"""
-    r = st.get("reading") or {}
-    if not text or not st.get("drop") or time.time() - (r.get("time") or 0) > KESTREL_FRESH_S:
-        return None
-    for pattern, key, near in ((r"(-?\d+(?:\.\d+)?)\u00b0", "temp_c", 0.3), (r"(\d+)%", "rh", 1.5),
-                               (r"(\d+)hPa", "press_hpa", 1.5)):
-        m = re.search(pattern, text)
-        if m and r.get(key) is not None:
-            return "Kestrel" if abs(float(m.group(1)) - r[key]) <= near else None
-    return None
-
-
-BALL_WAIT_S = 8.0              # the page's long poll: an answer at once when something changes, else after this
-
-
-@app.route("/api/ballistics/profile")
-def api_ball_profile():
-    """The settings page: the profile described (unless ?desc=0), the values as the radio has them now (or as last
-    read), the solution, Coriolis's effect and the sensor's reading as the radio shows them, the chart's rows
-    (?dope=1), whether they can be changed from here, and what is waiting to go. With ?since=<serial>&flags=<flags>
-    &wait=1 it answers when the radio's calculator changes from that, or after BALL_WAIT_S"""
-    wants = ball_profile.WANT_EFFECT | (ball_profile.WANT_DOPE if request.args.get("dope") == "1" else 0)
-    ball_profile.watch(wants)
-    since, sflags = request.args.get("since", type=int), request.args.get("flags", type=int)
-    srows, sbook = request.args.get("rows", type=int), request.args.get("book", type=int)
-    pend = len(ball_profile.peek())
-    end = time.monotonic() + (BALL_WAIT_S if request.args.get("wait") == "1" and since is not None else 0)
-    while True:
-        st = bridge_file()
-        away = ball_away(st)
-        if away is not None:                # the radio away: the Pi's copy, worked out again for a new reading
-            away = ball_copy.fresh(ball_engine(), ball_copy.weather_now(st))
-            b, bk = copy_got(away), copy_book(away)
-        else:
-            b = ball_cached(st) or {}       # the radio's now, else as last read: what the page has is one of them
-            bk = ball_book(st) or {}        # ... and its saved profiles as last read
-        rows = (b.get("rows") or {}).get("serial", -1)
-        if time.monotonic() >= end or b.get("serial") != since or b.get("flags") != sflags or \
-                (wants & ball_profile.WANT_DOPE and rows != (-1 if srows is None else srows)) or \
-                (sbook is not None and bk.get("book") != sbook) or len(ball_profile.peek()) != pend:
-            break
-        time.sleep(0.1)
-        ball_profile.watch(wants)
-    radio = (st.get("gps") or {}).get("radio")
-    desc, source = ball_description()
-    if desc is None:
-        raise ValueError("The calculator's description isn't on the Pi: update it (More > The Pi)")
-    got = b if away is not None else ball_cached(st)
-    rec = bytes.fromhex(got["rec"]) if got and got.get("rec") else None
-    live = bool(radio and got and got.get("radio") == radio.get("id") and st.get("ballistics"))
-    newer = rec is not None and len(rec) >= 1 and rec[0] > desc["record"]["version"]
-    has = (away or {}).get("has") or {}
-    takes, keeps = (has.get("sets"), has.get("book")) if away is not None else \
-        (radio and radio.get("sets"), radio and radio.get("book"))
-    values = (got["values"] or ball_profile.values_of(desc, rec)) if away is not None else \
-        ball_values(desc, got) if got else None
-    out = {"ok": True, "values": values, "read": got and got.get("read"),
-           "live": live, "answering": radio is not None, "takes": bool(takes) and not newer,
-           "newer": newer, "pending": len(ball_profile.peek()), "sent": st.get("ball_set"), "source": source,
-           "serial": got and got.get("serial"), "flags": got and got.get("flags"), "unit": got and got.get("unit"),
-           "main": got and got.get("main"), "effect": got and got.get("effect"), "sensor": got and got.get("sensor"),
-           "sensor_from": sensor_from(st, got and got.get("sensor")),
-           "keeps": bool(keeps) and not newer, "copy": away is not None,
-           "waiting": len(ball_copy.waiting()["changes"]), "notes": ball_copy.notes()}
-    out["book"] = book_view(desc, values, bk if away is not None else ball_book(st)) if got else None
-    if wants & ball_profile.WANT_DOPE:
-        out["rows"] = got and got.get("rows")
-    if request.args.get("desc") != "0":
-        out["description"] = desc
-    return jsonify(out)
-
-
-@app.route("/api/ballistics/set", methods=["POST"])
-def api_ball_set():
-    """Changes from the settings page, [{key, value as stored}], each checked as the radio's row or picker takes it,
-    queued for the cable's owner. A calibre with the firearm changed with it is checked against that firearm"""
-    j = request.get_json(force=True) or {}
-    return ok(seqs=ball_queue(j.get("changes")))
-
-
-@app.route("/api/ballistics/profiles", methods=["POST"])
-def api_ball_profiles():
-    """An operation on the radio's saved profiles: {op: save, load, rename, delete; slot: 1-8, 0 a new one; name},
-    checked as the radio takes it and queued in turn with the settings for the cable's owner"""
-    j = request.get_json(force=True) or {}
-    st = bridge_status()
-    radio = (st.get("gps") or {}).get("radio")
-    away = ball_away(st)
-    if away is not None:
-        if not (away.get("has") or {}).get("book"):
-            raise ValueError("The radio's firmware doesn't keep saved profiles yet: update it (More > Firmware)")
-        slots = copy_book(away)["slots"]
-    else:
-        if not radio:
-            raise ValueError("The radio isn't answering on the programming cable")
-        if not radio.get("book"):
-            raise ValueError("The radio's firmware doesn't keep saved profiles yet: update it (More > Firmware)")
-        slots = (ball_book(st) or {}).get("slots") or [None] * ball_profile.BOOK_SLOTS
-    op, slot = str(j.get("op")), j.get("slot")
-    if op == "save" and slot == 0 and all(slots):
-        raise ValueError("%d profiles at most: delete one first" % ball_profile.BOOK_SLOTS)
-    if op in ("load", "rename", "delete") and isinstance(slot, int) and 1 <= slot <= len(slots) and not slots[slot - 1]:
-        raise ValueError("No such profile")
-    if away is None:
-        return ok(seq=ball_profile.put_op(op, slot, j.get("name") or ""))
-    entry = ball_profile.op_entry(op, slot, j.get("name") or "")      # checked as the radio takes it
-    said = ball_copy.apply([dict(entry, kind="op")], ball_engine(), ball_copy.weather_now(st))
-    return ok(seq=None, kept=True, said=said[0] if said else "")
-
-
-def ball_queue(changes):
-    """Changes to the radio's calculator, [{key, value as stored}], checked against what it has now and queued for the
-    cable's owner: their sequence numbers"""
-    if not isinstance(changes, list) or not 1 <= len(changes) <= 8:
-        raise ValueError("One to eight changes")
-    st = bridge_status()
-    radio = (st.get("gps") or {}).get("radio")
-    away = ball_away(st)
-    if away is None and not radio:
-        raise ValueError("The radio isn't answering on the programming cable")
-    if not (radio or away.get("has") or {}).get("sets"):
-        raise ValueError("The radio's firmware doesn't take settings yet: update it (More > Firmware)")
-    desc, _ = ball_description()
-    if away is not None:
-        values = (away.get("state") or {}).get("values") or \
-            ball_profile.values_of(desc, bytes.fromhex(away["record"]) if away["record"] else None)
-        values = list(values)
-    else:
-        values = ball_values(desc, ball_cached(st)) or [v["def"] for v in desc["values"]]
-    keys = [v["key"] for v in desc["values"]]
-    out = []
-    for c in changes:
-        if not isinstance(c, dict):
-            raise ValueError("A change is a key and a value")
-        index, value = ball_profile.check(desc, values, str(c.get("key")), c.get("value"))
-        values[keys.index(c["key"])] = value        # what follows is checked against it (a firearm, then its calibre)
-        out.append((index, value))
-    if away is not None:                # the radio away: into the Pi's copy, to wait for it there
-        ball_copy.apply([{"kind": "set", "index": i, "value": v} for i, v in out], ball_engine(),
-                        ball_copy.weather_now(st))
-        return []
-    return ball_profile.put(out)
-
-
-# --- Ballistics: a radar chronograph (chrono.py, tramper-chrono.service). It listens while the page asks and logs
-# each shot; here, the string the page shows (the shots since New string, less those dropped), and its average put in
-# the radio's Velocity with the temperature it was measured at, as the settings page's changes go ----------------------
-
-CHRONO_UNIT = "tramper-chrono.service"
-CHRONO_RUN = os.environ.get("CHRONO_RUN", "/run/tramper-chrono")
-CHRONO_SHOTS = os.path.join(os.environ.get("CHRONO_DIR", os.path.join(DATA, "chrono")), "shots.jsonl")
-CHRONO_STRING = os.path.join(BALL_DIR, "chrono.json")
-LISTEN_S = 4 * 3600             # Listen: a day at the bench, then it stops by itself
-_chrono_log = {"key": None, "shots": []}
-
-
-def chrono_log():
-    """Every shot the listener logged, oldest first (read again only when the log changes)"""
-    try:
-        st = os.stat(CHRONO_SHOTS)
-    except OSError:
-        return []
-    key = (st.st_size, st.st_mtime)
-    if key != _chrono_log["key"]:
-        shots = []
-        with open(CHRONO_SHOTS) as f:
-            for line in f:
-                try:
-                    s = json.loads(line)
-                    if isinstance(s.get("t"), (int, float)) and isinstance(s.get("fps"), (int, float)):
-                        shots.append(s)
-                except ValueError:
-                    pass
-        _chrono_log.update(key=key, shots=shots)
-    return _chrono_log["shots"]
-
-
-def chrono_string_state():
-    try:
-        with open(CHRONO_STRING) as f:
-            s = json.load(f)
-        return {"from": float(s.get("from", 0)), "dropped": [float(t) for t in s.get("dropped", [])],
-                "used": s.get("used")}
-    except (OSError, ValueError, TypeError, AttributeError):
-        return {"from": 0.0, "dropped": [], "used": None}
-
-
-def chrono_string_save(s):
-    os.makedirs(BALL_DIR, exist_ok=True)
-    with open(CHRONO_STRING + ".part", "w") as f:
-        json.dump(s, f)
-    os.replace(CHRONO_STRING + ".part", CHRONO_STRING)
-
-
-def chrono_stats(fps):
-    """n, the average, the standard deviation (of a sample: n - 1), the spread (extreme spread) and the ends"""
-    n = len(fps)
-    if not n:
-        return None
-    avg = sum(fps) / n
-    sd = (sum((v - avg) ** 2 for v in fps) / (n - 1)) ** 0.5 if n > 1 else None
-    return {"n": n, "avg": round(avg, 1), "sd": None if sd is None else round(sd, 1),
-            "es": round(max(fps) - min(fps), 1), "lo": min(fps), "hi": max(fps)}
-
-
-def chrono_string():
-    """The string: its shots (oldest first, each numbered, those dropped marked), what counts of it, when it began"""
-    s = chrono_string_state()
-    drop = s["dropped"]
-    shots = [dict(x) for x in chrono_log() if x["t"] >= s["from"]][-200:]
-    for i, x in enumerate(shots):
-        x["i"] = i + 1
-        x["dropped"] = any(abs(x["t"] - d) < 0.0005 for d in drop)
-    return {"from": s["from"] or None, "shots": shots, "used": s["used"],
-            "stats": chrono_stats([x["fps"] for x in shots if not x["dropped"]])}
-
-
-def chrono_status():
-    try:
-        with open(os.path.join(CHRONO_RUN, "status.json")) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
-
-
-def chrono_listening():
-    """Until when the listener is asked to listen (seconds since 1970), or None"""
-    try:
-        with open(os.path.join(CHRONO_RUN, "listen.json")) as f:
-            until = float(json.load(f).get("until", 0))
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None
-    return until if until > time.time() else None
-
-
-def chrono_temp(st, desc, values):
-    """The temperature to say the velocity was measured at: the weather station's (the Kestrel DROP, a reading under
-    ten minutes old), else the radio's calculator's: {c, from}, or None"""
-    r = st.get("reading")
-    if r and r.get("temp_c") is not None:
-        return {"c": round(r["temp_c"], 1), "from": "station"}
-    if values is not None:
-        keys = [v["key"] for v in desc["values"]]
-        if "temp" in keys:
-            return {"c": values[keys.index("temp")], "from": "radio"}
-    return None
-
-
-@app.route("/api/ballistics/chrono")
-def api_chrono():
-    """The Chronograph page: what the listener is doing, whether it is asked to listen, the string and its numbers,
-    the temperature to put with it, and what the radio has now"""
-    st = bridge_status()
-    radio = (st.get("gps") or {}).get("radio")
-    desc, _ = ball_description()
-    away = ball_away(st)                # the radio away: the Pi's copy of its calculator in its place
-    got = copy_got(away) if away is not None else ball_cached(st)
-    values = ((got["values"] if away is not None else ball_values(desc, got)) if (desc and got) else None)
-    keys = [v["key"] for v in desc["values"]] if desc else []
-    have = {k: values[keys.index(k)] for k in ("mv", "mvtemp", "tsens") if values is not None and k in keys}
-    code, out = run("systemctl", "is-active", CHRONO_UNIT)
-    return jsonify(ok=True, service=out.splitlines()[0] if out else "unknown", status=chrono_status(),
-                   listening=chrono_listening(), string=chrono_string(),
-                   temp=chrono_temp(st, desc, values) if desc else None,
-                   radio={"answering": radio is not None, "copy": away is not None,
-                          "takes": bool(radio.get("sets") if radio else (away or {}).get("has", {}).get("sets")),
-                          **have})
-
-
-@app.route("/api/ballistics/chrono", methods=["POST"])
-def api_chrono_do():
-    """listen (on: true or false), passkey (code: the Pro's 6 digits), new (a new string), drop (t: a shot's time; back:
-    true to count it again), use (temp: °C, or none: the string's average to the radio's Velocity)"""
-    j = request.get_json(force=True) or {}
-    op = j.get("op")
-    if op in ("listen", "passkey"):
-        if not os.path.isdir(CHRONO_RUN):
-            raise ValueError("The chronograph's listener isn't running: update the Pi (More > The Pi)")
-        if op == "listen":
-            path = os.path.join(CHRONO_RUN, "listen.json")
-            if j.get("on"):
-                with open(path + ".part", "w") as f:
-                    json.dump({"until": time.time() + LISTEN_S}, f)
-                os.replace(path + ".part", path)
-            elif os.path.exists(path):
-                os.remove(path)
-            return ok(listening=chrono_listening())
-        code = re.sub(r"\D", "", str(j.get("code", "")))
-        if len(code) != 6:
-            raise ValueError("The code is the 6 digits the chronograph's About screen shows")
-        path = os.path.join(CHRONO_RUN, "passkey")
-        fd = os.open(path + ".part", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(code)
-        os.replace(path + ".part", path)
-        return ok()
-    s = chrono_string_state()
-    if op == "new":
-        chrono_string_save({"from": time.time(), "dropped": [], "used": None})
-        return ok()
-    if op == "drop":
-        t = number(j, "t")
-        if t is None:
-            raise ValueError("Which shot?")
-        s["dropped"] = [d for d in s["dropped"] if abs(d - t) >= 0.0005] + ([] if j.get("back") else [t])
-        chrono_string_save(s)
-        return ok()
-    if op == "use":
-        stats = chrono_string()["stats"]
-        if stats is None:
-            raise ValueError("No shots in this string")
-        temp = number(j, "temp")
-        desc, _ = ball_description()
-        if desc is None:
-            raise ValueError("The calculator's description isn't on the Pi: update it (More > The Pi)")
-        mv = ball_profile.by_key(desc, "mv")
-        if not mv["lo"] <= round(stats["avg"]) <= mv["hi"]:
-            raise ValueError("The radio's calculator takes %d to %d fps" % (mv["lo"], mv["hi"]))
-        changes = [{"key": "mv", "value": int(round(stats["avg"]))}]
-        if temp is not None:
-            changes.append({"key": "mvtemp", "value": int(round(temp))})
-        seqs = ball_queue(changes)
-        s["used"] = {"t": time.time(), "fps": changes[0]["value"], "temp": None if temp is None else int(round(temp)),
-                     "n": stats["n"]}
-        chrono_string_save(s)
-        return ok(seqs=seqs, fps=changes[0]["value"])
-    raise ValueError("Not something the chronograph does")
-
-
-TLS_HELLO_S = 10.0              # a connection's TLS handshake: done in this long, or it goes
-TLS_IDLE_S = 60.0               # a connection kept open between requests
-
-
-def tls_server(host, port, ctx):
-    """The panel over HTTPS, each connection's TLS handshake in its own thread with a time limit. Werkzeug's own
-    server makes the handshake as it accepts, with none: one client that connects and says nothing (a phone's
-    speculative connection, one cut off) holds up every other for good, and the Sight never opens"""
-    import socket
-    from werkzeug.serving import ThreadedWSGIServer
-
-    class Server(ThreadedWSGIServer):
-        def finish_request(self, request, client_address):
-            request.settimeout(TLS_HELLO_S)
-            try:
-                conn = ctx.wrap_socket(request, server_side=True)
-            except OSError:         # no hello in time, not TLS, or the phone gave up: let it go
-                return
-            try:
-                conn.settimeout(TLS_IDLE_S)
-                super().finish_request(conn, client_address)
-            finally:
-                try:
-                    conn.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
-                conn.close()
-
-    srv = Server(host, port, app)
-    srv.ssl_context = ctx           # its requests are HTTPS ones (werkzeug reads this): the listening socket stays plain
-    return srv
-
-
-def start_https(host, port):
-    """The same panel over HTTPS beside it, with the Pi's own certificate (certs.py), checked every two minutes for
-    the Pi's names and addresses: when they change it is made again and new connections take it"""
-    import logging
-    import ssl
-    try:
-        cert, key = certs.ensure(TLS_DIR, own_hosts())
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(cert, key)
-        srv = tls_server(host, port, ctx)
-    except Exception as e:          # no openssl, the port taken: the panel goes on over HTTP, the page says why
-        _tls.update(on=False, error=str(e))
-        print("HTTPS: not started:", e, flush=True)
-        return
-    logging.getLogger("werkzeug").setLevel(logging.WARNING)
-    _tls.update(on=True, port=port, error=None, ctx=ctx, mtime=os.path.getmtime(cert))
-    threading.Thread(target=srv.serve_forever, daemon=True, name="https").start()
-
-    def watch():
-        while True:
-            time.sleep(120)
-            try:
-                c, k = certs.ensure(TLS_DIR, own_hosts())
-                if os.path.getmtime(c) != _tls["mtime"]:
-                    ctx.load_cert_chain(c, k)
-                    _tls["mtime"] = os.path.getmtime(c)
-                    print("HTTPS: a new certificate for the Pi's addresses", flush=True)
-            except Exception as e:
-                print("HTTPS: the certificate:", e, flush=True)
-    threading.Thread(target=watch, daemon=True, name="https-cert").start()
-
-
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="The Pi's phone control panel")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=80)
-    ap.add_argument("--https-port", type=int, default=443, help="the same over HTTPS, for the Sight page (0: none)")
     a = ap.parse_args()
     os.makedirs(PHOTOS, exist_ok=True)
-    if a.https_port:
-        start_https(a.host, a.https_port)
     try:
         from waitress import serve
         serve(app, host=a.host, port=a.port, threads=6)

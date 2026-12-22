@@ -1,14 +1,14 @@
-# radio_panel.py - the phone panel's Radio tab (tramper_pi.py registers it): the radio's firmware and its codeplug.
+# radio_panel.py - the phone panel's Radio tab (tropo_pi.py registers it): the radio's firmware and its codeplug.
 #
 #   Firmware  the builds the Pi keeps (fw_store.py: fetched from GitHub by themselves whenever the Pi has the internet),
-#             the one on the radio, Check now, and Install: through stub entry while the radio runs Tramper Nav Basic
+#             the one on the radio, Check now, and Install: through stub entry while the radio runs Tropo
 #             (no keys to hold; the codeplug, the settings and the codec stay), or through the radio's update mode
 #             (PTT and SK1 at power-on) with the codec made from your stock firmware file, which stays on the Pi
 #   Codeplug  the backups (codeplug_store.py; the bridge makes them by itself, radio_link.py), Back up now, Download and
 #             Restore
 #   Editing   the Pi's own codeplug editor (codeplug_edit.py, /api/cpedit): a working copy of the newest backup,
 #             edited record by record, then written to the radio after a backup, all but the codeplug settings area
-#             (the radio's own settings, as the ballistics calculator's, stay as the radio has them)
+#             (the radio's own settings, as its weather sources and sound tones, stay as the radio has them)
 #   Editor    RadioFoundry's Codeplug Editor from the newest build, at /editor/codeplug/, with pi_link.js: its link to
 #             the radio is the Pi's programming cable (/api/link/*), so it runs in Safari on a phone
 #   Repeaters NZART's repeater maps, and Band plans its 2 m / 70 cm band plan (nzart_store.py keeps them on the Pi)
@@ -20,7 +20,7 @@
 #             maps' own), loaded through the programming cable with the build's topo_write.py: Check, Load (about 20
 #             minutes; a load stopped part way goes on from there), Remove
 #
-# One thing has the programming cable at a time: the bridge (kestrel-bridge.service: weather, the GPS copy, packet and
+# One thing has the programming cable at a time: the bridge (tropo-bridge.service: weather, the GPS copy, packet and
 # SSTV through the radio), a job here (radio_tools.py, its own process), or the editor. A job or the editor stops the
 # bridge and starts it again when done. The editor lets the cable go after LINK_IDLE_S without a request, or when its
 # page closes.
@@ -45,14 +45,14 @@ import fw_store        # noqa: E402
 import nzart_store     # noqa: E402
 import radio_link      # noqa: E402
 
-BRIDGE_UNIT = "kestrel-bridge.service"
-BRIDGE_STATUS = os.environ.get("KESTREL_STATUS", "/run/kestrel-bridge/status.json")
+BRIDGE_UNIT = "tropo-bridge.service"
+BRIDGE_STATUS = os.environ.get("KESTREL_STATUS", "/run/tropo-bridge/status.json")
 STOCK_DIR = os.path.join(fw_store.ROOT, "stock")
 STOCK_FILE = os.path.join(STOCK_DIR, "stock.bin")
 STOCK_INFO = os.path.join(STOCK_DIR, "stock.json")
 JOB_TIMEOUT_S = 900                 # the longest a radio job may take (update mode: 2 min waiting, then the writing)
 TOPO_TIMEOUT_S = 3600               # ... but the contour map's load: about 20 minutes, an hour at most
-MAPS = os.environ.get("TRAMPER_MAPS", os.path.join(HERE, "maps"))
+MAPS = os.environ.get("TROPO_MAPS", os.path.join(HERE, "maps"))
 TOPO_FILE = os.path.join(MAPS, "north-island.topo")
 TOPO_STATE = os.path.join(fw_store.ROOT, "topo.json")
 LINK_IDLE_S = 90.0                  # the editor's cable back to the bridge after this long without a request
@@ -64,12 +64,12 @@ bp = Blueprint("radio", __name__)
 
 @bp.before_request
 def from_the_panel_only():
-    """An install, a restore or the editor's cable only from the Pi's own pages: they send X-Tramper, which a page from
+    """An install, a restore or the editor's cable only from the Pi's own pages: they send X-Tropo, which a page from
     anywhere else can only send after asking the Pi (CORS), and the Pi never agrees. The page closing (a beacon, which
     can't carry it) only gives the cable back"""
     if request.method in ("POST", "DELETE") and request.path != "/api/link/close" and \
-            request.headers.get("X-Tramper") != "1":
-        return jsonify(ok=False, error="Only from the Kerchunk panel"), 403
+            request.headers.get("X-Tropo") != "1":
+        return jsonify(ok=False, error="Only from the Tropo Pi panel"), 403
     return None
 
 
@@ -282,7 +282,7 @@ def tool(job, *args, timeout=JOB_TIMEOUT_S):
     """radio_tools.py with the newest build's tools; its lines into the job. Returns its result"""
     tools = fw_store.tools_dir()
     if tools is None:
-        raise JobError("The Pi has no Tramper Nav Basic build yet: connect it to the internet and tap Check now")
+        raise JobError("The Pi has no Tropo build yet: connect it to the internet and tap Check now")
     cmd = [sys.executable, "-I", os.path.join(HERE, "radio_tools.py"), "--tools", tools] + [str(a) for a in args]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
     timer = threading.Timer(timeout, p.kill)
@@ -326,7 +326,7 @@ def backup(job, port, reason, uid=None):
     last) is the cache, so only the blocks that changed are read"""
     uid = uid or (radio_seen() or {}).get("id")
     cache = codeplug_store.newest_image(uid) if uid else None
-    with tempfile.TemporaryDirectory(prefix="tramper-cp-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="tropo-cp-") as tmp:
         args = ["--port", port, "backup", "--out", os.path.join(tmp, "now.bin")]
         if cache is not None:
             with open(os.path.join(tmp, "cache.bin"), "wb") as f:
@@ -360,7 +360,7 @@ def job_restore(uid, bid):
             before, _ = backup(job, port, "before a restore")
             if before["uid"] != uid:
                 raise JobError("The radio on the cable isn't the one this backup is from")
-            with tempfile.TemporaryDirectory(prefix="tramper-cp-") as tmp:
+            with tempfile.TemporaryDirectory(prefix="tropo-cp-") as tmp:
                 path = os.path.join(tmp, "restore.bin")
                 with open(path, "wb") as f:
                     f.write(img)
@@ -1009,7 +1009,7 @@ def api_codeplug_delete(uid, bid):
 # A working copy of the radio's newest backup, changed record by record from the panel, then written to the radio as
 # a restore is, after a backup: unless asked to, not over a codeplug that changed on the radio since the edits began.
 # The codeplug settings area is the radio's: the editor never edits it, and the radio changes it whenever one of its
-# own settings changes (the ballistics calculator's often, from its keys or the Ballistics settings page). So a write
+# own settings changes (from its keys, often). So a write
 # leaves the area as the radio has it, and a change there since the edits began doesn't stop the write
 cpedit_lock = threading.Lock()
 
@@ -1136,10 +1136,10 @@ def job_cpwrite(uid, force):
                                "another editor). Write anyway to put yours on it, or discard your edits and start "
                                "again from the radio's", code="changed")
             if kept:
-                job.log("The radio's own settings (the ballistics calculator's and the like) changed since your edits "
+                job.log("The radio's own settings (its weather sources, sound tones and the like) changed since your edits "
                         "began: they stay as the radio has them")
             job.step = "Writing your edits"
-            with tempfile.TemporaryDirectory(prefix="tramper-cp-") as tmp:
+            with tempfile.TemporaryDirectory(prefix="tropo-cp-") as tmp:
                 path = os.path.join(tmp, "edited.bin")
                 with open(path, "wb") as f:
                     f.write(img)

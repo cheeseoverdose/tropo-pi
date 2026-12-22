@@ -47,7 +47,7 @@ class Radio:
         self.dgram.tick()
         self.seen.append(cmd)
         if cmd == radio_link.PING:
-            return b"tramper"
+            return b"tropo"
         if cmd == radio_link.VERSION:
             return ("board=DM-32UV\ngit=abc123\nfeatures=%s\n" % self.features).encode()
         if cmd == radio_link.INFO_CHIP:

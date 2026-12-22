@@ -31,7 +31,7 @@ class Radio(fake.FakeRadio):
     def request(self, cmd, payload=b"", timeout=None):
         self.tick()                         # the radio's own time: its queue, its message's tries
         if cmd == radio_link.PING:
-            return b"tramper"
+            return b"tropo"
         if cmd == radio_link.VERSION:
             return b"board=DM-32UV\ngit=abc123\n"
         if cmd == radio_link.INFO_CHIP:

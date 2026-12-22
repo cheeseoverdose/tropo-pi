@@ -70,7 +70,7 @@ MAGIC = b"MAIL"
 VERSION = 1
 HELLO, LIST, PIECE, OVER, BYE = b"H", b"L", b"P", b"O", b"B"
 NOTHING_MORE, NO_PIECES, LAST = 1, 2, 4     # an O's flags
-FORMAT_AT = "github.com/cheeseoverdose/kerchunk pi/README.md#mail"
+FORMAT_AT = "github.com/cheeseoverdose/tropo-pi pi/README.md#mail"
 TURN_S = 20.0               # a turn's pieces on the air, at most: the other side reports on them before more go
 WAIT_S = 12.0               # after our turn, the other side's first frame comes within this, or ours goes again
 QUIET_S = 5.0               # their turn's last frame was due this long ago, and no O: their turn is over
@@ -660,7 +660,7 @@ class Service:
         hello = {"out": man, "want": _nums(self.store.get("want", []), 20), "rest": _nums(self.store.get("rest", []), 5),
                  "got": [g for g in self.store.get("last_got", []) if isinstance(g, list)][:MAX_EMAILS],
                  "budget": s.budget}
-        text = "Kerchunk mail check-in, %s to %s%s. Format: %s" % (
+        text = "Tropo Pi mail check-in, %s to %s%s. Format: %s" % (
             ax25.call_text(*me), ax25.call_text(*peer), " through %s" % ax25.call_text(*via[0][:2]) if via else "",
             FORMAT_AT)
         s.last_turn = _parts(HELLO, text, hello) + [(OVER, bytes([0 if man else NOTHING_MORE, 0]))]
@@ -847,7 +847,7 @@ class Service:
         s.results = [[r["num"], r["box"], (r["error"] or "")[:100]] for r in db.execute(
             "SELECT num, box, error FROM msgs WHERE box IN ('mailed', 'failed') AND reported = 0 AND ref LIKE ? "
             "ORDER BY id LIMIT 20", ("field:%s:%%" % call,))]
-        text = "Kerchunk mail, the home station answering %s. Format: %s" % (call, FORMAT_AT)
+        text = "Tropo Pi mail, the home station answering %s. Format: %s" % (call, FORMAT_AT)
         s.list_frames = _parts(LIST, text, {
             "send": [[o.num, len(o.blob), o.crc, o.who, o.subject] for o in s.out.values()],
             "have": [i.num for i in s.inn.values() if i.done], "wait": waiting, "held": held,

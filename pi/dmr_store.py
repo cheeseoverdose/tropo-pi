@@ -1,6 +1,6 @@
-# dmr_store.py - DMR data as the Pi keeps it, between the cable's owner (kestrel_serial_bridge.py, whose radio thread
-# runs dmr_link.py through radio_dgram.py) and the phone panel (tramper_pi.py): one SQLite file,
-# /var/lib/tramper-pi/dmr/dmr.db, that both open. The files sent and received are beside it, in files/.
+# dmr_store.py - DMR data as the Pi keeps it, between the cable's owner (tropo_bridge.py, whose radio thread
+# runs dmr_link.py through radio_dgram.py) and the phone panel (tropo_pi.py): one SQLite file,
+# /var/lib/tropo-pi/dmr/dmr.db, that both open. The files sent and received are beside it, in files/.
 #
 #   msgs   the messages and files, ours and those heard. Ours: "queued" (waiting for the radio), "sending" (its
 #          pieces are going: done of pieces acknowledged by the other radio), "acked" (the other radio acknowledged
@@ -19,8 +19,8 @@ import re
 import sqlite3
 import time
 
-DEFAULT_DIR = os.environ.get("TRAMPER_DMR_DIR") or os.path.join(
-    os.environ.get("TRAMPER_PI_DATA") or os.environ.get("TRAMPER_DATA") or "/var/lib/tramper-pi", "dmr")
+DEFAULT_DIR = os.environ.get("TROPO_DMR_DIR") or os.path.join(
+    os.environ.get("TROPO_PI_DATA") or os.environ.get("TROPO_DATA") or "/var/lib/tropo-pi", "dmr")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS msgs (id INTEGER PRIMARY KEY, t REAL NOT NULL, dir TEXT NOT NULL, peer INTEGER NOT NULL,
   call TEXT, kind TEXT NOT NULL, text TEXT, name TEXT, bytes INTEGER DEFAULT 0, orig INTEGER DEFAULT 0, file TEXT,

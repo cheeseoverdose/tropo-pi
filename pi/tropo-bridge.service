@@ -1,0 +1,24 @@
+# /etc/systemd/system/tropo-bridge.service - the programming cable's owner, started at boot (install.sh puts it
+# here): the Kestrel DROP's weather to the radio, the radio's tracks, waypoints and courses copied to the Pi, and
+# packet radio, APRS, DMR data, the 70 cm link, mail check-ins, SSTV and voice memos through the radio.
+# Logs: journalctl -u tropo-bridge -f
+[Unit]
+Description=Tropo Pi's bridge: the DM-32UV's programming cable and the Kestrel DROP's weather
+After=bluetooth.service
+Wants=bluetooth.service
+
+[Service]
+ExecStartPre=-/usr/sbin/rfkill unblock bluetooth
+ExecStartPre=-/usr/bin/bluetoothctl power on
+ExecStart=/usr/bin/python3 /opt/tropo-pi/tropo_bridge.py
+# /run/tropo-bridge/status.json: what it is doing, for the phone panel (tropo-pi.service);
+# /var/lib/tropo-pi/gps: the GPS copy; /var/lib/tropo-pi/packet, /var/lib/tropo-pi/dmr and /var/lib/tropo-pi/link:
+# packet radio's, DMR data's and the 70 cm link's stores (the panel's too)
+RuntimeDirectory=tropo-bridge
+StateDirectory=tropo-pi
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

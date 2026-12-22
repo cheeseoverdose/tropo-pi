@@ -77,7 +77,7 @@ class VoiceRadio:
 
     def request(self, cmd, payload=b"", timeout=None):
         if cmd == radio_link.PING:
-            return b"tramper"
+            return b"tropo"
         if cmd == radio_link.VERSION:
             return ("board=DM-32UV\ngit=abc123\nfeatures=%s\n" % self.features).encode()
         if cmd == radio_link.INFO_CHIP:
@@ -252,8 +252,8 @@ class TestSending(unittest.TestCase):
         """The channel the radio is on, its callsign, its firmware: said in words, nothing sent"""
         cases = [(VoiceRadio(channel_why=10), "The channel isn't in an amateur band"),
                  (VoiceRadio(refuse=[11, 0]), "The radio has no callsign set (its name)"),
-                 (VoiceRadio(features="FM,DEBUGLINK"), "The radio's firmware can't play memos: update Tramper Nav "
-                                                       "Basic (More > Firmware)")]
+                 (VoiceRadio(features="FM,DEBUGLINK"), "The radio's firmware can't play memos: update Tropo "
+                                                       "(More > Firmware)")]
         for radio, error in cases:
             rl = self.link(radio)
             mid = self.job(1.0)

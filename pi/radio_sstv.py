@@ -1,4 +1,4 @@
-# radio_sstv.py - SSTV through the radio's programming cable (Tramper Nav Basic firmware, its debug link command 0x2A),
+# radio_sstv.py - SSTV through the radio's programming cable (Tropo firmware, its debug link command 0x2A),
 # with Tools > SSTV open on the radio: radio_link.py's thread uses these.
 #
 #   Sending: the picture as the radio's transmitter takes it from a computer. BEGIN's reply lists the mode's scans in

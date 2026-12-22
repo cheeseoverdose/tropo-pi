@@ -1,5 +1,5 @@
 # radio_dgram.py - DMR data through the programming cable, for radio_link.py (the cable's one owner): the firmware's
-# DGRAM command (Tramper Nav Basic's data mode: docs/spec/debuglink.md 3.35 and docs/spec/host-dgram.md) and the driver
+# DGRAM command (Tropo's data mode: docs/spec/debuglink.md 3.35 and docs/spec/host-dgram.md) and the driver
 # that runs dmr_link.py on it.
 #
 # In data mode the radio is the Pi's DMR data modem on the DMR channel it is on: a datagram handed to it goes to the
@@ -230,7 +230,7 @@ class Driver:
             if self.radio is None:
                 raise ValueError("The radio isn't answering on the programming cable")
             if self.supported is False:
-                raise ValueError("The radio's firmware has no DMR data: update Tramper Nav Basic")
+                raise ValueError("The radio's firmware has no DMR data: update Tropo")
             if self.mail.busy() or self.mail_pending is not None:
                 raise ValueError("A check-in is under way")
             if self.mail.settings()["role"] != "field":

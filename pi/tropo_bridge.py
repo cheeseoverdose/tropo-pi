@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# kestrel_serial_bridge.py - Kestrel DROP D3 -> the radio's programming cable, from a
+# tropo_bridge.py - Kestrel DROP D3 -> the radio's programming cable, from a
 # Raspberry Pi (as a service: see install.sh) or a laptop (by hand).
 #
 # Reads the DROP over Bluetooth LE and sends its temperature, humidity, dew point
@@ -8,7 +8,7 @@
 #
 #     $WIMDA,29.887,I,1.0121,B,22.57,C,,C,59.39,,14.26,C,,T,,M,,N,,M*20
 #
-# Whenever the radio answers on the cable (Tramper Nav Basic firmware), it also copies
+# Whenever the radio answers on the cable (Tropo firmware), it also copies
 # the radio's track, waypoints and courses to the Pi (radio_link.py, gps_store.py):
 # only the points it doesn't have yet, each time the cable goes in. No DROP needed for that.
 # And it runs packet radio through the radio and its APRS messages (radio_packet.py,
@@ -17,9 +17,9 @@
 #
 # On the radio: Tools > APRS > KISS on USB OFF (then it only talks back when asked).
 #
-#   python3 kestrel_serial_bridge.py                 the first USB serial port it finds
-#   python3 kestrel_serial_bridge.py --port COM5     (Windows; /dev/ttyUSB0 on Linux)
-#   python3 kestrel_serial_bridge.py --dry-run       print the sentences, no cable
+#   python3 tropo_bridge.py                 the first USB serial port it finds
+#   python3 tropo_bridge.py --port COM5     (Windows; /dev/ttyUSB0 on Linux)
+#   python3 tropo_bridge.py --dry-run       print the sentences, no cable
 #
 # Needs bleak and pyserial: on Raspberry Pi OS "sudo apt install python3-bleak
 # python3-serial", elsewhere "pip install bleak pyserial". Close Kestrel LiNK on your
@@ -37,6 +37,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gps_store     # noqa: E402
 import dmr_store     # noqa: E402
+import link_store    # noqa: E402
 import packet_store  # noqa: E402
 import radio_link    # noqa: E402
 
@@ -58,9 +59,9 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
-# What the bridge is doing, for the Pi's phone panel (tramper_pi.py): a small JSON file in the service's runtime
+# What the bridge is doing, for the Pi's phone panel (tropo_pi.py): a small JSON file in the service's runtime
 # folder, rewritten on each change. Nothing is written where the folder doesn't exist (a laptop, --dry-run)
-STATUS_FILE = os.environ.get("KESTREL_STATUS", "/run/kestrel-bridge/status.json")
+STATUS_FILE = os.environ.get("KESTREL_STATUS", "/run/tropo-bridge/status.json")
 _status = {}
 _status_lock = threading.Lock()     # the DROP's loop and the radio's thread both report
 
@@ -204,32 +205,36 @@ async def session(client, radio, led, every):
 
 async def main():
     ap = argparse.ArgumentParser(description="Kestrel DROP D3 to the radio's programming cable")
-    ap.add_argument("--port", help="the cable's serial port (default: the one tramper-usb chose, else the first USB "
+    ap.add_argument("--port", help="the cable's serial port (default: the one tropo-usb chose, else the first USB "
                                    "serial port)")
     ap.add_argument("--address", help="the DROP's Bluetooth address, to pick one DROP of several")
     ap.add_argument("--every", type=float, default=15.0, help="seconds between readings (default 15)")
     ap.add_argument("--dry-run", action="store_true", help="print the sentences, send nothing")
     ap.add_argument("--gps-db", default=None,
-                    help="where the radio's GPS copy goes (default: /var/lib/tramper-pi/gps/gps.db on the Pi, "
-                         "else tramper-gps.db here)")
+                    help="where the radio's GPS copy goes (default: /var/lib/tropo-pi/gps/gps.db on the Pi, "
+                         "else tropo-gps.db here)")
     ap.add_argument("--packet-db", default=None,
-                    help="packet radio's store (default: /var/lib/tramper-pi/packet/packet.db on the Pi, else "
-                         "tramper-packet.db here)")
+                    help="packet radio's store (default: /var/lib/tropo-pi/packet/packet.db on the Pi, else "
+                         "tropo-packet.db here)")
     ap.add_argument("--no-packet", action="store_true", help="no packet radio or APRS messages")
     ap.add_argument("--dmr-dir", default=None,
-                    help="DMR data's store (default: /var/lib/tramper-pi/dmr on the Pi, else tramper-dmr here)")
+                    help="DMR data's store (default: /var/lib/tropo-pi/dmr on the Pi, else tropo-dmr here)")
     ap.add_argument("--no-dmr", action="store_true", help="no DMR data")
+    ap.add_argument("--link-dir", default=None,
+                    help="the 70 cm link's store (default: /var/lib/tropo-pi/link on the Pi, else tropo-link here)")
+    ap.add_argument("--no-link", action="store_true", help="no messages or files over the 70 cm link")
     ap.add_argument("--no-clock", action="store_true", help="leave the computer's clock alone")
     ap.add_argument("--no-drop", action="store_true", help="no Kestrel DROP: only the radio's GPS copy")
     a = ap.parse_args()
 
-    on_pi = os.path.isdir("/var/lib/tramper-pi")
-    db = a.gps_db or (gps_store.DEFAULT_PATH if on_pi else "tramper-gps.db")
+    on_pi = os.path.isdir("/var/lib/tropo-pi")
+    db = a.gps_db or (gps_store.DEFAULT_PATH if on_pi else "tropo-gps.db")
     pkt = None if a.no_packet else packet_store.Store(
-        a.packet_db or (packet_store.DEFAULT_PATH if on_pi else "tramper-packet.db"))
-    dmr = None if a.no_dmr else dmr_store.Store(a.dmr_dir or (dmr_store.DEFAULT_DIR if on_pi else "tramper-dmr"))
+        a.packet_db or (packet_store.DEFAULT_PATH if on_pi else "tropo-packet.db"))
+    dmr = None if a.no_dmr else dmr_store.Store(a.dmr_dir or (dmr_store.DEFAULT_DIR if on_pi else "tropo-dmr"))
+    lnk = None if a.no_link else link_store.Store(a.link_dir or (link_store.DEFAULT_DIR if on_pi else "tropo-link"))
     radio = radio_link.RadioLink(a.port, gps_store.Store(db), status, log, a.dry_run, clock=not a.no_clock,
-                                 packet_store=pkt, dmr_store=dmr)
+                                 packet_store=pkt, dmr_store=dmr, link_store=lnk)
     radio.start()
     led = Led()
     if a.no_drop:

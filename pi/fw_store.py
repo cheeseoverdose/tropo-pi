@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-# fw_store.py - the radio's firmware on the Pi: Tramper Nav Basic's builds, fetched by themselves from the firmware
+# fw_store.py - the radio's firmware on the Pi: Tropo's builds, fetched by themselves from the firmware
 # repository's GitHub releases whenever the Pi has the internet. Each push that builds clean is a release there
-# (tnb-<date>-<commit>): the DM-32UV image without the codec (the radio keeps its own), RadioFoundry's manifest for it,
+# (tropo-<date>-<commit>): the DM-32UV image without the codec (the radio keeps its own), RadioFoundry's manifest for it,
 # the RadioFoundry tools the Pi updates the radio and reads its codeplug with, and the Codeplug Editor the panel serves
 # to the phone. Every file is checked against the release's SHA256SUMS and the image against its manifest before it
 # is kept. The newest KEEP builds are kept, and the one on the radio too.
 #
-#   python3 fw_store.py fetch       what tramper-fw-fetch.timer runs: the newest build, if the Pi doesn't have it
+#   python3 fw_store.py fetch       what tropo-fw-fetch.timer runs: the newest build, if the Pi doesn't have it
 #   python3 fw_store.py list        the builds on the Pi
 #
 # The Pi trusts the releases of that repository as it trusts the install from GitHub (install.sh): the tools in them
@@ -25,14 +25,14 @@ import time
 import urllib.error
 import urllib.request
 
-DATA = os.environ.get("TRAMPER_PI_DATA") or os.environ.get("TRAMPER_DATA") or "/var/lib/tramper-pi"
+DATA = os.environ.get("TROPO_PI_DATA") or os.environ.get("TROPO_DATA") or "/var/lib/tropo-pi"
 ROOT = os.path.join(DATA, "firmware")
 RELEASES = os.path.join(ROOT, "releases")
 STATE = os.path.join(ROOT, "state.json")
-REPO = os.environ.get("TRAMPER_FW_REPO", "cheeseoverdose/tramper-nav-basic")
-API = os.environ.get("TRAMPER_FW_API", "https://api.github.com")
-BRIDGE_STATUS = os.environ.get("KESTREL_STATUS", "/run/kestrel-bridge/status.json")
-PREFIX = "tnb-"                 # the firmware workflow's release tags
+REPO = os.environ.get("TROPO_FW_REPO", "cheeseoverdose/tropo")
+API = os.environ.get("TROPO_FW_API", "https://api.github.com")
+BRIDGE_STATUS = os.environ.get("KESTREL_STATUS", "/run/tropo-bridge/status.json")
+PREFIX = "tropo-"                 # the firmware workflow's release tags
 BOARD = "dm32"
 KEEP = 5                        # the newest builds kept (and the one on the radio)
 ASSET_MAX = 24 << 20            # no file of a release is bigger than this
@@ -157,7 +157,7 @@ def radio_git():
 # --- From GitHub ---------------------------------------------------------------------------------------------------
 
 def _request(url, accept="application/vnd.github+json", etag=None):
-    headers = {"Accept": accept, "User-Agent": "tramper-pi"}
+    headers = {"Accept": accept, "User-Agent": "tropo-pi"}
     if etag:
         headers["If-None-Match"] = etag
     return urllib.request.Request(url, headers=headers)
@@ -283,7 +283,7 @@ def download(rel, log=log_print):
     except ValueError:
         raise FetchError("%s: the manifest isn't JSON" % tag)
     git = check_manifest(manifest, files[image_name], image_name)
-    tramper = manifest.get("tramper") or {}
+    tropo = manifest.get("tropo") or {}
 
     os.makedirs(RELEASES, exist_ok=True)
     tmp = os.path.join(ROOT, ".incoming-" + tag)
@@ -301,8 +301,8 @@ def download(rel, log=log_print):
             safe_extract(files[tools_name], os.path.join(tmp, "tools"), tools_name)
         if editor_name:
             safe_extract(files[editor_name], os.path.join(tmp, "editor"), editor_name)
-        info = {"tag": tag, "git": git, "subject": tramper.get("subject") or rel.get("name") or tag,
-                "committed": tramper.get("committed") or 0, "published": rel.get("published_at"),
+        info = {"tag": tag, "git": git, "subject": tropo.get("subject") or rel.get("name") or tag,
+                "committed": tropo.get("committed") or 0, "published": rel.get("published_at"),
                 "url": rel.get("html_url"), "file": image_name, "manifest": manifest_name,
                 "bytes": len(files[image_name]), "sha256": manifest["image"]["sha256"], "fetched": time.time(),
                 "tools": tools_name is not None, "editor": editor_name is not None}
@@ -363,7 +363,7 @@ def fetch(log=log_print, keep=KEEP):
             found = builds(listed)
             if not found:
                 _update_state(checked=now, ok=True, error=None, etag=etag, latest=None)
-                log("No Tramper Nav Basic builds released yet")
+                log("No Tropo builds released yet")
                 return {"new": None, "latest": None, "error": None}
             newest = found[0]
             new = None
@@ -389,7 +389,7 @@ def fetch(log=log_print, keep=KEEP):
 
 def main(argv=None):
     import argparse
-    ap = argparse.ArgumentParser(description="Tramper Nav Basic's builds on the Pi")
+    ap = argparse.ArgumentParser(description="Tropo's builds on the Pi")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("fetch", help="get the newest build if the Pi doesn't have it")
     sub.add_parser("list", help="the builds on the Pi")

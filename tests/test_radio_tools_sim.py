@@ -6,8 +6,8 @@
 # topo_write.py against cpsSimTopo (a radio that draws contour lines): checked, loaded, loaded again (nothing to write),
 # refused over a DMR ID database that needs its room until asked, removed.
 #
-# Needs a Tramper Nav Basic checkout with cpsSim and cpsSimTopo built (make -C tests/host cpsSim cpsSimTopo):
-#   RFOUNDRY_CHECKOUT=../tramper-nav-basic python3 -m unittest discover -s tests
+# Needs a Tropo checkout with cpsSim and cpsSimTopo built (make -C tests/host cpsSim cpsSimTopo):
+#   RFOUNDRY_CHECKOUT=../tropo python3 -m unittest discover -s tests
 
 import json
 import os
@@ -31,7 +31,7 @@ TOPO = os.path.join(CHECKOUT, "tests", "data", "topo", "whakapapa.topo")
 
 
 def area(value):
-    """A valid codeplug settings area (docs/spec/codeplug-settings.md 2) holding the ballistics profile key"""
+    """A valid codeplug settings area (docs/spec/codeplug-settings.md 2) holding one key"""
     entries = struct.pack("<HH", 0x000A, len(value)) + value
     head = b"RFKV" + bytes([1, 16]) + struct.pack("<HI", len(entries), zlib.crc32(entries)) + bytes(4)
     return (head + entries).ljust(0x1000, b"\xff")
@@ -76,7 +76,7 @@ class TestRadioToolsSim(unittest.TestCase):
             self.assertEqual(end["result"]["moved"], 0, end)
             # a channel renamed in the backup, written back and compared, then read back
             name_at = 0x3790                    # channel 1's record in bank 0 (cps_client.channel_addr)
-            img[name_at:name_at + 16] = b"Kerchunk test".ljust(16, b"\xff")
+            img[name_at:name_at + 16] = b"Tropo Pi test".ljust(16, b"\xff")
             changed = os.path.join(tmp.name, "changed.bin")
             with open(changed, "wb") as f:
                 f.write(img)
@@ -86,7 +86,7 @@ class TestRadioToolsSim(unittest.TestCase):
             end, _ = tools("--port", radio.port, "backup", "--out", again, "--cache", first)
             with open(again, "rb") as f:
                 back = f.read()
-            self.assertEqual(back[name_at:name_at + 16], b"Kerchunk test".ljust(16, b"\xff"))
+            self.assertEqual(back[name_at:name_at + 16], b"Tropo Pi test".ljust(16, b"\xff"))
             self.assertEqual(end["result"]["moved"], 1)
         tmp.cleanup()
 
@@ -103,7 +103,7 @@ class TestRadioToolsSim(unittest.TestCase):
             self.assertIn("result", end, end)
             with open(path, "rb") as f:
                 img = bytearray(f.read())
-            # A plain restore: the area goes in (the ballistics profile key, as the radio would have saved it)
+            # A plain restore: the area goes in (a key of the radio's, as it would have saved it)
             radios = area(b"\x03\x01\x64\x00")
             img[lo:hi] = radios
             self.restore(radio, path, img)

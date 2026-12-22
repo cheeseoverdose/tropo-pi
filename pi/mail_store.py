@@ -1,5 +1,5 @@
-# mail_store.py - mail as the Pi keeps it: one SQLite file, /var/lib/tramper-pi/mail/mail.db, shared by the phone panel
-# (tramper_pi.py), the radio's side (mail_link.py in the bridge) and, at home, the mailbox's side (mail_home.py).
+# mail_store.py - mail as the Pi keeps it: one SQLite file, /var/lib/tropo-pi/mail/mail.db, shared by the phone panel
+# (tropo_pi.py), the radio's side (mail_link.py in the bridge) and, at home, the mailbox's side (mail_home.py).
 # Attachments are files beside it, in files/<email>/.
 #
 #   msgs      the emails. In the field: "draft" (being written), "out" (waiting for the next check-in), "sent" (went to
@@ -24,8 +24,8 @@ import time
 
 import mail_format as mf
 
-DEFAULT_DIR = os.environ.get("TRAMPER_MAIL_DIR") or os.path.join(
-    os.environ.get("TRAMPER_PI_DATA") or os.environ.get("TRAMPER_DATA") or "/var/lib/tramper-pi", "mail")
+DEFAULT_DIR = os.environ.get("TROPO_MAIL_DIR") or os.path.join(
+    os.environ.get("TROPO_PI_DATA") or os.environ.get("TROPO_DATA") or "/var/lib/tropo-pi", "mail")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS msgs (id INTEGER PRIMARY KEY, box TEXT NOT NULL, t REAL NOT NULL, t_box REAL NOT NULL,
   frm TEXT, name TEXT, rcpt TEXT, subject TEXT, body TEXT, rest TEXT, more INTEGER DEFAULT 0, atts TEXT, notes TEXT,

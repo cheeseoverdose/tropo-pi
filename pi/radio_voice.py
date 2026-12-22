@@ -1,4 +1,4 @@
-# radio_voice.py - voice memos on FM through the radio's programming cable (Tramper Nav Basic firmware, its debug link
+# radio_voice.py - voice memos on FM through the radio's programming cable (Tropo firmware, its debug link
 # command 0x2C VOICE): radio_link.py's thread uses these.
 #
 #   The recording is made ready for FM here: 6 kHz, the voice band, a little compression so it carries, its peaks at

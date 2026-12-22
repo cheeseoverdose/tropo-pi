@@ -1,8 +1,8 @@
 # test_radio_aprs.py - the radio's own APRS beacon sent from the Pi's APRS page (pi/radio_aprs.py, through
-# radio_packet.py's driver and tramper_pi.py's route): the radio's APRS state read for the page (its GET_VIEW sections),
+# radio_packet.py's driver and tropo_pi.py's route): the radio's APRS state read for the page (its GET_VIEW sections),
 # the SSID and the weather set before Send now, nothing sent off New Zealand's APRS frequency or while the radio can't,
 # and how the beacon went (sent, a busy channel, failed) by the radio's counters. A stand-in radio answers as
-# Tramper Nav Basic's debug link does (docs/spec/debuglink.md 3.7, 3.16).
+# Tropo's debug link does (docs/spec/debuglink.md 3.7, 3.16).
 #
 #   python3 -m pytest tests/test_radio_aprs.py
 
@@ -189,7 +189,7 @@ class TestControl(Bench):
         self.assertEqual((self.status["aprs_radio"]["wx"], self.status["aprs_radio"]["wx_settable"]), (None, False))
         self.beacon(ssid=7, wx="off")
         self.assertEqual(self.result()["state"], "refused")
-        self.assertIn("update Tramper Nav Basic", self.result()["error"])
+        self.assertIn("update Tropo", self.result()["error"])
         self.beacon(ssid=7, wx=None)
         self.run_for(3)
         self.assertEqual(self.result()["state"], "sent")
@@ -239,13 +239,13 @@ class TestDriverAndRoute(unittest.TestCase):
         drv = radio_packet.Driver(request, store, status.update, lambda *a: None, now=clock.now, link_error=LinkError,
                                   no_answer=NoAnswer, kiss_port=0, wall=clock.now)
         drv.reset("radio-1")
-        os.environ["TRAMPER_PI_DATA"] = tmp.name
-        import tramper_pi
-        saved = (tramper_pi.PACKET_DB, tramper_pi._pkt["db"], tramper_pi.BRIDGE_STATUS)
+        os.environ["TROPO_PI_DATA"] = tmp.name
+        import tropo_pi
+        saved = (tropo_pi.PACKET_DB, tropo_pi._pkt["db"], tropo_pi.BRIDGE_STATUS)
         try:
-            tramper_pi.PACKET_DB, tramper_pi._pkt["db"] = os.path.join(tmp.name, "packet.db"), None
-            c = tramper_pi.app.test_client()
-            h = {"X-Tramper": "1"}
+            tropo_pi.PACKET_DB, tropo_pi._pkt["db"] = os.path.join(tmp.name, "packet.db"), None
+            c = tropo_pi.app.test_client()
+            h = {"X-Tropo": "1"}
             self.assertEqual(c.post("/api/aprs/beacon", json={"ssid": 16}, headers=h, base_url="http://localhost").status_code, 400)
             self.assertEqual(c.post("/api/aprs/beacon", json={"wx": "maybe"}, headers=h, base_url="http://localhost").status_code, 400)
             self.assertEqual(c.post("/api/aprs/beacon", json={"ssid": 9}, base_url="http://localhost").status_code, 403)
@@ -260,17 +260,17 @@ class TestDriverAndRoute(unittest.TestCase):
             self.assertEqual(radio.sets, [("ssid", 9), ("wx", 2)])
             self.assertEqual((radio.sends, status["aprs_beacon"]["state"]), (1, "sent"))
             # The page reads it with the packet status
-            tramper_pi.BRIDGE_STATUS = os.path.join(tmp.name, "status.json")
-            tramper_pi._bridge_cache = (0.0, None)
-            with open(tramper_pi.BRIDGE_STATUS, "w") as f:
+            tropo_pi.BRIDGE_STATUS = os.path.join(tmp.name, "status.json")
+            tropo_pi._bridge_cache = (0.0, None)
+            with open(tropo_pi.BRIDGE_STATUS, "w") as f:
                 json.dump(status, f)
             j = c.get("/api/packet", base_url="http://localhost").get_json()
             self.assertEqual((j["aprs_radio"]["ssid"], j["aprs_radio"]["wx"], j["aprs_beacon"]["state"]), (9, "station", "sent"))
         finally:
-            if tramper_pi._pkt["db"] is not None:
-                tramper_pi._pkt["db"].close()
-            tramper_pi.PACKET_DB, tramper_pi._pkt["db"], tramper_pi.BRIDGE_STATUS = saved
-            tramper_pi._bridge_cache = (0.0, None)
+            if tropo_pi._pkt["db"] is not None:
+                tropo_pi._pkt["db"].close()
+            tropo_pi.PACKET_DB, tropo_pi._pkt["db"], tropo_pi.BRIDGE_STATUS = saved
+            tropo_pi._bridge_cache = (0.0, None)
 
 
 if __name__ == "__main__":

@@ -3,9 +3,9 @@
 # Chromium, reading and writing a simulated DM-32UV (fake_radio.py: RadioFoundry's cpsSim on a pseudo-terminal) through
 # the Pi's link: no Web Serial, the radio on the Pi's cable. The cable goes back to the bridge when the page closes.
 #
-# Needs a Tramper Nav Basic checkout with cpsSim built, the editor as the site builds it (python3 site/build.py: its
+# Needs a Tropo checkout with cpsSim built, the editor as the site builds it (python3 site/build.py: its
 # folder, with codeplug/index.html), and Python's playwright with Chromium:
-#   RFOUNDRY_CHECKOUT=../tramper-nav-basic RFOUNDRY_EDITOR=../tramper-nav-basic/build/site \
+#   RFOUNDRY_CHECKOUT=../tropo RFOUNDRY_EDITOR=../tropo/build/site \
 #       python3 -m unittest tests.test_editor_e2e
 
 import json
@@ -37,7 +37,7 @@ class TestEditorThroughThePi(unittest.TestCase):
         import codeplug_store
         import fw_store
         import radio_panel
-        import tramper_pi
+        import tropo_pi
         from fake_radio import FakeRadio
         from werkzeug.serving import make_server
 
@@ -47,12 +47,12 @@ class TestEditorThroughThePi(unittest.TestCase):
         fw_store.STATE = os.path.join(fw_store.ROOT, "state.json")
         fw_store.BRIDGE_STATUS = radio_panel.BRIDGE_STATUS = os.path.join(tmp.name, "status.json")
         codeplug_store.ROOT = os.path.join(tmp.name, "codeplug")
-        rel = os.path.join(fw_store.RELEASES, "tnb-20261217-test000")
+        rel = os.path.join(fw_store.RELEASES, "tropo-20261217-test000")
         os.makedirs(rel)
         os.symlink(os.path.abspath(CHECKOUT), os.path.join(rel, "tools"))
         os.symlink(os.path.abspath(EDITOR), os.path.join(rel, "editor"))
         with open(os.path.join(rel, "release.json"), "w") as f:
-            json.dump({"tag": "tnb-20261217-test000", "git": "b0c7aef5", "file": "x.bin", "manifest": "x.json",
+            json.dump({"tag": "tropo-20261217-test000", "git": "b0c7aef5", "file": "x.bin", "manifest": "x.json",
                        "committed": 1765000000, "bytes": 1, "subject": "test"}, f)
         dump = os.path.join(tmp.name, "flash.bin")
         radio = FakeRadio(CPSSIM, args=("--populate", "--dump", dump))
@@ -61,7 +61,7 @@ class TestEditorThroughThePi(unittest.TestCase):
         radio_panel.bridge_active = lambda: True
         radio_panel.bridge_ctl = bridge.append
         radio_panel.radio_link.find_port = lambda: radio.port
-        server = make_server("127.0.0.1", 0, tramper_pi.app, threaded=True)
+        server = make_server("127.0.0.1", 0, tropo_pi.app, threaded=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = "http://localhost:%d/editor/codeplug/" % server.server_port
         errors = []
@@ -80,9 +80,9 @@ class TestEditorThroughThePi(unittest.TestCase):
                 self.assertIsNotNone(radio_panel.link.session)
                 # a channel renamed in the grid's form, written to the radio through the Pi
                 page.locator("tr", has_text="Sim 40").get_by_role("button", name="Edit").click()
-                page.locator("#f-name").fill("Tramper 40")
+                page.locator("#f-name").fill("Tropo 40")
                 page.get_by_role("button", name="Save", exact=True).last.click()
-                page.get_by_text("Tramper 40").first.wait_for(timeout=10000)
+                page.get_by_text("Tropo 40").first.wait_for(timeout=10000)
                 page.get_by_role("button", name="Write to Radio").first.click()
                 page.get_by_role("dialog").get_by_role("button", name="Write to Radio").click()
                 page.get_by_text("now holds this codeplug", exact=False).first.wait_for(timeout=120000)
@@ -96,7 +96,7 @@ class TestEditorThroughThePi(unittest.TestCase):
                 browser.close()
             radio.close()                   # cpsSim leaves its flash in dump
             with open(dump, "rb") as f:
-                self.assertIn(b"Tramper 40", f.read())
+                self.assertIn(b"Tropo 40", f.read())
         finally:
             server.shutdown()
             radio_panel.link.close()

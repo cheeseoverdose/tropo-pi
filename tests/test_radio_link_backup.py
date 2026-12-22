@@ -25,7 +25,7 @@ class Link:
 
     def request(self, cmd, payload=b"", timeout=None):
         if cmd == radio_link.PING:
-            return b"tramper"
+            return b"tropo"
         if cmd == radio_link.VERSION:
             return b"board=DM-32UV\ngit=b0c7aef5\nfeatures=" + self.features + b"\n"
         if cmd == radio_link.INFO_CHIP:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # sstv_rx.py - colour SSTV receiver for the Pi: listens to the radio's speaker through the USB sound card and the
-# APRS-K1 cable, and keeps every picture it hears, in colour, for the phone panel (tramper_pi.py shows them, live while
+# APRS-K1 cable, and keeps every picture it hears, in colour, for the phone panel (tropo_pi.py shows them, live while
 # they come in).
 #
 # Modes: Robot 36 and 72, Martin 1 and 2, Scottie 1, 2 and DX, PD 50, 90, 120 and 180, found by their VIS header.
@@ -453,9 +453,9 @@ def resample(pcm, rate, to=IN_RATE):
 
 # --- Files: the received pictures, and what the panel reads -------------------------------------------------------
 
-DATA = os.environ.get("TRAMPER_DATA", "/var/lib/tramper-pi")
-RUN = os.environ.get("SSTV_RUN", "/run/sstv-rx")
-TX_FLAG = "/run/tramper-pi/sending"     # tramper_pi.py's sender, while it sends: our own picture isn't one heard
+DATA = os.environ.get("TROPO_DATA", "/var/lib/tropo-pi")
+RUN = os.environ.get("SSTV_RUN", "/run/tropo-sstv")
+TX_FLAG = "/run/tropo-pi/sending"     # tropo_pi.py's sender, while it sends: our own picture isn't one heard
 
 
 class Keeper:
@@ -536,7 +536,7 @@ class Keeper:
 
 
 def sound_card():
-    """The USB sound card's ALSA number: the one tramper-usb chose (usb_choice.py: a Pi with other radios' sound cards
+    """The USB sound card's ALSA number: the one tropo-usb chose (usb_choice.py: a Pi with other radios' sound cards
     on USB too, which this leaves alone), else the first card that isn't the Pi's own audio or HDMI"""
     try:
         with open(ASOUND_CARDS) as f:
@@ -544,7 +544,7 @@ def sound_card():
     except OSError:
         return None
     import usb_choice
-    want = usb_choice.chosen("TRAMPER_SOUND")
+    want = usb_choice.chosen("TROPO_SOUND")
     for num, cid, name in re.findall(r"^\s*(\d+)\s+\[([^\]]*)\]:\s*(.*)$", text, re.M):
         if want is not None:
             if cid.strip() in want:

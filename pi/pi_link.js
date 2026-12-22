@@ -20,7 +20,7 @@
 		}
 
 		static async open() {
-			const r = await fetch("/api/link/open", { method: "POST", cache: "no-store", headers: { "X-Tramper": "1" } });
+			const r = await fetch("/api/link/open", { method: "POST", cache: "no-store", headers: { "X-Tropo": "1" } });
 			const j = await r.json().catch(() => ({}));
 			if (!r.ok || !j.ok) throw new Error(j.error || `the Pi answered ${r.status}`);
 			const s = new PiStream(j.session);
@@ -68,7 +68,7 @@
 			try {
 				r = await fetch(`/api/link/tx?s=${this.sid}`, {
 					method: "POST", body: data, cache: "no-store",
-					headers: { "Content-Type": "application/octet-stream", "X-Tramper": "1" },
+					headers: { "Content-Type": "application/octet-stream", "X-Tropo": "1" },
 				});
 			} catch (e) {
 				throw lostError();
@@ -95,5 +95,5 @@
 		if (s && !s.closed && !s.lost) navigator.sendBeacon?.(`/api/link/close?s=${s.sid}`);
 	});
 
-	globalThis.RFOUNDRY_HOST_LINK = { name: "Kerchunk", open: () => PiStream.open() };
+	globalThis.RFOUNDRY_HOST_LINK = { name: "Tropo Pi", open: () => PiStream.open() };
 })();

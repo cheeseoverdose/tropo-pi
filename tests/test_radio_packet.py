@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # test_radio_packet.py - packet radio through the cable (pi/radio_packet.py) against a stand-in for the radio that
-# answers PKT as Tramper Nav Basic's docs/spec/debuglink.md 3.33 says: two Pis, each with its radio, the radios on one
+# answers PKT as Tropo's docs/spec/debuglink.md 3.33 says: two Pis, each with its radio, the radios on one
 # channel. Connect and talk, the mailbox, a busy radio queue, packet mode kept on and let go, the APRS messages list
 # copied and ours sent one at a time (delivered, failed, refused), marks read and deletes taken to the radio, firmware
 # without packet radio, KISS over TCP.

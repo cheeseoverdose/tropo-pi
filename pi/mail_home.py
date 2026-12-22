@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# mail_home.py - the home station's mailbox side (tramper-mail.service on the home Pi). Every few minutes it reads the
+# mail_home.py - the home station's mailbox side (tropo-mail.service on the home Pi). Every few minutes it reads the
 # radio's mailbox (Gmail, by IMAP with an app password), puts each new email through mail_filter.py (waiting for the
 # field, or held at home with the reason), and sends what the field wrote (SMTP), adding whoever it wrote to to the
 # approved list when the field asked. It does nothing until More > Mail makes this Pi the home station and has the
@@ -178,11 +178,11 @@ def fetch_new(store, st, password, connect=imap_connect):
 def outgoing(store, row, st):
     """A row the field sent, as the email that goes"""
     m = EmailMessage()
-    m["From"] = formataddr((st["name"] or "Kerchunk", st["address"]))
+    m["From"] = formataddr((st["name"] or "Tropo Pi", st["address"]))
     m["To"] = ", ".join(a for a in (row["rcpt"] or "").split(",") if a)
     m["Subject"] = re.sub(r"[\r\n]+", " ", row["subject"] or "") or "(no subject)"
     m["Date"] = formatdate(localtime=True)
-    m["Message-ID"] = make_msgid("tramper", st["address"].rpartition("@")[2] or None)
+    m["Message-ID"] = make_msgid("tropo", st["address"].rpartition("@")[2] or None)
     m.set_content((row["body"] or "") + foot(row["frm"] or "the field station", row["approve"]))
     for a in json.loads(row["atts"] or "[]"):
         try:

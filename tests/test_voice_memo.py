@@ -69,7 +69,7 @@ class TestFormat(unittest.TestCase):
         self.assertTrue(all(f.src == ("ZL1ABC", 7) and f.dst == ("ZL2XYZ", 0) and f.kind() == "UI" for f in fs))
         self.assertTrue(all(len(voice_memo.frame(o.src, o.dst, f.info)) <= 328 for f in fs))   # the radio's buffer
         h = voice_memo.parse(fs[0].info)
-        self.assertIn("Voice memo from ZL1ABC-7, 5.0 s, Codec2 1300. The format: github.com/cheeseoverdose/kerchunk",
+        self.assertIn("Voice memo from ZL1ABC-7, 5.0 s, Codec2 1300. The format: github.com/cheeseoverdose/tropo-pi",
                       h["note"])
         self.assertEqual(voice_memo.parse(fs[-1].info)["crc"], zlib.crc32(b"".join(o.chunks)))
         again = [voice_memo.parse(ax25.decode(x).info) for x in o.again([2, 0, 2])]
@@ -114,14 +114,14 @@ class TestAudio(unittest.TestCase):
 class TestTwoPis(Bench):
     def setUp(self):
         self.data = tempfile.TemporaryDirectory()
-        os.environ["TRAMPER_DATA"] = self.data.name
+        os.environ["TROPO_DATA"] = self.data.name
         super().setUp()
         self.both_on()
         self.until(lambda: self.a.drv.memos.call and self.b.drv.memos.call, 5)
 
     def tearDown(self):
         super().tearDown()
-        os.environ.pop("TRAMPER_DATA", None)
+        os.environ.pop("TROPO_DATA", None)
         self.data.cleanup()
 
     def memo(self, pi, peer, seconds=6.0, mode="1300"):

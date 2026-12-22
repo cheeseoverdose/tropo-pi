@@ -5,7 +5,7 @@
 // waypoints and position; on the APRS page the stations heard, their trails, a tap picking one. Drag to pan, pinch or
 // scroll to zoom, double-tap to zoom in.
 //
-// The files' formats are the firmware's (cheeseoverdose/tramper-nav-basic, docs/spec/navigate.md 7 and 9): the
+// The files' formats are the firmware's (cheeseoverdose/tropo, docs/spec/navigate.md 7 and 9): the
 // readers here do what its basemap.c and topo.c do, and tests/test_map_js.py checks them against what the radio's
 // readers give. The map is drawn on the NZTM2000 grid, as the Topo50 maps are, so the height map needs no turning.
 //
@@ -430,7 +430,7 @@ const lineClass = r => r <= 40 ? 3 : r <= 200 ? 2 : r <= 1000 ? 1 : 0;     // li
 const markClass = r => r <= 40 ? 3 : r <= 100 ? 2 : r <= 400 ? 1 : 0;      // peaks, huts, spot heights
 const contourEvery = r => r <= 8 ? 20 : r <= 16 ? 50 : r <= 32 ? 100 : r <= 64 ? 200 : 0;
 
-class TramperMap {
+class TropoMap {
   // opts: onNoFix() (the ◎ button with nothing to show), onPick(id or null) (a tap on a station, or off them),
   // key (where the view is kept between visits), bounds ([x0, y0, x1, y1]: where its middle may go)
   constructor(el, opts = {}) {
@@ -1056,7 +1056,7 @@ class TramperMap {
   }
 }
 
-TramperMap.lib = { grid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY };
-root.TramperMap = TramperMap;
-if (typeof module !== "undefined") module.exports = TramperMap;
+TropoMap.lib = { grid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY };
+root.TropoMap = TropoMap;
+if (typeof module !== "undefined") module.exports = TropoMap;
 })(typeof window !== "undefined" ? window : globalThis);

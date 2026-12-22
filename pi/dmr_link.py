@@ -1,5 +1,5 @@
 # dmr_link.py - messages and files between your two stations over DMR data, each one acknowledged. radio_dgram.py
-# hands this the datagrams the radio hears and takes the ones to send; the radio (Tramper Nav Basic's data mode) sends
+# hands this the datagrams the radio hears and takes the ones to send; the radio (Tropo's data mode) sends
 # each as confirmed data, so every datagram is acknowledged by the other radio or tried again, and says how it ended.
 # On top of that the other Pi answers with a receipt once it has the whole message or file, checked: the radio's
 # acknowledgment says the other radio has a piece, the receipt says the other station has all of it.
@@ -61,7 +61,7 @@ DUP_S = 600.0               # the same number from the same station within this:
 RX_IDLE_S = 180.0           # a file whose pieces stopped coming this long ago: given up
 RX_MAX = 4                  # files (and tests) coming in at once
 SPEED_PIECES = 10           # the speed test: 10 full datagrams, 5680 bytes, about 45 s at rate 1/2
-FILLER = b"KERCHUNK LINK TEST. "
+FILLER = b"TROPO PI LINK TEST. "
 CALL_RE = re.compile(r"^[A-Z0-9]{3,7}(-(\d|1[0-5]))?$")
 KIND_PHOTO, KIND_PACKED, KIND_PLAIN = "P", "Z", "B"
 MAIL = "E"                  # a datagram that carries a mail check-in's frame
