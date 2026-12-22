@@ -34,6 +34,7 @@ h3.grp { margin:4px 4px 8px; font-size:13px; font-weight:600; color:var(--dim); 
 button, .btn { appearance:none; border:0; border-radius:12px; background:#26303a; color:var(--fg); font:inherit; font-weight:600;
   padding:13px 16px; min-height:48px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 button.primary, .btn.primary { background:var(--accent); color:#0b1a0c; }
+a { color:var(--accent); }      /* a link with no colour of its own: the page's, not the browser's blue on dark */
 a.btn { text-decoration:none; }
 button.danger { background:#3a2222; color:#ffb4b0; }
 button:disabled { opacity:.45; }
@@ -55,6 +56,8 @@ button:disabled { opacity:.45; }
 .seg button.on { background:#2f4a31; outline:2px solid var(--accent); }
 .seg.three { grid-template-columns:repeat(3, 1fr); }
 .seg.five { grid-template-columns:repeat(5, 1fr); gap:6px; } .seg.five button { font-size:14px; padding:9px 2px; }
+/* ... on a narrow phone each tab as wide as its word, a size down: five equal ones ran off the side at 320 px */
+@media (max-width:360px) { .seg.five { grid-template-columns:repeat(5, auto); gap:4px; } .seg.five button { font-size:13px; padding:9px 1px; } }
 .ce-members > div { align-items:center; padding:7px 0; } .ce-mv { flex:none; display:flex; gap:4px; }
 .ce-mv button { min-height:34px; width:38px; padding:0; font-size:16px; }
 @media (max-width:999px) { #s-ce.ce-open #ce-side, #s-ce:not(.ce-open) #ce-pane { display:none; } }
@@ -993,7 +996,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <h2>The link's channel</h2>
     <div class="row" style="align-items:center">
       <button id="t-fdn" style="flex:none;min-width:64px" data-dm32 aria-label="12.5 kHz down">−</button>
-      <b class="big" id="t-hz" style="flex:1;text-align:center">–</b>
+      <b class="big" id="t-hz" style="flex:1;min-width:0;text-align:center;white-space:nowrap;font-size:clamp(18px,5.8vw,34px)">–</b>
       <button id="t-fup" style="flex:none;min-width:64px" data-dm32 aria-label="12.5 kHz up">+</button>
     </div>
     <p class="note" id="t-fnote"></p>
@@ -1120,7 +1123,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="hd"><h2 id="ce-title" style="margin:0">Codeplug</h2><span class="note" id="ce-id" style="margin:0"></span></div>
     <p class="note" id="ce-from" style="margin:6px 0 0"></p>
     <div class="big" id="ce-changes" style="font-size:19px;margin-top:8px"></div>
-    <p class="note dm32note">Writing needs the DM-32UV on the programming cable. Your changes keep here meanwhile.</p>
+    <p class="note dm32note">Writing needs the DM-32UV on the programming cable. Your changes are kept here meanwhile.</p>
     <div class="btns" id="ce-acts"><button class="primary" id="ce-write" data-dm32>Write to the radio</button><button class="danger" id="ce-discard">Discard changes</button></div>
     <div class="btns" id="ce-forcebox" hidden><button class="danger" id="ce-force" data-dm32>Write anyway</button></div>
     <div class="btns"><button data-go="s-cp">Backups</button><a class="btn" id="ce-rf" data-dm32 href="/editor/codeplug/" target="_blank" rel="noopener">RadioFoundry's editor</a></div>
@@ -2293,7 +2296,7 @@ function drawDm(j) {
     if (!st.call) { note = "The radio has no callsign, and every piece of data carries it: set it in Tools > APRS on the radio."; warn = true; }
     else if (!st.can_send) { note = (st.why || "This channel can't send data") + "."; warn = true; }
     else note = "Sending and hearing on the radio's channel, as " + st.call + " (DMR ID " + st.own_id + ").";
-    if (st.lost) note += " " + st.lost + " heard for this Pi were lost: it wasn't reading.";
+    if (st.lost) note += " " + st.lost + " heard for this Pi " + (st.lost === 1 ? "was" : "were") + " lost: it wasn't reading.";
     if (st.refused && st.can_send) { note += " " + st.refused + "."; warn = true; }
   }
   txt($("d-state"), state); cls($("d-state"), "big " + (warn ? "warn" : st && st.on ? "good" : ""));
@@ -2466,7 +2469,7 @@ function drawTk(j) {
     state = "On, " + mhz(st.hz);
     if (st.note) { note = st.note + "."; warn = true; }
     else note = "Sending and hearing on the link's channel, as " + st.call + ", at " + st.top + ".";
-    if (st.counts && st.counts.lost) note += " " + st.counts.lost + " heard for this Pi were lost: it wasn't reading.";
+    if (st.counts && st.counts.lost) note += " " + st.counts.lost + " heard for this Pi " + (st.counts.lost === 1 ? "was" : "were") + " lost: it wasn't reading.";
   }
   txt($("t-state"), state); cls($("t-state"), "big " + (warn ? "warn" : st && st.on ? "good" : ""));
   txt($("t-note"), note);
@@ -2500,6 +2503,7 @@ function drawTkChan(j) {
       const b = document.createElement("button"); b.dataset.hz = x.hz; b.dataset.dm32 = "";
       b.innerHTML = "<span></span><small style='display:block;font-weight:400'></small>";
       b.firstChild.textContent = mhz(x.hz); b.lastChild.textContent = x.what;
+      b.style.flex = "1 1 100%";      // one to a row: two side by side broke their words into four lines on a phone
       b.onclick = () => tkHz({ hz: x.hz });
       box.appendChild(b);
     }
@@ -3761,7 +3765,7 @@ function drawMore(j) {
 // the mailbox, what waits for the field, what's held, what the field sent. Settings in More > Mail
 const ML = { j: null, revs: {}, pane: "list", open: null, d: null, saveT: 0, saving: 0, busy: false };
 const ML_LIVE = ["asked", "starting", "calling", "exchanging", "hello", "relaying"];
-const kb = n => n >= 10240 ? Math.round(n / 1024) + " KB" : (n / 1024).toFixed(1) + " KB";
+const kb = n => n >= 10240 ? Math.round(n / 1024) + " KB" : n < 1000 ? n + " bytes" : (n / 1024).toFixed(1) + " KB";
 const mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 const BPS = 112;            // an email's bytes on the air a second, in full pieces at 1200 baud
 function attsText(atts) {

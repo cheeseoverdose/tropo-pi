@@ -275,7 +275,7 @@ def list_photos():
 
 PATTERNS = {
     "pat-bars": "Colour bars",
-    "pat-gray": "Gray steps",
+    "pat-gray": "Grey steps",
     "pat-grid": "Grid",
     "pat-card": "Test card",
 }
