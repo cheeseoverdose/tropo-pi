@@ -2,7 +2,8 @@
 # fake_radio.py - a DM-32UV on a serial port, for the tests that drive the real RadioFoundry tools: a pseudo-terminal
 # whose far end is RadioFoundry's cpsSim (tests/host/cpsSim in the firmware checkout: the codeplug and its fast protocol
 # on a simulated flash), answering as a DM-32UV running Tropo. VERSION and INFO_CHIP are answered here
-# (cpsSim calls itself "sim"); every other byte goes to cpsSim and its answers come back.
+# (cpsSim calls itself "sim"), and PING as the firmware answers it (an echo: cpsSim has none, and the bridge finds the
+# radio by it); every other byte goes to cpsSim and its answers come back.
 #
 #   with FakeRadio(cpssim) as r:  ...r.port...           (r.port: the device to open, at any baud rate)
 
@@ -13,7 +14,7 @@ import threading
 import tty
 
 SOF = b"\xA5\x5A"
-VERSION, INFO_CHIP = 0x02, 0x0B
+PING, VERSION, INFO_CHIP = 0x01, 0x02, 0x0B
 UID = bytes(range(0x30, 0x3C))
 
 
@@ -82,6 +83,8 @@ class FakeRadio:
                 self.seen.append(cmd)
                 if cmd == VERSION:
                     self._send(frame(cmd | 0x80, seq, b"\x00" + self.version))
+                elif cmd == PING:
+                    self._send(frame(cmd | 0x80, seq, b"\x00" + f[6:6 + size]))
                 elif cmd == INFO_CHIP:
                     self._send(frame(cmd | 0x80, seq, b"\x00" + struct.pack("<IH", 0x20, 1024) + UID))
                 else:

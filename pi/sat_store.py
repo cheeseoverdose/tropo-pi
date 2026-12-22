@@ -115,7 +115,7 @@ def catalog():
 
 def settings():
     s = _read("settings.json", {})
-    out = {"chosen": DEFAULT_CHOSEN, "custom": {}, "place": None, "follow": True, "min_el": 10}
+    out = {"chosen": DEFAULT_CHOSEN, "custom": {}, "place": None, "follow": True, "min_el": 10, "auto": False}
     if isinstance(s.get("chosen"), list):
         out["chosen"] = [c for c in s["chosen"] if isinstance(c, dict) and isinstance(c.get("id"), str)][:RADIO_MOST]
     if isinstance(s.get("custom"), dict):
@@ -123,6 +123,7 @@ def settings():
     if isinstance(s.get("place"), dict) and _num(s["place"].get("lat")) and _num(s["place"].get("lon")):
         out["place"] = s["place"]
     out["follow"] = s.get("follow", True) is not False
+    out["auto"] = s.get("auto") is True
     if _num(s.get("min_el")):
         out["min_el"] = max(0, min(45, int(s["min_el"])))
     return out
@@ -158,7 +159,8 @@ def set_place(lat, lon, alt=None, name="", src="typed", now=None):
 
 def save_settings(j):
     """What the page sets: {"chosen": [{"id", "tr"}...]}, {"custom": {"id", "up", "down", "tone"}} (MHz and Hz; no
-    frequencies takes yours off), {"place": {"lat", "lon", "alt", "name"}}, {"follow": bool}, {"min_el": degrees}"""
+    frequencies takes yours off), {"place": {"lat", "lon", "alt", "name"}}, {"follow": bool}, {"min_el": degrees},
+    {"auto": bool} (the radio tuned by itself as its satellites rise: radio_sat.py, in the bridge, reads it)"""
     s = _read("settings.json", {})
     recs = keps()["records"]
     sats = {x["id"]: x for x in merged(s.get("custom") if isinstance(s.get("custom"), dict) else {},
@@ -207,6 +209,8 @@ def save_settings(j):
         s["custom"] = custom
     if "follow" in j:
         s["follow"] = bool(j["follow"])
+    if "auto" in j:
+        s["auto"] = j["auto"] is True
     if "min_el" in j:
         if not _num(j["min_el"]) or not 0 <= j["min_el"] <= 45:
             raise ValueError("The lowest pass to list: 0 to 45 degrees")
@@ -598,7 +602,7 @@ def view(now=None, fix=None):
     e = state()
     cat = catalog()
     return {"now": int(now), "sats": sats, "others": others, "chosen": chosen, "most": RADIO_MOST,
-            "place": cfg["place"], "follow": cfg["follow"], "min_el": cfg["min_el"],
+            "place": cfg["place"], "follow": cfg["follow"], "min_el": cfg["min_el"], "auto": cfg["auto"],
             "keps": {"fetched": k.get("fetched"), "bulletin": k.get("bulletin"), "sets": len(recs),
                      "error": e.get("keps_error"), "stale_days": STALE_DAYS, "radio_days": RADIO_MAX_DAYS},
             "status": {"fetched": st.get("fetched"), "hours": st.get("hours") or STATUS_HOURS,

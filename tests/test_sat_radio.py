@@ -3,7 +3,8 @@
 # Flask's test client, with the fetches and the radio job's tool stood in for: the page's view, the place following
 # the radio's GPS, the settings, elements pasted in, Update now, and Load into the radio and Read the radio as jobs
 # (the bundle the tool is handed, what it found kept for the page, nothing loadable refused before the cable is
-# taken). Then the job itself (pi/radio_tools.py sat) with RadioFoundry's real installer against a simulated DM-32UV
+# taken), and Tune the radio to it: the ask handed to the bridge (pi/radio_sat.py carries it out: tests/
+# test_radio_sat.py), or refused here when the bridge couldn't carry it out now. Then the job itself (pi/radio_tools.py sat) with RadioFoundry's real installer against a simulated DM-32UV
 # with satellite tracking (fake_radio.py over cpsSimSat: the firmware's own inventory store behind its own SATELLITE
 # command): an empty radio read, the store's bundle loaded and read back, replaced by another, a profile outside
 # the radio's bands refused with the radio left as it was, and a radio whose firmware has no satellite tracking.
@@ -111,17 +112,27 @@ class TestRoutes(SatCase):
             return {"uid": "1234abcd", "capacity": 10, "loaded": len(bundle["records"]), "profiles": bundle["profiles"],
                     "inventory": [[r["catalog_id"], int(ss.tle_epoch(r["line1"]))] for r in bundle["records"]]}
         radio_panel.tool = tool
+        # The panel's own side (tropo_pi.py): its commands for the bridge, and the bridge's status as it reads it
+        self.saved_tp = (tropo_pi.PACKET_DB, tropo_pi._pkt["db"], tropo_pi.BRIDGE_STATUS)
+        tropo_pi.PACKET_DB, tropo_pi._pkt["db"] = os.path.join(self.tmp.name, "packet.db"), None
+        tropo_pi.BRIDGE_STATUS = radio_panel.BRIDGE_STATUS
         self.status({"gps": {"radio": {"id": "1234abcd", "board": "DM-32UV", "firmware": "b0c7aef5"}}})
         self.c = tropo_pi.app.test_client()
 
     def tearDown(self):
         (radio_panel.tool, radio_panel.bridge_active, radio_panel.bridge_ctl, radio_panel.radio_link.find_port,
          radio_panel.BRIDGE_STATUS, ss._get) = self.saved
+        if tropo_pi._pkt["db"] is not None:
+            tropo_pi._pkt["db"].close()
+        tropo_pi.PACKET_DB, tropo_pi._pkt["db"], tropo_pi.BRIDGE_STATUS = self.saved_tp
+        tropo_pi._bridge_cache = (0.0, None)
+        radio_panel.cable.owner = None
         super().tearDown()
 
     def status(self, st):
         with open(radio_panel.BRIDGE_STATUS, "w") as f:
             json.dump(st, f)
+        tropo_pi._bridge_cache = (0.0, None)
 
     def get(self, path="/api/sat"):
         return self.c.get(path, base_url="http://localhost")
@@ -141,7 +152,8 @@ class TestRoutes(SatCase):
     def test_the_page_and_its_script(self):
         v = self.get().get_json()
         self.assertEqual(sorted(v), sorted(["now", "sats", "others", "chosen", "most", "place", "follow", "min_el", "keps",
-                                            "status", "list", "busy", "radio", "bands", "radio_now"]))
+                                            "status", "list", "busy", "radio", "bands", "radio_now", "auto"]))
+        self.assertFalse(v["auto"])                     # the radio is never sent anywhere unasked
         self.assertTrue(v["radio_now"])
         self.assertEqual((v["keps"]["sets"], v["keps"]["bulletin"], v["most"]), (12, "ORB26356.1", 10))
         self.assertIsNone(v["place"])
@@ -150,7 +162,8 @@ class TestRoutes(SatCase):
             self.assertIn(b"const SAT =", js.data)
         with self.get("/") as r:
             page = r.data
-        for piece in (b'id="s-sat"', b'data-go="s-sat"', b'<script src="/sat.js">', b'id="st-load"'):
+        for piece in (b'id="s-sat"', b'data-go="s-sat"', b'<script src="/sat.js">', b'id="st-load"', b'id="sd-track"',
+                      b'id="st-auto"', b'id="st-track"'):
             self.assertIn(piece, page)
 
     def test_the_place_follows_the_radios_gps(self):
@@ -184,6 +197,49 @@ class TestRoutes(SatCase):
         r = self.post("/api/sat/paste", {"text": "NEW-1\n%s\n%s\n" % (l1, l2)}).get_json()
         self.assertEqual((r["sets"], r["changed"]), (1, 1))
         self.assertIn("NEW-1", [o["name"] for o in self.get().get_json()["others"]])
+
+    def test_tune_the_radio_to_it(self):
+        sees = {"gps": {"radio": {"id": "1234abcd"}}, "sat_radio": {"radio": True, "built": True, "can_track": True,
+                                                                  "tracking": False, "inventory": [[27607, 1]]}}
+        self.status(sees)
+        r = self.post("/api/sat/track", {"id": "SO-50"})
+        self.assertEqual((r.status_code, r.get_json()["ok"]), (200, True))
+        cmds = tropo_pi.pkt().take_cmds()                # what the bridge takes (radio_packet.py hands it on)
+        self.assertEqual([(k, a["norad"], a["name"]) for k, a in cmds], [("sat_track", 27607, "SO-50")])
+        self.assertLess(abs(cmds[0][1]["t"] - time.time()), 5)      # with its time: carried out now or not at all
+        self.assertEqual(self.post("/api/sat/track", {"stop": True}).status_code, 200)
+        self.assertEqual([k for k, _ in tropo_pi.pkt().take_cmds()], ["sat_stop"])
+        # Refused here, with nothing left waiting for the bridge
+        for body, words in (({"id": "NOPE"}, "No such satellite"), ({}, "No such satellite"),
+                            ({"id": "SO-132"}, "no catalog number yet")):
+            r = self.post("/api/sat/track", body)
+            self.assertEqual(r.status_code, 400, body)
+            self.assertIn(words, r.get_json()["error"])
+        self.assertEqual(self.post("/api/sat/track", {"id": "SO-50"}, headers={}).status_code, 403)
+        self.status({"gps": {"radio": None}, "sat_radio": {"radio": False}})        # the radio switched off
+        for body in ({"id": "SO-50"}, {"stop": True}):
+            r = self.post("/api/sat/track", body)
+            self.assertEqual(r.status_code, 400)
+            self.assertIn("isn't answering on the programming cable", r.get_json()["error"])
+        self.status({})                                                             # the bridge not running
+        self.assertEqual(self.post("/api/sat/track", {"id": "SO-50"}).status_code, 400)
+        self.status(sees)
+        radio_panel.cable.owner = "job"                                             # a load has the cable
+        r = self.post("/api/sat/track", {"id": "SO-50"})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("busy with a radio job", r.get_json()["error"])
+        radio_panel.cable.owner = None
+        self.assertEqual(tropo_pi.pkt().take_cmds(), [])
+
+    def test_tune_by_itself_is_a_setting(self):
+        self.assertFalse(ss.settings()["auto"])
+        self.assertEqual(self.post("/api/sat/settings", {"auto": True}).status_code, 200)
+        self.assertTrue(self.get().get_json()["auto"])
+        self.assertTrue(ss.settings()["auto"])           # where the bridge reads it (radio_sat.py)
+        self.post("/api/sat/settings", {"min_el": 20})   # another setting leaves it
+        self.assertTrue(ss.settings()["auto"])
+        self.post("/api/sat/settings", {"auto": "yes"})  # only a plain true turns it on
+        self.assertFalse(ss.settings()["auto"])
 
     def test_update_now(self):
         ss._write("keps.json", {"records": {}})

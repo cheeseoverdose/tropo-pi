@@ -15,7 +15,8 @@
 #   Satellites  the amateur satellites (sat_store.py: their frequencies, tones and modes, which are working by
 #             AMSAT's status page, their Keplerian elements; the phone works out the passes with sat.js), Update
 #             now, and the radio's ten: Load into the radio (their elements and frequency profiles, through the
-#             build's satellite_tle.py) and Read the radio
+#             build's satellite_tle.py) and Read the radio. Tune the radio to it and Tune by itself are the
+#             bridge's (radio_sat.py): tropo_pi.py's /api/sat/track hands it the ask
 #   Several radios  a programming cable for each (four in the Pi, more through a USB hub): Find the radios asks each
 #             cable who is there (radio_tools.py who: its name and DMR ID from its codeplug), then a build installs on
 #             the ticked ones at once (each backed up first, the way without keys), or the contour map loads onto them;
@@ -1361,6 +1362,16 @@ def api_sat_settings():
 def api_sat_paste():
     j = request.get_json(force=True) or {}
     return ok(**sat_store.paste(str(j.get("text") or "")))
+
+
+def sat_to_track(sid):
+    """The listed satellite the radio is asked to follow: {"id", "norad"}. ValueError: why it can't be"""
+    s = next((x for x in sat_store.view(fix=_gps_fix())["sats"] if x["id"] == sid), None)
+    if s is None:
+        raise ValueError("No such satellite in the list")
+    if not s.get("norad") or not 0 < s["norad"] <= 99999:
+        raise ValueError("%s has no catalog number yet: the radio can't hold it" % s["id"])
+    return {"id": s["id"], "norad": s["norad"]}
 
 
 def job_sat(load):

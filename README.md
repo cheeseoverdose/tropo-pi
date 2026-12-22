@@ -64,7 +64,9 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   where you are with a sky plot and the Doppler-corrected frequencies, and
   their Keplerian elements, fetched while the Pi has the internet and kept
   for the field. Up to ten go to the radio with their frequencies, where
-  Tools > Satellite tracks them. See [pi/README.md](pi/README.md#satellites).
+  Tools > Satellite tracks them; the page can tune the radio to one, with
+  the radio correcting for Doppler by itself, or have it done as each rises.
+  See [pi/README.md](pi/README.md#satellites).
 - **Updates from its own page**: More > The Pi > Updates fetches the newest
   Tropo Pi from GitHub and installs it.
 

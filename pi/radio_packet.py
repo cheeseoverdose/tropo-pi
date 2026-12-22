@@ -227,6 +227,7 @@ class Driver:
         self.refused = None                 # (why, when): the radio's last refusal of a frame
         self.said = {}
         self.aprs_work = False
+        self.other_cmd = None               # radio_link's taker for the panel's commands that aren't packet's (sat_*)
         self.next_poll = self.next_read = self.next_send = self.next_cmds = 0.0
         self.msgs_due = False
 
@@ -380,6 +381,10 @@ class Driver:
 
     def _command(self, kind, arg):
         e = self.engine
+        if kind.startswith("sat_"):         # the Satellites page's: radio_sat.py's, in radio_link
+            if self.other_cmd is not None:
+                self.other_cmd(kind, arg)
+            return
         if kind in ("aprs_beacon", "aprs_region"):     # the radio's own APRS: packet mode or not
             if self.radio is None:
                 self.aprs_ctl._result("refused", error="The radio isn't answering on the programming cable")

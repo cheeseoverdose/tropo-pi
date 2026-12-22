@@ -30,6 +30,10 @@
 # Voice memos on FM through the cable (radio_voice.py): a recording the panel leaves in VOICE_SPOOL is played by the
 # radio itself on the channel it is on (it keys, no PTT to hold), its callsign in Morse after it.
 #
+# Satellites through the cable (radio_sat.py): the radio told to follow one of the satellites it holds, from the
+# panel's Satellites page or by itself as one rises, and what it follows read for the page. The radio sets the
+# frequencies and corrects them for Doppler itself.
+#
 # The radio's debug link (docs/spec/debuglink.md in the firmware): frames A5 5A cmd seq len16 payload crc16. The radio
 # takes a frame where a request may begin, so a frame never follows a weather sentence without a short gap, and
 # nothing is sent while a reply is due (request and answer in turn: on this radio the cable's line is its PTT too,
@@ -81,6 +85,7 @@ CLOCK_SLACK_S = 2.0
 BACKUP_AFTER_S = 3.0                # the codeplug backed up this long after the radio answers (the GPS copy first)
 BACKUP_EVERY_S = 600.0              # and checked again this often
 BACKUP_RETRY_S = 120.0              # after a failed read
+SAT_FIX_S = 60.0                    # the radio's GPS fix serves the satellites' Auto this long after it was read
 
 
 class LinkError(Exception):
@@ -308,7 +313,15 @@ class RadioLink(threading.Thread):
             import radio_tlink
             self.tlink = radio_tlink.Driver(self._request, link_store, status, log, link_error=LinkError,
                                             no_answer=NoAnswer)
-        self.data_turn = 0              # whose turn it is when more than one of the three is due
+        import radio_sat
+        # The radio tuned to a satellite and kept on it (the Satellites page's, and its Auto): the page's asks come
+        # with packet radio's commands
+        self.sat = radio_sat.Control(self._request, status, log, link_error=LinkError, no_answer=NoAnswer,
+                                     fix=self._sat_fix, busy=self._sat_busy)
+        if self.packet is not None:
+            self.packet.other_cmd = self.sat.command
+        self.gps_now = None             # the radio's GPS fix as last read: (lat, lon, alt, its time, when read)
+        self.data_turn = 0              # whose turn it is when more than one of them is due
         self.dry_run, self.clock = dry_run, clock
         self.lock = threading.Lock()
         self.pending = None
@@ -412,18 +425,46 @@ class RadioLink(threading.Thread):
             self.dgram.reset(radio, self.features if radio is not None else None)
         if self.tlink is not None:
             self.tlink.reset(radio, self.features if radio is not None else None)
+        if radio is None:
+            self.gps_now = None
+        self.sat.reset(radio, self.features if radio is not None else None)
 
     def _data_step(self, now):
-        """Packet radio's turn with the radio, DMR data's or the 70 cm link's: whichever is due, in turn when more
-        than one is. True if one had it"""
-        all3 = (self.packet, self.dgram, self.tlink)
-        for i in range(3):
-            k = (self.data_turn + i) % 3
-            if all3[k] is not None and all3[k].due(now):
-                self.data_turn = (k + 1) % 3
-                all3[k].step(now)
+        """Packet radio's turn with the radio, DMR data's, the 70 cm link's or the satellites': whichever is due,
+        in turn when more than one is. True if one had it"""
+        each = (self.packet, self.dgram, self.tlink, self.sat)
+        for i in range(len(each)):
+            k = (self.data_turn + i) % len(each)
+            if each[k] is not None and each[k].due(now):
+                self.data_turn = (k + 1) % len(each)
+                each[k].step(now)
                 return True
         return False
+
+    # --- for the satellites (radio_sat.py) ---
+    def _sat_fix(self):
+        """Where and when the radio's GPS says it is now: {"lat", "lon", "alt", "t" (Unix s)}, or None without a
+        fix read in the last minute. The time is the GPS's own, carried on from when it was read: right whatever
+        the Pi's clock says"""
+        g = self.gps_now
+        if g is None or time.monotonic() - g[4] > SAT_FIX_S:
+            return None
+        return {"lat": g[0], "lon": g[1], "alt": g[2] or 0, "t": g[3] + (time.monotonic() - g[4])}
+
+    def _sat_busy(self):
+        """What of ours is going through the radio now (the radio leaving its channel would break it), or None"""
+        p = self.packet
+        if p is not None and (p.mail.busy() or p.mail_pending is not None):
+            return "A mail check-in"
+        if p is not None and p.memos.wants_packet():
+            return "A voice memo"
+        if p is not None and p.engine.term_state()["state"] != "disconnected":
+            return "A packet connection"
+        if self.tlink is not None and self.tlink.busy():
+            return "A message on the 70 cm link"
+        if self.dgram is not None and self.dgram.busy():
+            return "DMR data"
+        return None
 
     def run(self):
         while True:
@@ -465,7 +506,7 @@ class RadioLink(threading.Thread):
                     self._sync()
                 fast = self.hearing is not None or (self.packet is not None and self.packet.busy()) or \
                     (self.dgram is not None and self.dgram.busy()) or \
-                    (self.tlink is not None and self.tlink.busy())
+                    (self.tlink is not None and self.tlink.busy()) or self.sat.busy()
                 time.sleep(0.02 if fast else 0.1)
             except NoAnswer:
                 self.misses += 1
@@ -531,6 +572,10 @@ class RadioLink(threading.Thread):
             self._gps(state="connected", error="The radio has no navigation storage")
             return
         fix = info["fix"]
+        if fix and "fix" in info["flags"] and fix["time"] and fix["age_ms"] < 10000:
+            self.gps_now = (fix["lat"], fix["lon"], fix["alt"], fix["time"] + fix["age_ms"] / 1000.0, time.monotonic())
+        else:
+            self.gps_now = None
         if self.clock and fix and "fix" in info["flags"] and fix["time"] and fix["age_ms"] < 3000:
             radio_now = fix["time"] + fix["age_ms"] / 1000.0
             if radio_now > 1704067200 and abs(radio_now - time.time()) > CLOCK_SLACK_S and \

@@ -1990,6 +1990,29 @@ def api_aprs_region():
     return ok()
 
 
+@app.route("/api/sat/track", methods=["POST"])
+def api_sat_track():
+    """The radio tuned to a satellite it holds and kept on it, Doppler and all, by the radio itself (radio_sat.py):
+    {"id": the satellite's name in the list} starts it, {"stop": true} ends it and puts the radio's channel back.
+    The bridge asks the radio, and says how it went in its status (sat_track); what the radio follows is in
+    sat_radio. Refused here when the bridge can't ask now, so that nothing waits and happens later"""
+    from_panel()
+    j = request.get_json(force=True) or {}
+    stop = j.get("stop") is True
+    sat = None if stop else radio_panel.sat_to_track(str(j.get("id") or ""))
+    if radio_panel.cable.owner:
+        raise ValueError("The programming cable is busy with %s: try again when it is done"
+                         % ("the Codeplug Editor" if radio_panel.cable.owner == "editor" else "a radio job"))
+    if not (bridge_status().get("sat_radio") or {}).get("radio"):
+        raise ValueError("The radio isn't answering on the programming cable")
+    with pkt_lock:
+        if stop:
+            pkt().add_cmd("sat_stop", {"t": time.time()})
+        else:
+            pkt().add_cmd("sat_track", {"norad": sat["norad"], "name": sat["id"], "t": time.time()})
+    return ok()
+
+
 @app.route("/api/aprs", methods=["DELETE"])
 def api_aprs_clear():
     with pkt_lock:

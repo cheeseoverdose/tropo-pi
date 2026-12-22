@@ -1146,10 +1146,36 @@ work, whether it is working, when it passes, and what to set.
   Only FM modes with both frequencies in the radio's 2 m and 70 cm bands and
   elements under 30 days old can go; the list says why one can't. Load again
   after an update to give the radio the newer elements.
+- **Tune the radio to it.** Open a satellite the radio holds and tap **Tune
+  the radio to it**. The radio goes to its downlink and uplink with the tone
+  set, shows the satellite on its screen, and corrects both frequencies for
+  Doppler by itself through the pass, exactly as when you pick the pass on
+  its Tools > Satellite. The page shows what the radio is on, as Doppler
+  moves it, and whether the satellite is in view. **Stop**, or Back on the
+  radio, puts the radio's channel back as it was. A pass picked on the radio
+  itself shows on the page the same way. The radio works from its own GPS
+  position and clock: until it has a fix it sits on the listed frequencies,
+  uncorrected, and the page says so. The Pi doesn't take the radio off its
+  channel while a mail check-in, a packet connection, a voice memo, a message
+  on the 70 cm link or DMR data is going through it. It needs a Tropo build
+  with tracking from the cable (the page says when the radio's is older:
+  More > Firmware installs the newest).
+- **Tune by itself.** With this on, the Pi watches for the satellites in the
+  radio: when one rises on a pass that tops out at or above the **Lowest pass
+  to list** (10° unless you change it, under Change the place), the radio
+  goes to it, and when it sets, back to the channel it was on. It goes on
+  with the page closed. It goes by where and when the radio's GPS says it is
+  (no fix, and nothing happens), follows one satellite at a time (the higher
+  pass when two are up), waits while something of yours is going through the
+  radio, and leaves alone a pass you stopped. A satellite you tuned by hand
+  before its pass stays tuned; once it is in view, this ends it when it sets.
+  The Pi does these sums itself (`sat_calc.py`: the page's model again) from
+  its own copy of the elements. Off unless you turn it on.
 
 What leaves the Pi for this: requests to amsat.org, status.amsat.org,
 live.ariss.org and celestrak.org, each saying it comes from Tropo Pi. Nothing
-about you or your station is sent, and the page never transmits.
+about you or your station is sent. Nothing here transmits: tuning the radio
+keys nothing, and the PTT stays yours.
 
 ## Weather
 

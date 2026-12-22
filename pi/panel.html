@@ -807,6 +807,14 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
 </section>
 <section id="s-sat" data-tab="s-more" data-title="Satellites">
+  <div class="card" id="st-track" hidden>
+    <div class="row" style="align-items:flex-start">
+      <div class="grow"><div class="big" id="sk-head" style="font-size:20px"></div></div>
+      <button id="sk-stop" style="flex:none;min-width:64px" data-dm32>Stop</button>
+    </div>
+    <p class="note" id="sk-freq" style="white-space:pre-line"></p>
+    <p class="note" id="sk-state"></p>
+  </div>
   <div class="card">
     <div class="big" id="st-head" style="font-size:22px">Satellites</div>
     <p class="note" id="st-sub" style="margin-top:4px"></p>
@@ -828,6 +836,8 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     </div>
     <p class="note" id="sd-note"></p>
     <p class="note" id="sd-now"></p>
+    <div class="btns" id="sd-trackrow" hidden><button class="primary" id="sd-track" data-dm32>Tune the radio to it</button></div>
+    <p class="note" id="sd-tracknote" style="white-space:pre-line" hidden></p>
     <div id="sd-modes"></div>
     <h2 style="margin-top:16px">Passes</h2>
     <div class="list" id="sd-passes"></div>
@@ -855,11 +865,13 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
   <div class="card">
     <h2>The radio's ten</h2>
-    <p class="note" style="margin-top:0">The radio tracks up to ten satellites: Tools &gt; Satellite lists their passes from its own GPS, then follows the one you pick with its uplink, downlink and tone set and both corrected for Doppler. Open a satellite above to add it.</p>
+    <p class="note" style="margin-top:0">The radio tracks up to ten satellites. Pick one here (open it above and tap Tune the radio to it) or on the radio (Tools &gt; Satellite lists their passes): the radio sets its uplink, downlink and tone and corrects both for Doppler by itself, from its own GPS. Open a satellite above to add it.</p>
     <div id="st-chosen"></div>
     <div class="btns"><button class="primary" id="st-load" data-dm32>Load into the radio</button><button id="st-read" data-dm32>Read the radio</button></div>
     <p class="note dm32note">Loading needs the DM-32UV on the programming cable, running a Tropo build with satellite tracking.</p>
     <p class="note" id="st-radio"></p>
+    <div class="check" style="margin-top:10px"><span>Tune by itself<small>When one of the satellites in the radio rises, the radio goes to it, with Doppler corrected, and back to the channel it was on when it sets. It goes on with this page closed.</small></span><input id="st-auto" type="checkbox"></div>
+    <p class="note" id="st-autonote" hidden></p>
   </div>
   <div class="card">
     <details class="fold"><summary><span class="h">Elements by hand</span><span class="v"></span></summary>
@@ -4316,9 +4328,10 @@ $("ms-addappb").onclick = async () => {
 // --- Satellites (More > Satellites): the amateur satellites the Pi keeps (sat_store.py): their frequencies, tones and
 // modes, which are working by AMSAT's status page, and their passes over where you are, worked out on this device
 // from their Keplerian elements (sat.js) with this device's clock. The radio's ten go to the radio over the cable
-// (their elements and a frequency profile each), where Tools > Satellite tracks them.
+// (their elements and a frequency profile each), where Tools > Satellite tracks them; Tune the radio to it has the
+// radio follow one from here, and Tune by itself has the bridge do that as each rises.
 let ST = null, stSeg = "fm", stWorking = false, stOpen = null, stPass = null, stPasses = [], stObs = null, stTimer = null,
-  stDrawn = 0, stPumping = false, stWasBusy = false, stDot = null;
+  stDrawn = 0, stPumping = false, stWasBusy = false, stDot = null, stAskSeen = null, stInvSeen = 0;
 const stRecs = new Map(), stNext = new Map(), stQueue = [];
 try { stSeg = localStorage.getItem("satSeg") || "fm"; stWorking = localStorage.getItem("satWorking") === "1"; } catch (e) { /* no storage */ }
 const ST_KIND = { fm: ["fm"], linear: ["linear"], digi: ["digi"], pic: ["sstv", "ssdv"] };
@@ -4485,6 +4498,7 @@ function satDraw() {
   satDrawList();
   satDrawChosen();
   if (stOpen) { if (stById(stOpen)) satDrawDetail(); else stClose(); }
+  stTrackDraw();
 }
 
 function stSay(v) {
@@ -4593,6 +4607,7 @@ function satDrawDetail() {
   }
   txt($("sd-minev"), mine ? "Set" : "");
   hid($("sd-minedel"), !mine);
+  stTrackDraw();
   stLive();
 }
 // The pass picked: its path across the sky (north up, east to the right, as on a map; the rim is the horizon, the
@@ -4667,6 +4682,115 @@ function stLive() {
   if (stPasses.length && stPasses[0].los < now - 5000) { stFindPasses(); satDrawDetail(); }
 }
 
+// --- The radio tuned from here. The bridge asks the radio to follow a satellite it holds (radio_sat.py); the radio
+// sets the frequencies and the tone and corrects for Doppler itself. What it follows now comes with the status every
+// second or so (S.bridge.sat_radio), and how the last start or stop went (S.bridge.sat_track)
+const stRadioNow = () => (S && S.bridge && S.bridge.sat_radio) || null;
+const stNameOf = n => { const s = ST && n ? ST.all.find(x => x.norad === n) : null; return s ? s.id : n ? "#" + n : "a satellite"; };
+const stKhz = d => (d > 0 ? "+" : d < 0 ? "−" : "") + (Math.abs(d) / 1000).toFixed(1) + "\u00a0kHz";    // kept in one piece
+const ST_NO_SAT = "The radio's firmware has no satellite tracking: install the newest build (More > Firmware).",
+  ST_NO_TRACK = "The radio's firmware can't be tuned from here yet: install the newest build (More > Firmware).";
+async function stTrack(body) {
+  try { await api("/api/sat/track", { body }); poll(); } catch (e) { toast(e.message); }
+}
+// The banner's heading, with the satellite's name kept in one piece (SO-50 doesn't break at its hyphen)
+function stHead(text, name) {
+  const n = stEl("span", "", name);
+  n.style.whiteSpace = "nowrap";
+  $("sk-head").replaceChildren(text, n);
+}
+// The satellite the radio follows, in words: [the frequencies it is on now, with what Doppler has moved each by;
+// how it stands]
+function stTrackText(r) {
+  const dop = (hz, nom) => nom && hz && hz !== nom ? " (" + stKhz(hz - nom) + ")" : "", f = [];
+  if (r.rx_hz) f.push("Listening on " + (r.rx_hz / 1e6).toFixed(4) + "\u00a0MHz" + dop(r.rx_hz, r.nominal_rx_hz));
+  if (r.tx_hz) f.push("Sending on " + (r.tx_hz / 1e6).toFixed(4) + "\u00a0MHz" + dop(r.tx_hz, r.nominal_tx_hz) +
+    (r.nominal_tx_hz ? (r.tone ? " ·\u00a0tone\u00a0" + (r.tone / 10).toFixed(1) + "\u00a0Hz" : " ·\u00a0no\u00a0tone") : ""));
+  return [f.join("\n"), { visible: "In view: the radio is correcting both frequencies for Doppler by itself.",
+    below: "Below the horizon now: the radio waits on its frequencies and corrects them once it is up.",
+    unavailable: "The radio can't place it yet: it needs its GPS fix, for where and when it is. Until then it sits on the listed frequencies, uncorrected."
+  }[r.status] || ""];
+}
+function stTrackDraw() {
+  if (!ST || cur !== "s-sat") return;
+  const r = stRadioNow(), a = (S && S.bridge && S.bridge.sat_track) || null;
+  // What the radio holds has changed (a load, another radio on the cable): the page's own list of it, again
+  if (r && r.inv_t && r.inv_t !== stInvSeen) { const first = !stInvSeen; stInvSeen = r.inv_t; if (!first) satLoad(true); }
+  // How the last start or stop went, said once (not what was already there when the page opened, nor Auto's)
+  if (a && a.t !== stAskSeen) {
+    const first = stAskSeen === null; stAskSeen = a.t;
+    if (!first && a.by === "page") {
+      if (a.error) toast(a.error);
+      else if (a.state === "tracking") toast("The radio is following " + (a.name || stNameOf(a.norad)));
+      else if (a.state === "stopped") toast("Stopped: the radio is back on its channel");
+    }
+  } else if (!a && stAskSeen === null && S) stAskSeen = 0;
+  const on = !!(r && r.radio && r.tracking), asking = !!(a && a.state === "starting" && r && r.radio && !on);
+  hid($("st-track"), !(on || asking));
+  if (asking) {
+    stHead("Asking the radio to follow ", (a.name || stNameOf(a.norad)) + "…");
+    txt($("sk-freq"), ""); txt($("sk-state"), ""); hid($("sk-stop"), true);
+  } else if (on) {
+    hid($("sk-stop"), false);
+    stHead("The radio is following ", stNameOf(r.norad));
+    const t = stTrackText(r);
+    txt($("sk-freq"), t[0]);
+    txt($("sk-state"), t[1] + (r.owned ? " Tune by itself is on: the radio goes back to its channel when this one sets." : " Stop here, or Back on the radio, puts its channel back."));
+  }
+  stTrackButton(r, on);
+  stAutoDraw(r, on);
+}
+// The open satellite's button: Tune the radio to it (or Stop, while the radio follows this one), and why not
+function stTrackButton(r, on) {
+  const s = stOpen ? stById(stOpen) : null, row = $("sd-trackrow"), note = $("sd-tracknote"), b = $("sd-track");
+  const held = !!(s && s.norad && r && r.radio && (r.inventory || []).some(x => x[0] === s.norad));
+  const show = !!(s && s.norad && (held || stChosen(s.id)));
+  hid(row, !show);
+  let why = "", ok = false;
+  const mine = on && s && r.norad === s.norad;
+  if (show && r && r.radio) {
+    if (!r.built) why = ST_NO_SAT;
+    else if (!r.can_track) why = ST_NO_TRACK;
+    else if (!held) why = "Not in the radio yet: tap Load into the radio, under The radio's ten.";
+    else {
+      ok = true;
+      const p = ((ST.radio || {}).profiles || []).find(x => x.catalog_id === s.norad);
+      const e = (r.inventory || []).find(x => x[0] === s.norad), older = e && s.tle ? (s.tle.epoch - e[1]) / 86400 : 0;
+      why = mine ? stTrackText(r).join("\n") : (p ? "The radio holds it with ↑" + stMhz(p.tx_hz) + " ↓" + stMhz(p.rx_hz) + (p.tx_tone_tenths ? " · tone " + (p.tx_tone_tenths / 10).toFixed(1) : "") + ". " : "") +
+        "The radio sets them and corrects for Doppler by itself, and shows the satellite on its screen." +
+        (older >= 1 ? " Its elements in the radio are " + stPlural(Math.round(older), "day") + " older than the Pi's: Load into the radio brings them up to date." : "");
+    }
+  }
+  txt(b, mine ? "Stop following it" : "Tune the radio to it");
+  b.disabled = show && !!(r && r.radio) && !ok;
+  b.classList.toggle("primary", !mine);
+  b.onclick = () => { if (mine) stTrack({ stop: true }); else if (s) stTrack({ id: s.id }); };
+  txt(note, why); hid(note, !show || !why);
+  cls(note, "note" + (show && r && r.radio && !ok ? " warn" : mine && r.status === "visible" ? " good" : ""));
+}
+// Tune by itself: the switch, and what the bridge says it is doing about it
+function stAutoDraw(r, on) {
+  const box = $("st-auto"), note = $("st-autonote");
+  if (document.activeElement !== box) box.checked = !!ST.auto;
+  let t = "";
+  if (ST.auto) {
+    const a = (r && r.auto) || {}, name = stNameOf(a.norad), low = ST.min_el ? " A pass that tops out under " + ST.min_el + "° is left alone." : "";
+    if (!r || !r.radio) t = "Waiting for the radio on the programming cable.";
+    else if (!r.built) t = ST_NO_SAT;
+    else if (!r.can_track || a.state === "firmware") t = ST_NO_TRACK;
+    else if (!a.on) t = "Starting…";
+    else if (a.state === "nofix") t = "Waiting for the radio's GPS fix: it goes by where and when the radio says it is.";
+    else if (a.state === "following") t = "Following " + name + (a.los ? " until it sets, about " + stTime(a.los * 1000) : "") + ".";
+    else if (a.state === "starting") t = name + " is up: asking the radio to follow it…";
+    else if (a.state === "manual") t = "The radio is on " + name + ", picked by hand: this takes over once it is in view, to end it when it sets.";
+    else if (a.state === "waiting") t = name + " is up, but " + String(a.busy || "something").replace(/^./, c => c.toLowerCase()) + " is going through the radio: waiting for it.";
+    else if (a.state === "stopped") t = "You stopped " + name + "'s pass: it is left alone until it has set.";
+    else t = (a.n ? "Watching the " + stPlural(a.n, "satellite") + " in the radio." + low : "No satellite with frequencies in the radio yet: load some first.");
+  }
+  txt(note, t); hid(note, !t);
+  cls(note, "note" + (ST.auto && r && r.radio && r.auto && r.auto.state === "following" ? " good" : ""));
+}
+
 function satDrawChosen() {
   const now = Date.now() / 1000, inv = new Map(((ST.radio || {}).inventory || []).map(r => [r[0], r[1]]));
   const rows = ST.chosen.map(c => {
@@ -4739,6 +4863,12 @@ $("st-pasteb").onclick = async () => {
     $("st-paste").value = ""; stNext.clear(); await satLoad();
     toast("Kept " + stPlural(r.sets, "set") + (r.changed < r.sets ? ", " + r.changed + " of them new" : "")); }
   catch (e) { toast(e.message); } };
+$("sk-stop").onclick = () => stTrack({ stop: true });
+$("st-auto").onchange = async () => {
+  const want = $("st-auto").checked;
+  if (want && !await ask("Tune by itself? When one of the satellites in the radio rises, the radio leaves the channel it is on and goes to the satellite, then comes back when it sets. It needs the radio's GPS fix.", "Turn on")) { $("st-auto").checked = false; return; }
+  try { await api("/api/sat/settings", { body: { auto: want } }); $("st-auto").blur(); await satLoad(); }
+  catch (e) { $("st-auto").checked = !want; toast(e.message); } };
 $("st-read").onclick = async () => {
   try { await api("/api/sat/radio", { body: { op: "read" } }); poll(); } catch (e) { toast(e.message); } };
 $("st-load").onclick = async () => {
@@ -4773,6 +4903,7 @@ async function poll() {
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
     if (cur === "s-gps") loadGps().catch(() => {});
     if (cur === "s-sum" && Date.now() - sumT > 4000) sumLoad();
+    if (cur === "s-sat") stTrackDraw();
   } catch (e) {
     if (Date.now() - lastOk > 4000) for (const c of ["conn", "conn2"]) { txt($(c), "not connected"); cls($(c), "bad"); }
   } finally { polling = false; }
