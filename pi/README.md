@@ -37,7 +37,7 @@ the shack does it all beside your station's other programs: see
 - **Mail:** email by radio from the field, photos and small files included,
   through a second Tropo Pi at home that fetches and sends it with Gmail,
   and if they can't hear each other, a third one between them as a relay.
-  By packet on FM, or over DMR data.
+  By packet on FM, over DMR data, or over the 70 cm link.
 - **DMR data:** messages, photos and small files between your two Tropo Pis
   as DMR's own packet data. The other radio acknowledges every piece
   (what it missed goes again), and its Pi answers once it has the whole
@@ -687,6 +687,35 @@ on the air this way against 2.1 s as a packet, so the same 2.5 minutes carry
 about a fifth more. It hasn't been on the air yet; FM packet is the proven
 way, and the one mail uses unless you change it.
 
+### Over the 70 cm link
+
+A check-in can also go over the 70 cm link ([The 70 cm link](#the-70-cm-link)):
+More > Mail, **Check-ins go by**, **70 cm link**, on the field station and on
+the home station both. It is the same check-in, turn by turn. Its frames
+travel as messages of the link to your other station's radio, so:
+
+- Both radios are on the link's channel (432.650 MHz unless you changed it on
+  the radio in Tools > APRS), FM, 25 kHz, instead of on the mail channel.
+- The radios find each other by callsign on the link. Each station's SSID
+  for mail has to be its radio's own (Tools > APRS > SSID on the radio): the
+  field's `ZL1ABC-7` is a radio that calls itself ZL1ABC-7. Where they
+  differ, the Mail page and the 70 cm link page say so, and a check-in
+  doesn't start.
+- The home station keeps its radio in the link's data mode to answer,
+  whether the link is on for you there or not (the 70 cm link page says so).
+  The field station's radio is in data mode for the check-in alone.
+- Not through a relay.
+- While a check-in runs, the link's own messages and files wait.
+
+Every frame is acknowledged by the other station's radio, and a burst that
+isn't goes again, as every message of the link does; the check-in's own
+reports are a second net under that. The price is speed: a piece of an email
+is about 3.7 s on the air this way, against 2.1 s as a packet, so a check-in
+carries a little under 60% of what it does by packet. The time on the air is kept to
+the second whatever has to go again: a frame is given no more of it than the
+check-in has left, and a check-in that runs out stops and says so. It hasn't
+been on the air yet; FM packet is the proven way.
+
 ### The law (New Zealand)
 
 The General User Radio Licence for Amateur Radio Operators (Notice 2025,
@@ -864,7 +893,7 @@ acknowledgement names the speed it wants next. So:
 | Between | Speed |
 |---|---|
 | A DM-32UV and anything | 1 kbit/s: FSK through the radio's FM audio path, the one speed an FM radio has. Its headers say so, and nobody sends it anything faster |
-| Two LilyGO radios (T-Deck, T-Beam 1W) | LoRa at 0.3 to 2.6 kbit/s when signals are weak, FSK at 4.8, 9.6 or 15 kbit/s when they are strong: they step up and down by themselves |
+| Two LilyGO radios (T-Deck, T-Beam 1W) | LoRa at 0.3 to 2.6 kbit/s when signals are weak, FSK at 4.8, 9.6 or 15 kbit/s when they are strong: they step up and down by themselves. Their owner can add slower weak-signal levels and wider, faster ones (up to 300 kbit/s); a LilyGO radio set to call on one of those isn't heard by a DM-32UV at all |
 
 **Stations heard** lists each station whose header the radio heard, with the
 fastest speed it has and when. Tap one to send to it.
@@ -872,10 +901,20 @@ fastest speed it has and when. Tap one to send to it.
 ### Setting it up
 
 1. On the radio, pick a channel at the link's frequency: **432.650 MHz, FM,
-   25 kHz** (a LilyGO radio's first channel; the radio's Tools > APRS >
-   Tropo link row shows and changes it). The radio hears the link only while
-   it sits on that channel: the page says when it doesn't, and nothing is sent
-   until it does.
+   25 kHz** (a LilyGO radio's first channel). The radio hears the link only
+   while it sits on that channel: the page says when it doesn't, and nothing
+   is sent until it does.
+
+   432.650 MHz is what New Zealand's band plan keeps for packet and data,
+   and it is the default everywhere in Tropo. To use another frequency,
+   **The link's channel** on the page shows where the radio has it and
+   changes it: **−** and **+** tune 12.5 kHz at a time, the band plan's own
+   frequencies are one press each (432.650, 432.575 for APRS and simplex
+   data, 432.550 for narrow digital modes), and any other in the 70 cm band
+   can be typed. It is the same setting as the radio's Tools > APRS
+   Frequency row with Tropo link on, where the knob tunes it. Every radio on
+   the link has to be on the same frequency, and the DM-32UV still has to
+   sit on a channel there: the page says when the channel isn't the default.
 2. Its callsign is the one in Tools > APRS on the radio: every header carries
    it, and the page shows it.
 3. **Turn on**. The radio's screen shows DATA: it now takes what is sent to

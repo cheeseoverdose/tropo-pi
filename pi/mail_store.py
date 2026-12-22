@@ -50,8 +50,9 @@ DEFAULTS = {
                                 # or always
     "relay_call": "",           # field: the relay station, with its SSID ("ZL1ABC-2")
     "relay_ssid": 2,            # relay: its own SSID
-    "link": "fm",               # how a check-in travels: "fm" (packet radio on the mail channel) or "dmr" (DMR
-                                # data, on the DMR channel the radio is on). Both stations say the same
+    "link": "fm",               # how a check-in travels: "fm" (packet radio on the mail channel), "dmr" (DMR
+                                # data, on the DMR channel the radio is on) or "70cm" (the 70 cm link, on the
+                                # link's channel). Both stations say the same
     "mhz": 144.650,             # the mail channel: the radio has to be on it
     "answer": True,             # home: answer check-ins (off: it only listens)
     "address": "",              # home: the radio's mailbox (a Gmail address)
@@ -125,8 +126,8 @@ class Store:
                 if v not in ("off", "auto", "always"):
                     raise ValueError("Through the relay: off, auto or always")
             elif k == "link":
-                if v not in ("fm", "dmr"):
-                    raise ValueError("Mail goes by FM packet or by DMR data")
+                if v not in ("fm", "dmr", "70cm"):
+                    raise ValueError("Mail goes by FM packet, by DMR data or over the 70 cm link")
             elif k in ("field_ssid", "home_ssid", "relay_ssid"):
                 v = int(v)
                 if not 0 <= v <= 15:

@@ -2529,6 +2529,8 @@ def api_tlink():
         revs = db.revs()
         out = {"status": br.get("link"), "service": br.get("service"), "settings": db.settings(), "revs": revs,
                "unread": db.unread(), "peers": db.peers(),
+               "channel": {"default": tlink.HZ_DEFAULT, "step": tlink.HZ_STEP,
+                           "spots": [{"hz": hz, "what": what} for hz, what in TLINK_SPOTS]},
                "limits": {"text": link_store.TEXT_MAX, "file": link_store.FILE_MAX, "air_s": tlink.AIR_MAX_S,
                           "file_s": round(tlink.least_air_s(link_store.FILE_MAX)),
                           "photo": {n: {"bytes": b, "air_s": round(tlink.least_air_s(b))} for n, b in TLINK_PHOTO}}}
@@ -2541,6 +2543,46 @@ def api_tlink():
 def api_tlink_settings():
     with tlink_lock:
         return ok(settings=tlink_db().set_settings(request.get_json(force=True) or {}))
+
+
+# The link's channel: New Zealand's band plan's frequencies for this kind of use (NZART's 2 m / 70 cm band plan),
+# offered first on the page; any other in the 70 cm band can be tuned to or typed
+TLINK_SPOTS = ((tlink.HZ_DEFAULT, "Packet and data (the default)"), (432575000, "APRS and simplex data"),
+               (432550000, "Narrow digital modes"))
+
+
+@app.route("/api/tlink/hz", methods=["POST"])
+def api_tlink_hz():
+    """The link's channel, set on the radio through the cable: {"hz": ...}, {"mhz": "432.65"}, {"step": 1 or -1}
+    from where the radio is now (12.5 kHz), or {"default": true}"""
+    j = request.get_json(force=True) or {}
+    st = bridge_status().get("link") or {}
+    if not st.get("radio"):
+        raise ValueError("The radio isn't answering on the programming cable")
+    if st.get("supported") is False:
+        raise ValueError("The radio's firmware has no data over the link: put Tropo on it in More > Firmware")
+    if st.get("going") or st.get("coming"):
+        raise ValueError("Something is going over the link: change the channel when it is done")
+    try:
+        if j.get("default"):
+            hz = tlink.HZ_DEFAULT
+        elif "step" in j:
+            if not st.get("hz"):
+                raise ValueError("The radio hasn't said where the link's channel is yet")
+            hz = int(st["hz"]) + (1 if int(j["step"]) > 0 else -1) * tlink.HZ_STEP
+        elif "mhz" in j:
+            hz = int(round(float(str(j["mhz"]).replace(",", ".")) * 10000)) * 100
+        else:
+            hz = int(j["hz"])
+    except (KeyError, TypeError, ValueError) as ex:
+        if isinstance(ex, ValueError) and str(ex).startswith("The radio"):
+            raise
+        raise ValueError("A frequency in MHz, like 432.650") from ex
+    if not tlink.HZ_MIN <= hz <= tlink.HZ_MAX:
+        raise ValueError("The 70 cm band is 430 to 440 MHz")
+    with tlink_lock:
+        tlink_db().add_cmd("hz", hz)
+    return ok(hz=hz)
 
 
 @app.route("/api/tlink/send", methods=["POST"])

@@ -286,6 +286,50 @@ class TestPanelTlink(unittest.TestCase):
         # the radio's own callsign and the stations' are never written into the page: it shows what the Pi says
         self.assertNotRegex(sec.group(1).replace("ZL1ABC-7", ""), r"\bZL[0-9][A-Z]{2,3}\b")
 
+    def test_mail_can_go_over_the_link(self):
+        # More > Mail, Check-ins go by: the 70 cm link is the third way, kept as chosen, and said on the link's page
+        # while the radio's data mode is on for mail alone
+        r = self.c.post("/api/mail/settings", json={"link": "70cm"})
+        self.assertEqual((r.status_code, r.get_json()["settings"]["link"]), (200, "70cm"))
+        self.assertEqual(self.c.get("/api/mail/settings").get_json()["settings"]["link"], "70cm")
+        self.bridge({"radio": True, "supported": True, "on": True, "want": True, "mail": True, "on_channel": True,
+                     "hz": 432650000, "call": "ZL1AAA-10", "top": "1 kbit/s (FM radio)", "note": None})
+        j = self.c.get("/api/tlink").get_json()
+        self.assertEqual((j["status"]["mail"], j["settings"]["on"]), (True, False))
+        self.assertEqual(self.c.post("/api/mail/settings", json={"link": "fm"}).get_json()["settings"]["link"], "fm")
+        with open(os.path.join(os.path.dirname(tropo_pi.__file__), "panel.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn('<button data-v="70cm">70 cm link</button>', page)
+        self.assertIn("for mail check-ins (More > Mail, 70 cm link)", page)
+
+    def test_the_links_channel(self):
+        # The page offers New Zealand's band plan's frequencies and tunes in 12.5 kHz steps; the bridge is asked to
+        # tell the radio, which then says where it is
+        self.bridge({"radio": True, "supported": True, "on": False, "want": False, "on_channel": True,
+                     "hz": 432650000, "call": "ZL1AAA-7", "top": "1 kbit/s (FM radio)", "note": None})
+        ch = self.get("/api/tlink").get_json()["channel"]
+        self.assertEqual((ch["default"], ch["step"]), (432650000, 12500))
+        self.assertEqual([x["hz"] for x in ch["spots"]], [432650000, 432575000, 432550000])
+        db = tropo_pi.tlink_db()
+        for body, hz in (({"step": 1}, 432662500), ({"step": -1}, 432637500), ({"hz": 432575000}, 432575000),
+                         ({"mhz": "432.55"}, 432550000), ({"mhz": "432,4625"}, 432462500), ({"default": True}, 432650000)):
+            r = self.post("/api/tlink/hz", body)
+            self.assertEqual((r.status_code, r.get_json()["hz"]), (200, hz), body)
+            self.assertEqual(db.take_cmds(), [("hz", hz)])
+        for body, why in (({"mhz": "146.5"}, "The 70 cm band is 430 to 440 MHz"), ({"hz": 441000000}, "The 70 cm band"),
+                          ({"mhz": "abc"}, "A frequency in MHz, like 432.650"), ({}, "A frequency in MHz")):
+            r = self.post("/api/tlink/hz", body)
+            self.assertEqual(r.status_code, 400, body)
+            self.assertIn(why, r.get_json()["error"])
+        self.assertEqual(db.take_cmds(), [])
+        # not while a message is going, nor without the radio
+        self.bridge({"radio": True, "supported": True, "on": True, "want": True, "on_channel": True, "going": True,
+                     "hz": 432650000, "call": "ZL1AAA-7", "top": "1 kbit/s (FM radio)", "note": None})
+        self.assertIn("Something is going over the link", self.post("/api/tlink/hz", {"step": 1}).get_json()["error"])
+        self.bridge(None)
+        self.assertIn("isn't answering", self.post("/api/tlink/hz", {"step": 1}).get_json()["error"])
+        self.assertEqual(db.take_cmds(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

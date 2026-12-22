@@ -36,6 +36,9 @@ LEVELS = (("1 kbit/s (FM radio)", 1000), ("LoRa 0.3 kbit/s", 290), ("LoRa 0.9 kb
 K_DATA, K_UI, K_ACK = 1, 2, 3
 PT_AX25, PT_MAIL, PT_OBJECT, PT_FILE, PT_TEXT = 1, 2, 3, 4, 5
 CALL_ALL = "QST"
+HZ_DEFAULT = 432650000      # the link's channel until set: New Zealand's band plan's packet and data frequency
+HZ_MIN, HZ_MAX = 430000000, 440000000   # the 70 cm band
+HZ_STEP = 12500             # the panel's tuning step
 BLEN_MAX = 127              # a block's bytes on the air at the shared level, at most
 OVER = 9 + 2 + 16           # ... of them its head, CRC and Reed-Solomon parity
 CAP = BLEN_MAX - OVER       # ... so 100 of data
@@ -167,6 +170,17 @@ def least_air_s(nbytes, blocks=BURST_BLOCKS, first=None):
     return t
 
 
+def mail_air_s(nbytes):
+    """A mail frame of nbytes on the air as one message of the link, to a station the radio has heard: its bursts,
+    every block once. A burst sent again adds to it (the driver tells the mail service what a frame really took)"""
+    return least_air_s(nbytes, BURST_BLOCKS, BURST_BLOCKS)
+
+
+OUT_OF_AIR = "Stopped: out of time on the air"      # a message given less than the two minutes, and it wasn't enough
+MAIL_FRAME_S = 7.0          # a full mail frame of theirs, at the most: its burst on the air (some 3.7 s), our radio's
+                            # acknowledgement and the turn-arounds, and the gap to the next
+
+
 def air_s(nbytes, blocks=BURST_BLOCKS, leadin_s=0.3):
     """About how long nbytes take on the shared level between two radios that both go through their FM audio: each
     burst (its lead-in, header and blocks at 2000 chips a second), the acknowledgement and the turn-arounds"""
@@ -178,8 +192,9 @@ def air_s(nbytes, blocks=BURST_BLOCKS, leadin_s=0.3):
 
 
 class _Out:
-    def __init__(self, handle, dst, ptype, data, reliable):
+    def __init__(self, handle, dst, ptype, data, reliable, air_max=AIR_MAX_S):
         self.handle, self.dst, self.ptype, self.data, self.reliable = handle, dst, ptype, bytes(data), reliable
+        self.air_max = min(air_max, AIR_MAX_S)      # its bursts on the air at the most, those sent again included
         self.nblocks = max(1, -(-len(self.data) // CAP))
         self.todo = list(range(self.nblocks))       # the blocks not acknowledged yet (reliable) or not sent yet (UI)
         self.sent = set()                           # blocks that have been on the air
@@ -216,8 +231,9 @@ class Engine:
         except ValueError:
             self.mycall = ""
 
-    def send(self, dst, ptype, data, reliable=True):
-        """Queue a message; its handle. ValueError when the link can't carry it"""
+    def send(self, dst, ptype, data, reliable=True, air_max=None):
+        """Queue a message; its handle. ValueError when the link can't carry it. air_max: less time on the air for
+        it than the two minutes any message has (a mail frame: what its check-in has left)"""
         dst = norm_call(dst)
         if not data or len(data) > MAX_MSG:
             raise ValueError("A message is 1 byte to %d KB" % (MAX_MSG // 1024))
@@ -227,7 +243,7 @@ class Engine:
         if least > AIR_MAX_S:
             raise ValueError("That would be %d s on the air: %d minutes is the most for one message" % (
                 round(least), AIR_MAX_S // 60))
-        o = _Out(self.next_handle, dst, ptype, data, reliable)
+        o = _Out(self.next_handle, dst, ptype, data, reliable, AIR_MAX_S if air_max is None else air_max)
         self.next_handle += 1
         self.out.append(o)
         return o.handle
@@ -275,8 +291,9 @@ class Engine:
         parts = [o.data[k * CAP:(k + 1) * CAP] for k in picked]
         blen = BLEN_MAX if any(len(p) == CAP for p in parts) else max(len(p) for p in parts) + OVER
         air = burst_air_s(len(picked), blen)
-        if o.air_s + air > AIR_MAX_S:
-            self._end(o, FAILED, "Stopped: the rest wouldn't fit in %d minutes on the air" % (AIR_MAX_S // 60))
+        if o.air_s + air > o.air_max + 1e-9:
+            self._end(o, FAILED, "Stopped: the rest wouldn't fit in %d minutes on the air" % (AIR_MAX_S // 60)
+                      if o.air_max >= AIR_MAX_S else OUT_OF_AIR)
             return None
         slots = [encode_slot(i, o.msg, o.ptype, k * CAP, len(o.data), p) for i, (k, p) in enumerate(zip(picked, parts))]
         no = self.next_no

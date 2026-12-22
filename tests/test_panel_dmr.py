@@ -273,7 +273,7 @@ class TestPanelDmr(unittest.TestCase):
         self.assertEqual(st["link"], "fm")                  # packet radio, unless changed
         self.assertEqual(self.post("/api/mail/settings", {"link": "dmr"}).get_json()["settings"]["link"], "dmr")
         r = self.post("/api/mail/settings", {"link": "smoke"})
-        self.assertEqual((r.status_code, r.get_json()["error"]), (400, "Mail goes by FM packet or by DMR data"))
+        self.assertEqual((r.status_code, r.get_json()["error"]), (400, "Mail goes by FM packet, by DMR data or over the 70 cm link"))
         self.assertEqual(self.get("/api/mail/settings").get_json()["settings"]["link"], "dmr")
         self.assertEqual(self.post("/api/mail/settings", {"link": "fm"}).get_json()["settings"]["link"], "fm")
 

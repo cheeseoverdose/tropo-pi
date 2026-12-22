@@ -12,13 +12,23 @@
 #
 # The radio hears what is sent to it only while it sits on the link's channel (FM, 25 kHz): the status says when it
 # doesn't, and nothing is sent until it does.
+#
+# Mail (mail_link.py) goes this way too when the mail settings say "70cm": its check-in's frames travel as messages
+# of the link (their kind MAIL), one at a time, each acknowledged by the other station's radio. Data mode is then on
+# for mail as well: for a check-in the field asked for, and at a home station that answers. The owner's messages and
+# files wait while a check-in is under way.
 
+import collections
+import os
 import struct
 import time
 
+import ax25
+import mail_link
 import tlink
 
 LINK = 0x2F
+APRS, APRS_OP_SET, APRS_F_LINK_HZ = 0x11, 5, 29   # the radio's APRS settings command: the link's channel, Hz
 VERSION = 1                 # POLL's first byte: the answers as they are read here
 OP_POLL, OP_READ, OP_PUT, OP_SEND, OP_CANCEL = range(5)
 ASK_OFF, ASK_ON, ASK_STATUS = range(3)
@@ -37,6 +47,7 @@ READ_BUSY_S = 0.1           # ... while a message is going or coming
 CMDS_S = 0.25               # the panel's commands and settings
 START_S = 10.0              # the link turned on: data mode on within this, or it is said why not
 PEERS_S = 5.0               # the stations heard, kept for the panel this often
+MAIL_START_S = 10.0         # a check-in asked for: data mode on within this, or it is refused
 
 
 class Unsupported(Exception):
@@ -70,14 +81,24 @@ class Driver:
     file"""
 
     def __init__(self, request, store, status, log, now=time.monotonic, wall=time.time, link_error=Exception,
-                 no_answer=None):
+                 no_answer=None, mail_dir=None):
         self.request, self.store, self.status, self.log, self.now, self.wall = request, store, status, log, now, wall
         self.link_error, self.no_answer = link_error, no_answer
         self.engine = tlink.Engine(now=now)
+        # Mail over the link: mail_link's Service for this way, on the same mail store as packet radio's (beside the
+        # link's store, unless mail_dir says where)
+        self.mail_out = collections.deque()     # its frames for the air, oldest first
+        self.mail_handles = {}                  # the engine's handle -> (the frame, the air time it was counted as)
+        self.mail_pending = None                # a check-in asked for: data mode coming on, the channel to check
+        self.mail = mail_link.Service(self.mail_out.append, mail_dir or os.path.join(
+            os.path.dirname(os.path.abspath(store.folder)), "mail"), now=now, wall=wall, log=log, link="70cm",
+            frame_air=tlink.mail_air_s, frame_s=tlink.MAIL_FRAME_S)
+        self.user_on = False        # the link is on for the owner (the setting), not only for mail
+        self.hz_ask = None          # the link's channel to set on the radio, asked for on the panel
         self.radio = None
         self.supported = None       # None: not asked yet; False: the radio's firmware has no link data
         self.st = None              # the radio's last POLL
-        self.want = False           # the link is on for the owner (the setting)
+        self.want = False           # data mode has to be on: for the owner (the setting), or for mail
         self.settings = None
         self.revs = {}
         self.mids = {}              # the engine's handle -> the store's message id
@@ -108,12 +129,19 @@ class Driver:
         self.pending = None
         self.air_serial = None
         self.rx = None
+        self.mail_handles.clear()       # (the engine's stop below says nothing more of them)
+        self.mail.failed(why)
+        self.mail.dropped()
+        self.mail_out.clear()
+        if self.mail_pending is not None:
+            self._mail_refuse(why)
         self.engine.stop_all(why)
         self._events()
 
     def busy(self):
         """Something is going or coming: radio_link loops faster"""
-        return self.radio is not None and bool(self.st and self.st["on"]) and (self.engine.busy() or self.rx is not None)
+        return self.radio is not None and bool(self.st and self.st["on"]) and (
+            self.engine.busy() or self.rx is not None or self.mail.busy() or bool(self.mail_out))
 
     # --- every loop: the panel's commands and settings, the link's timers, the next message ---
     def tick(self):
@@ -129,27 +157,163 @@ class Driver:
                     for handle, mid in list(self.mids.items()):
                         if mid == arg:
                             self.engine.cancel(handle, "Stopped")
+                elif kind == "hz":
+                    self.hz_ask = int(arg)      # the radio is told at its next turn (step)
+            for kind, arg in self.mail.take_cmds():
+                self._mail_command(kind, arg)
+            self._want()
             self._next_message()
         self.engine.tick()
+        self.mail.tick()
+        self._drop_mail()
+        self.mail.events()          # its frames' log is packet radio's monitor's: not kept here
         self._events()
 
     def _apply(self, s):
         was = self.settings or {}
         self.settings = s
-        self.want = bool(s["on"])
+        self.user_on = bool(s["on"])
+        self._want()
         if s["on"] and not was.get("on"):
             self.asked_on = self.now()
             self.next_poll = 0.0
         if was.get("on") and not s["on"]:
-            self._lost("The link was turned off")
+            # The owner's messages and files end; a mail check-in under way goes on, and data mode with it
+            for handle in list(self.mids):
+                self.engine.cancel(handle, "The link was turned off")
+            self.rx = None
+            self._events()
             self.store.fail_queued("The link was turned off")
             self.next_poll = 0.0
         self._report()
 
-    def _next_message(self):
-        """The store's oldest waiting message into the engine, one at a time"""
-        if not self.want or self.engine.busy() or not (self.st and self.st["on"]):
+    def _want(self):
+        """Data mode has to be on: for the owner's link, or for mail (a check-in, or a home station that answers)"""
+        self.want = self.user_on or self.mail_pending is not None or self.mail.wants_packet()
+
+    # --- mail over the link: a check-in asked for on the panel, its frames out and in ---
+    def _mail_command(self, kind, arg):
+        if kind == "cancel":
+            self.mail_pending = None
+            self.mail.cancel()
+            self._drop_mail()
             return
+        if kind != "checkin":
+            return
+        try:
+            if self.radio is None:
+                raise ValueError("The radio isn't answering on the programming cable")
+            if self.supported is False:
+                raise ValueError("The radio's firmware has no data over the 70 cm link: update Tropo")
+            if self.mail.busy() or self.mail_pending is not None:
+                raise ValueError("A check-in is under way")
+            if self.mail.settings()["role"] != "field":
+                raise ValueError("Only the field station checks in (More > Mail)")
+            if self.mids or self.rx is not None:
+                raise ValueError("A message or a file is going over the link: check in when it is done")
+            self.mail.calls()
+            self.mail_pending = self.now()
+            self.next_poll = 0.0
+            self.mail.store.put("checkin", {"role": "field", "state": "starting", "step": "Turning the link on",
+                                            "t0": self.wall(), "at": self.wall(), "tx_s": 0,
+                                            "budget": self.mail.settings()["checkin_s"]}, bump="checkin")
+        except (ValueError, ax25.FrameError) as ex:
+            self._mail_refuse(str(ex))
+
+    def _mail_refuse(self, why):
+        self.mail_pending = None
+        if why and self.mail.store is not None:
+            self.mail.store.put("checkin", {"role": "field", "state": "failed", "step": why, "error": why,
+                                            "t": self.wall(), "t0": self.wall()}, bump="checkin")
+            self.mail.store.put("last_checkin", {"role": "field", "state": "failed", "error": why, "t": self.wall()})
+
+    def _mail_mismatch(self, st):
+        """The radios find each other by callsign on the link: what is wrong when this station's callsign for mail
+        isn't its radio's own, in words; None when it is, or when mail doesn't go this way"""
+        try:
+            if not st["call"] or not self.mail.active():
+                return None
+            me, _them = self.mail.calls()
+        except (ValueError, ax25.FrameError):
+            return None
+        mine = ax25.call_text(*me)
+        if tlink.norm_call(mine) == tlink.norm_call(st["call"]):
+            return None
+        return ("Mail over the 70 cm link: this station's SSID for mail makes it %s, but its radio is %s. Give "
+                "them the same SSID (More > Mail, or the radio's Tools > APRS > SSID)" % (mine, st["call"]))
+
+    def _mail_go(self, st):
+        """Data mode is on: the radio has to have its callsign, the one mail uses, and be on the link's channel"""
+        why = self._why(st, self.now()) or self._mail_mismatch(st)
+        if why:
+            return self._mail_refuse(why)
+        self.mail_pending = None
+        try:
+            self.mail.start()
+        except (ValueError, ax25.FrameError) as ex:
+            if not self.mail.busy():
+                self._mail_refuse(str(ex))
+
+    def _drop_mail(self):
+        """Mail frames still waiting here for a check-in that ended: out of the queue"""
+        d = self.mail.dropped()
+        if d:
+            keep = [f for f in self.mail_out if f not in d]
+            self.mail_out.clear()
+            self.mail_out.extend(keep)
+            for handle, (frame, _air) in list(self.mail_handles.items()):
+                if frame in d:
+                    del self.mail_handles[handle]
+                    self.engine.cancel(handle, "The check-in ended")
+
+    def _next_mail(self):
+        """The oldest mail frame into the engine, as a message of the link to the station it is addressed to"""
+        frame = self.mail_out.popleft()
+        counted = tlink.mail_air_s(len(frame))
+        try:
+            dst = ax25.call_text(*ax25.decode(frame).dst[:2])
+            # On the air no longer than it was counted for and the check-in still has: a burst sent again and again
+            # can't take the check-in past its time
+            handle = self.engine.send(dst, tlink.PT_MAIL, frame, air_max=counted + self.mail.air_left())
+        except (ValueError, ax25.FrameError) as ex:
+            if self.mail.refused(frame, str(ex)[:1].lower() + str(ex)[1:]):
+                self._drop_mail()
+            return
+        self.mail_handles[handle] = (frame, counted)
+
+    def _mail_ended(self, handle, state, error, air):
+        """A mail frame's message of the link ended: acknowledged by the other radio, or not"""
+        frame, counted = self.mail_handles.pop(handle)
+        self.mail.air_extra(air - counted)      # a burst sent again: on the air longer than the frame was counted
+        if state == tlink.FAILED:
+            self.mail.failed("The check-in's time on the air ran out: bursts had to be sent again"
+                             if error == tlink.OUT_OF_AIR else
+                             "The other station's radio didn't acknowledge on the 70 cm link" +
+                             (": " + error if error else ""))
+            self._drop_mail()
+            return
+        self.mail.sent(frame)
+        if not self.mail_out and not self.mail_handles:
+            self.mail.radio_idle()              # this turn's frames are all there
+
+    def _mail_heard(self, frame):
+        """A mail frame came over the link: only while mail goes this way, and not while a message or a file of ours
+        is going (the service checks whose check-in it is)"""
+        if not self.mail.active() or (self.mids and not self.mail.busy()):
+            return
+        try:
+            self.mail.receive(ax25.decode(frame))
+        except ax25.FrameError:
+            pass
+
+    def _next_message(self):
+        """The oldest waiting into the engine, one at a time: a mail frame first, then the store's messages"""
+        if self.engine.busy() or not (self.st and self.st["on"]):
+            return
+        if self.mail_out:
+            return self._next_mail()
+        if not self.user_on or self.mail.busy() or self.mail_pending is not None:
+            return                  # a check-in under way: messages and files wait for it
         m = self.store.next_out()
         if m is None:
             return
@@ -170,6 +334,10 @@ class Driver:
         for ev in self.engine.events():
             if ev[0] == "progress":
                 _, handle, state, done, total, error, air = ev
+                if handle in self.mail_handles:
+                    if state in (tlink.DELIVERED, tlink.SENT, tlink.FAILED):
+                        self._mail_ended(handle, state, error, air)
+                    continue
                 mid = self.mids.get(handle)
                 if mid is None:
                     continue
@@ -204,13 +372,15 @@ class Driver:
             self.store.add("in", src, "file", "received", name=name, bytes=len(content), file=stem, t_done=self.wall(),
                            img=1 if tlink.image_type(content) else 0)
             self.log("Link: a file from", src + ":", name, "(%d bytes)" % len(content))
-        # the link's other kinds (APRS frames, mail, waypoints) aren't the Pi's here
+        elif ptype == tlink.PT_MAIL:
+            self._mail_heard(data)
+        # the link's other kinds (APRS frames, waypoints) aren't the Pi's here
 
     # --- radio_link's turn-taking ---
     def due(self, now):
         if self.radio is None or self.supported is False:
             return False
-        if now >= self.next_poll:
+        if now >= self.next_poll or self.hz_ask is not None:
             return True
         if self.st and self.st["on"]:
             return now >= self.next_read or self._can_send()
@@ -223,7 +393,9 @@ class Driver:
     def step(self, now):
         """One exchange with the radio (a few requests at most): the most urgent due"""
         try:
-            if now >= self.next_poll:
+            if self.hz_ask is not None:
+                self._set_hz(now)
+            elif now >= self.next_poll:
                 self._poll(now)
             elif self.st and self.st["on"] and now >= self.next_read:
                 self._read(now)
@@ -239,6 +411,22 @@ class Driver:
             self.log("Link:", ex)
             self.next_poll = max(self.next_poll, now + 1.0)
             self.next_read = max(self.next_read, now + 1.0)
+
+    def _set_hz(self, now):
+        """The link's channel set on the radio (its Tools > APRS Frequency row with Tropo link on), as the panel
+        asked: not while something is going. The next POLL says where it is"""
+        hz, self.hz_ask = self.hz_ask, None
+        if self.engine.busy() or self.mail.busy() or self.rx is not None:
+            self.log("Link: the channel stays while something is going")
+            return
+        try:
+            self.request(APRS, struct.pack("<BBI", APRS_OP_SET, APRS_F_LINK_HZ, hz))
+            self.log("Link: the channel is %.4f MHz" % (hz / 1e6))
+        except self.link_error as ex:
+            if self.no_answer is not None and isinstance(ex, self.no_answer):
+                raise
+            self.log("Link: the radio didn't take the channel:", ex)
+        self.next_poll = now
 
     def _req(self, payload):
         try:
@@ -259,6 +447,7 @@ class Driver:
             raise Unsupported()
         self.st, self.supported = st, True
         self.engine.set_call(st["call"])
+        self.mail.set_call(st["call"] or None)
         self.engine.blocks = max(1, min(st["blocks"], tlink.BURST_BLOCKS))
         if st["on"]:
             self.asked_on = None
@@ -267,9 +456,19 @@ class Driver:
             if self.air_serial is not None and st["serial"] != self.air_serial and not st["queued"]:
                 self.air_serial = None              # our burst has ended: on the air, or not
                 self.engine.burst_result(st["last"] == LAST_SENT)
-        elif on or self.air_serial is not None:
-            self._lost("The link's data mode ended on the radio")     # its own 30 s, or we turned it off
-        self.note = self._why(st, now)
+            # Mail goes only on the link's channel: a check-in stops if the radio leaves it, the home answers only there
+            self.mail.channel(bool(st["on_channel"]))
+            self._drop_mail()
+        else:
+            if on or self.air_serial is not None:
+                self._lost("The link's data mode ended on the radio")     # its own 30 s, or we turned it off
+            self.mail.radio_idle()          # nothing more goes: a check-in's last frames went, or never will
+        if self.mail_pending is not None:
+            if st["on"]:
+                self._mail_go(st)
+            elif now - self.mail_pending > MAIL_START_S:
+                self._mail_refuse("The link's data mode didn't start on the radio")
+        self.note = self._why(st, now) or self._mail_mismatch(st)
         self.next_poll = now + (POLL_AIR_S if self.air_serial is not None else POLL_ON_S if self.want else POLL_OFF_S)
         self.last_poll = now
         if now >= self.next_peers:
@@ -339,6 +538,7 @@ class Driver:
         self.status(link={
             "radio": self.radio is not None, "supported": self.supported, "on": bool(st and st["on"]),
             "want": self.want,
+            "mail": bool(self.want and not self.user_on),       # data mode is on for mail alone
             "rx": bool(st and st["rx"]), "on_channel": bool(st and st["on_channel"]),
             "hz": st["hz"] if st else None, "call": st["call"] if st else None,
             "top": tlink.level_name(st["top"]) if st else None, "note": self.note,

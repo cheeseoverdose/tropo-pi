@@ -24,6 +24,7 @@ class Radio:
 
     def __init__(self, call, air, top=0):
         self.call, self.air, self.top = call, air, top
+        self.hz = 432650000         # the link's channel, as its APRS settings have it
         self.on = False
         self.on_channel = True
         self.stage = bytearray(4 * 112)
@@ -35,6 +36,11 @@ class Radio:
         air.radios.append(self)
 
     def request(self, cmd, payload=b""):
+        if cmd == radio_tlink.APRS:     # its APRS settings: the link's channel set (debuglink.md, APRS SET)
+            op, field, value = struct.unpack("<BBI", payload)
+            assert (op, field) == (radio_tlink.APRS_OP_SET, radio_tlink.APRS_F_LINK_HZ), (op, field)
+            self.hz = value or 432650000
+            return b""
         assert cmd == radio_tlink.LINK and len(payload) <= 64, (cmd, len(payload))
         self.requests.append(payload[0])
         op = payload[0]
@@ -47,7 +53,7 @@ class Radio:
                 (8 if self.queued else 0)
             c = self.counts
             call = self.call.encode()
-            return struct.pack("<BBIHBBBB7IBBBB", 1, flags, 432650000, sum(len(r) for r in self.ring), self.last,
+            return struct.pack("<BBIHBBBB7IBBBB", 1, flags, self.hz, sum(len(r) for r in self.ring), self.last,
                                self.serial, 4, 100, c["headers"], c["blocks"], c["bad"], c["sent"], c["taken"],
                                c["acks"], c["lost"], self.top, 0, 0, len(call)) + call
         if op == radio_tlink.OP_READ:
@@ -395,6 +401,51 @@ class TestStore(unittest.TestCase):
         self.assertIsNone(st.msg(a))
         self.assertTrue(st.delete(b))
         self.assertEqual(st.take_cmds(), [("stop", b)])
+
+
+class TestLinkChannel(unittest.TestCase):
+    """The link's channel set from the panel: the radio is told over the cable, and says where it is"""
+
+    def setUp(self):
+        self.clock = Clock()
+        self.air = Air()
+        self.air.clock = self.clock
+        self.a = Station("ZL1AAA-7", self.air, self.clock)
+        self.b = Station("ZL2BBB", self.air, self.clock, top=6)
+        self.addCleanup(self.a.close)
+        self.addCleanup(self.b.close)
+
+    def run_for(self, seconds, step=0.05):
+        end = self.clock.t + seconds
+        while self.clock.t < end:
+            self.a.spin(self.clock)
+            self.b.spin(self.clock)
+            self.air.run()
+            self.clock.t += step
+
+    def test_the_radio_is_told_and_says_where_it_is(self):
+        self.run_for(1.0)
+        self.assertEqual(self.a.status["link"]["hz"], 432650000)
+        self.a.store.add_cmd("hz", 432575000)
+        self.run_for(1.0)
+        self.assertEqual((self.a.radio.hz, self.a.status["link"]["hz"]), (432575000, 432575000))
+        self.assertEqual(self.b.radio.hz, 432650000)                    # the other station's stays where it was
+        self.assertTrue(any("432.5750 MHz" in line for line in self.a.logs), self.a.logs)
+        # with the link off too: it is the radio's setting, not the data mode's
+        self.assertFalse(self.a.radio.on)
+
+    def test_not_while_something_is_going(self):
+        for s in (self.a, self.b):
+            s.store.set_settings({"on": True})
+        self.run_for(1.0)
+        mid = self.a.store.add("out", "ZL2BBB", "text", "queued", text="x" * 500, bytes=500)
+        self.run_for(0.3)
+        self.assertEqual(self.a.store.msg(mid)["state"], "sending")
+        self.a.store.add_cmd("hz", 432550000)
+        self.run_for(0.5)
+        self.assertEqual(self.a.radio.hz, 432650000)                    # left alone: the message is still going
+        self.run_for(30)
+        self.assertEqual(self.a.store.msg(mid)["state"], "delivered")
 
 
 if __name__ == "__main__":

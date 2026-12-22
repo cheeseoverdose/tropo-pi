@@ -989,6 +989,18 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note dm32note">The link needs the DM-32UV on the programming cable: the radio is the modem.</p>
     <div class="check"><span>Keep it on after a restart<small>For a station left on its own, like the one at home: after a power cut the Pi turns the link on again by itself. Otherwise it is off each time the Pi starts.</small></span><input id="t-keep" type="checkbox"></div>
   </div>
+  <div class="card" id="t-chan">
+    <h2>The link's channel</h2>
+    <div class="row" style="align-items:center">
+      <button id="t-fdn" style="flex:none;min-width:64px" data-dm32 aria-label="12.5 kHz down">−</button>
+      <b class="big" id="t-hz" style="flex:1;text-align:center">–</b>
+      <button id="t-fup" style="flex:none;min-width:64px" data-dm32 aria-label="12.5 kHz up">+</button>
+    </div>
+    <p class="note" id="t-fnote"></p>
+    <div class="btns" id="t-spots"></div>
+    <div class="inline"><input id="t-mhz" type="text" inputmode="decimal" placeholder="432.650" autocomplete="off"><button id="t-fset" data-dm32>Set</button></div>
+    <p class="note">The − and + buttons tune 12.5 kHz at a time. This sets the radio's Tools &gt; APRS Frequency for the link; the radio itself still has to sit on a channel there (FM, 25 kHz), and every radio on the link on the same one.</p>
+  </div>
   <div class="card">
     <h2>Stations heard</h2>
     <div class="kv" id="t-peers"></div>
@@ -1195,7 +1207,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
   <div class="card" id="ms-linkcard" hidden>
     <h2>Check-ins go by</h2>
-    <div class="seg" id="ms-link"><button data-v="fm">FM packet</button><button data-v="dmr">DMR data</button></div>
+    <div class="seg three" id="ms-link"><button data-v="fm">FM packet</button><button data-v="dmr">DMR data</button><button data-v="70cm">70 cm link</button></div>
     <label class="field" id="ms-peerbox" hidden><span>Your other station's radio: its DMR ID</span><input id="ms-peer" type="text" inputmode="numeric" placeholder="5300123" autocomplete="off" spellcheck="false"></label>
     <p class="note" id="ms-linknote"></p>
   </div>
@@ -2442,6 +2454,10 @@ function drawTk(j) {
   if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
   else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tropo on it)."; }
   else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no data over the link: put Tropo on it in More > Firmware."; warn = true; }
+  else if (!s.on && st.mail && st.on) { state = "Off";
+    // on for mail alone: said, so the radio's data mode isn't a surprise
+    note = "The radio is in the link's data mode for mail check-ins (More > Mail, 70 cm link)" + (st.hz ? ", on " + mhz(st.hz) : "") +
+      ". Messages and files here are off: turn the link on to use them." + (st.note ? " " + st.note + "." : ""); warn = !!st.note; }
   else if (!s.on) { state = "Off";
     note = "Turned on, the radio takes what is sent to its callsign on the link's channel" + (st.hz ? ", " + mhz(st.hz) : "") +
       ", and this page sends through it. The LilyGO radios use the same channel, and are faster between themselves." + (st.call ? " This radio is " + st.call + "." : ""); }
@@ -2454,6 +2470,7 @@ function drawTk(j) {
   }
   txt($("t-state"), state); cls($("t-state"), "big " + (warn ? "warn" : st && st.on ? "good" : ""));
   txt($("t-note"), note);
+  drawTkChan(j);
   txt($("t-onoff"), s.on ? "Turn off" : "Turn on"); cls($("t-onoff"), s.on ? "" : "primary");
   $("t-keep").checked = !!s.keep;
   if (document.activeElement !== $("t-to") && !$("t-to").value) $("t-to").value = s.to || "";
@@ -2465,6 +2482,38 @@ function drawTk(j) {
   hid($("t-coming"), !c); if (c) txt($("t-coming"), "Coming from " + c.from + ": " + Math.round(100 * c.done / Math.max(1, c.total)) + "% of " + kb(c.total));
   drawTkPeers(j.peers || []);
 }
+// The link's channel: where the radio has it, whether that is the band plan's default, and the band plan's own
+// frequencies as one press each
+function drawTkChan(j) {
+  const st = j.status, ch = j.channel || { spots: [] }, hz = st && st.radio && st.supported !== false ? st.hz : null;
+  hid($("t-chan"), !hz);
+  if (!hz) return;
+  txt($("t-hz"), mhz(hz));
+  const spot = ch.spots.find(x => x.hz === hz);
+  txt($("t-fnote"), hz === ch.default ? "The default: New Zealand's band plan keeps it for packet and data." :
+    (spot ? spot.what + " in New Zealand's band plan. " : "") + "Not the default, " + mhz(ch.default) + ": the other radios on the link have to be moved too.");
+  cls($("t-fnote"), "note" + (hz === ch.default ? "" : " warn"));
+  const box = $("t-spots");
+  if (box.dataset.n !== String(ch.spots.length)) {
+    box.textContent = ""; box.dataset.n = String(ch.spots.length);
+    for (const x of ch.spots) {
+      const b = document.createElement("button"); b.dataset.hz = x.hz; b.dataset.dm32 = "";
+      b.innerHTML = "<span></span><small style='display:block;font-weight:400'></small>";
+      b.firstChild.textContent = mhz(x.hz); b.lastChild.textContent = x.what;
+      b.onclick = () => tkHz({ hz: x.hz });
+      box.appendChild(b);
+    }
+  }
+  for (const b of box.children) b.classList.toggle("primary", +b.dataset.hz === hz);
+}
+async function tkHz(body) {
+  try { await api("/api/tlink/hz", { method: "POST", body }); tkSoon = Date.now() + 4000; tkPoll(); }
+  catch (e) { toast(e.message); }
+}
+$("t-fdn").onclick = () => tkHz({ step: -1 });
+$("t-fup").onclick = () => tkHz({ step: 1 });
+$("t-fset").onclick = () => { const v = $("t-mhz").value.trim(); if (v) tkHz({ mhz: v }).then(() => { $("t-mhz").value = ""; }); };
+
 function drawTkPeers(peers) {
   const key = JSON.stringify(peers.map(p => [p.call, p.top, Math.round(p.t / 60)])); if (key === tkPeersDrawn) return; tkPeersDrawn = key;
   const box = $("t-peers"); box.textContent = "";
@@ -3851,12 +3900,12 @@ function drawHomeMail(j) {
     mb.ok ? "Signed in · read " + ago(Date.now() / 1000 - mb.t) + (mb.sent ? " · sent " + mb.sent : "") : "Didn't work " + ago(Date.now() / 1000 - mb.t) + ": " + mb.error);
   cls($("mh-state"), "note" + (mb && !mb.ok ? " warn" : ""));
   txt($("mh-call"), st.mycall ? st.mycall + "-" + st.home_ssid : "SSID " + st.home_ssid);
-  txt($("mh-mhz"), st.link === "dmr" ? "DMR data, the radio's channel" : (+st.mhz).toFixed(3) + " MHz");
+  txt($("mh-mhz"), st.link === "dmr" ? "DMR data, the radio's channel" : st.link === "70cm" ? "The 70 cm link's channel" : (+st.mhz).toFixed(3) + " MHz");
   const lc = j.checkin;
   txt($("mh-heard"), lc && lc.t ? when(lc.t) + " · " + (lc.peer || "") : lc && ML_LIVE.includes(lc.state) ? "Now" : "None yet");
   if (document.activeElement !== $("mh-answer")) $("mh-answer").checked = !!st.answer;
   const field = st.field_call || (st.mycall ? st.mycall + "-7" : "your field station");
-  txt($("mh-anote"), st.answer ? "On: answers " + field + " only, " + (st.link === "dmr" ? "over DMR data" : "on the mail channel") : "Off: check-ins get no answer");
+  txt($("mh-anote"), st.answer ? "On: answers " + field + " only, " + (st.link === "dmr" ? "over DMR data" : st.link === "70cm" ? "over the 70 cm link" : "on the mail channel") : "Off: check-ins get no answer");
   const wb = $("mh-wait"); wb.textContent = "";
   for (const m of h.wait)
     mlRow(wb, { who: m.name || m.frm, t: m.t, subject: m.subject, sub: [...attsText(m.atts), kb(m.bytes), Math.round(m.air_s) + " s on the air"].join(" · "),
@@ -4105,17 +4154,21 @@ function drawMailSet() {
   hid($("ms-field"), role !== "field"); hid($("ms-home"), role !== "home"); hid($("ms-relayset"), role !== "relay");
   hid($("ms-limits"), role === "off");
   // How a check-in travels: the field and the home say the same. The relay passes packets on, on FM alone
-  const dmr = st.link === "dmr";
+  const dmr = st.link === "dmr", l70 = st.link === "70cm";
   hid($("ms-linkcard"), role !== "field" && role !== "home");
-  for (const b of $("ms-link").children) b.classList.toggle("on", b.dataset.v === (dmr ? "dmr" : "fm"));
-  txt($("ms-linknote"), dmr ?
+  for (const b of $("ms-link").children) b.classList.toggle("on", b.dataset.v === (dmr ? "dmr" : l70 ? "70cm" : "fm"));
+  txt($("ms-linknote"), l70 ?
+    "70 cm link: the check-in goes on the link's channel (432.650 MHz unless you changed it on the radio), to your other station's radio by its callsign, and each piece is acknowledged. " +
+    "Each station's SSID here has to be its radio's own (Tools > APRS > SSID on the radio). Both Pis set to the 70 cm link here. " +
+    (role === "home" ? "This station keeps its radio in the link's data mode to answer. " : "") + "Not through a relay. A piece takes nearly twice as long as by FM packet, so less fits in a check-in. It hasn't been on the air yet: FM packet is the proven way." :
+    dmr ?
     "DMR data: the check-in goes over the DMR channel the radio is on, to your other station's radio (the DMR ID above, the same one as on the DMR data page). Both radios on the same DMR simplex channel, and both Pis set to DMR data here. " +
     (role === "home" ? "This station keeps its radio in data mode to answer. " : "") + "Not through a relay. It hasn't been on the air yet: FM packet is the proven way." :
     "FM packet: the check-in goes as 1200 baud packet on the mail channel below. Both Pis set the same here.");
-  for (const id of ["ms-fmhz", "ms-hmhz"]) hid($(id).closest("label"), dmr);
+  for (const id of ["ms-fmhz", "ms-hmhz"]) hid($(id).closest("label"), dmr || l70);
   hid($("ms-peerbox"), !dmr);
   if (document.activeElement !== $("ms-peer")) $("ms-peer").value = MS.peer || "";
-  hid($("ms-relay").closest(".card"), dmr);
+  hid($("ms-relay").closest(".card"), dmr || l70);
   for (const b of $("ms-relay").children) b.classList.toggle("on", b.dataset.v === st.relay);
   hid($("ms-relaybox"), st.relay === "off");
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };

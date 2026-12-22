@@ -11,6 +11,13 @@
 # way the settings name does anything. Nothing else differs but the frames' time on the air, and the relay, which is
 # FM's alone.
 #
+# And over the 70 cm link ("link": "70cm"; pi/README.md, Mail over the 70 cm link): radio_tlink.py runs a third
+# Service, and each frame travels as one message of the link (its kind MAIL) to the other station's radio, which
+# acknowledges it; a burst not acknowledged goes again, as every message of the link does. The radios find each
+# other by callsign there, so each station's SSID for mail has to be its radio's own. A frame takes longer than a
+# packet (about 3.7 s for a full piece, and its acknowledgement), so this Service is given a longer time to wait
+# for each of the other side's frames.
+#
 # Within the amateur licence: every frame is an AX.25 UI frame from our callsign (the radio sends no other), nothing is
 # encrypted (the emails are packed with deflate and WebP, published formats: mail_format.py), the first frames of a
 # check-in and of its answer say in plain text what they are and where the format is written up, and each station's
@@ -312,10 +319,11 @@ class Service:
     the folder of one (opened once the panel made it: no mail until then)"""
 
     def __init__(self, send, store, now=time.monotonic, wall=time.time, log=print, link="fm",
-                 frame_air=mf.frame_air_s):
+                 frame_air=mf.frame_air_s, frame_s=FRAME_S):
         self._send, self.now, self.wall, self.log = send, now, wall, log
-        # How this one's frames travel, "fm" or "dmr", and a frame's time on the air that way (its bytes -> seconds)
-        self.link, self.frame_air_s = link, frame_air
+        # How this one's frames travel, "fm", "dmr" or "70cm", a frame's time on the air that way (its bytes ->
+        # seconds), and the most one of the other side's frames takes to come, the gap to the next included
+        self.link, self.frame_air_s, self.frame_s = link, frame_air, frame_s
         self._store, self.folder = (None, store) if isinstance(store, str) else (store, None)
         self.base = None            # our callsign without its SSID, from the radio
         self.s = None               # the check-in under way
@@ -430,6 +438,7 @@ class Service:
         self.on_channel = ok
         if not ok and self.s is not None:
             self._finish("failed", "The radio left the mail channel" if self.link == "fm" else
+                         "The radio left the link's channel" if self.link == "70cm" else
                          "The radio's channel no longer takes data")
 
     def radio_idle(self):
@@ -537,6 +546,16 @@ class Service:
     def cancel(self):
         if self.s is not None:
             self._finish("stopped", "Stopped")
+
+    def air_left(self):
+        """What the check-in under way has left of its time on the air, the frames queued so far counted"""
+        return max(0.0, self.s.budget - self.s.tx_s) if self.s is not None else 0.0
+
+    def air_extra(self, seconds):
+        """The driver: our frames took this much longer on the air than their frame_air_s said (a burst of the 70 cm
+        link sent again). It counts against the check-in's time on the air like the rest"""
+        if self.s is not None and seconds > 0:
+            self.s.tx_s += seconds
 
     # --- progress, for the panel ---
     def _counts(self):
@@ -1022,7 +1041,7 @@ class Service:
         s.seen = self.now()
         if s.role == "field":
             first = s.relay_end is None
-            s.relay_end = s.seen + m["left"] * FRAME_S + QUIET_S
+            s.relay_end = s.seen + m["left"] * self.frame_s + QUIET_S
             if first:
                 self._progress()
 
@@ -1030,7 +1049,7 @@ class Service:
         """Field, through the relay: one of the home's frames heard directly, before the relay passes it on"""
         s = self.s
         s.seen, s.home_direct = self.now(), True
-        s.home_end = s.seen + m["left"] * FRAME_S + QUIET_S
+        s.home_end = s.seen + m["left"] * self.frame_s + QUIET_S
 
     # --- the relay: passing a check-in on ---
     def _relay(self, m, f, st):
@@ -1064,7 +1083,7 @@ class Service:
                                      command=f.command))
         if raw not in s.buf:
             s.buf.append(raw)
-        s.expect = now + m["left"] * FRAME_S + QUIET_S
+        s.expect = now + m["left"] * self.frame_s + QUIET_S
         if k == BYE:
             s.ending = True
         if m["left"] == 0:
@@ -1094,7 +1113,7 @@ class Service:
         s = self.s
         s.rx_s += self.frame_air_s(mf.AX25_HEAD + HEAD_LEN + len(m["body"]) + 14 * len(f.digis))
         s.last_heard, s.heard = self.now(), True
-        s.expect = s.last_heard + m["left"] * FRAME_S + QUIET_S
+        s.expect = s.last_heard + m["left"] * self.frame_s + QUIET_S
 
     def _take(self, m):
         """A piece of one of their emails, either side"""
@@ -1170,6 +1189,7 @@ class Service:
             if now - s.on_air_t >= WAIT_S:
                 self._again("No answer from the home station: is it on, %s, and in range?" % (
                     "on the mail channel" if self.link == "fm" else
+                    "on the link's channel, with its mail set to the 70 cm link too" if self.link == "70cm" else
                     "on the same DMR channel, with its mail set to DMR data too"))
         # Through the relay: it passes our turn on, the home answers, it passes that on, each in its own time
         elif s.home_end is not None:
