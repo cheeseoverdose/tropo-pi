@@ -99,6 +99,10 @@ input[type=range] { width:100%; accent-color:var(--accent); }
 .warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
 .stv { font-style:normal; font-size:13px; font-weight:600; margin-left:8px; } .stv.dim { color:var(--dim); }
 #st-list button small, #sd-passes button small { white-space:normal; }
+.stdop { display:grid; grid-template-columns:auto 1fr 1fr; gap:6px 12px; font-variant-numeric:tabular-nums; }
+.stdop div:nth-child(3n+2), .stdop div:nth-child(3n) { text-align:right; } .stdop .h { color:var(--dim); font-size:13px; }
+.stdop div:nth-child(3n+1) { color:var(--dim); white-space:nowrap; }
+@media (max-width:370px) { .stdop { font-size:14px; gap:6px 8px; } .stdop div:nth-child(3n+1) { white-space:normal; } }
 pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--dim); max-height:260px; overflow:auto; margin:10px 0 0; }
 /* Rows: Summary's status, More's list, a setting with a switch */
 .rows { padding:0 14px; }
@@ -831,7 +835,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div id="sd-pass" hidden>
       <div id="sd-sky" style="max-width:300px;margin:12px auto 0"></div>
       <p class="note center" id="sd-skynote"></p>
-      <div class="kv" id="sd-dop" style="margin-top:10px"></div>
+      <div class="stdop" id="sd-dop" style="margin-top:10px"></div>
       <p class="note" id="sd-dopnote"></p>
     </div>
     <details class="fold" style="margin-top:14px"><summary><span class="h">Your own frequencies</span><span class="v" id="sd-minev"></span></summary>
@@ -4325,9 +4329,9 @@ const stEl = (tag, c, t) => { const e = document.createElement(tag); if (c) e.cl
 const stPlural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 function stIn(ms) { const m = Math.round(ms / 60000);
   return ms < 50000 ? "under a minute" : m < 90 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
-function stClock(ms, secs) { const d = new Date(ms), n = new Date();
-  const day = d.toDateString() === n.toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ";
-  return day + d.toLocaleTimeString([], secs ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { hour: "2-digit", minute: "2-digit" }); }
+const stTime = (ms, secs) => new Date(ms).toLocaleTimeString([], secs ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
+function stClock(ms) { const d = new Date(ms), n = new Date();
+  return (d.toDateString() === n.toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ") + stTime(ms); }
 // One line of a mode's frequencies: "↑145.850 ↓436.795 · tone 67.0"
 function stFreq(t) {
   if (!t) return "";
@@ -4567,7 +4571,7 @@ function satDrawDetail() {
   const rec = stRecOf(s);
   $("sd-passes").replaceChildren(...stPasses.map((p, i) => {
     const b = stEl("button"), left = stEl("span"), now = Date.now();
-    left.append(stEl("b", "", stClock(p.aos) + " to " + new Date(p.los).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + (p.up ? " (now)" : "")));
+    left.append(stEl("b", "", stClock(p.aos) + " to " + stTime(p.los) + (p.up ? " (now)" : "")));
     left.append(stEl("small", "", "Top " + Math.round(p.max) + "° to the " + SAT.compass(p.azMax) + " · rises " + SAT.compass(p.azAos) + ", sets " + SAT.compass(p.azLos)));
     left.append(stEl("small", "", (p.aos > now ? "In " + stIn(p.aos - now) : "Sets in " + stIn(p.los - now)) + " · lasts " + Math.round((p.los - p.aos) / 60000) + " min" +
       (p.litMax ? "" : " · in the Earth's shadow at the top")));
@@ -4614,19 +4618,18 @@ function stDrawPass(s, rec) {
   stDot = add("circle", { cx: C, cy: C, r: 5, fill: "#ffd54f", stroke: "#101418", "stroke-width": 1.5 });
   stDot.style.display = "none";
   $("sd-sky").replaceChildren(svg);
-  txt($("sd-skynote"), "North up, east to the right. Filled dot: rises " + stClock(p.aos, true) + " at " + Math.round(p.azAos) + "°. Ring: sets " +
-    stClock(p.los, true) + " at " + Math.round(p.azLos) + "°. Top " + p.max.toFixed(1) + "° at " + stClock(p.tca, true) + ", " + Math.round(p.range) + " km away.");
+  txt($("sd-skynote"), "North up, east to the right. Filled dot: rises " + stTime(p.aos, true) + " at " + Math.round(p.azAos) + "°. Ring: sets " +
+    stTime(p.los, true) + " at " + Math.round(p.azLos) + "°. Top " + p.max.toFixed(1) + "° at " + stTime(p.tca, true) + ", " + Math.round(p.range) + " km away.");
   const c = stChosen(s.id), t = (c && s.tr.find(x => x.id === c.tr)) || s.tr.find(x => x.up && x.down) || s.tr.find(x => x.down);
   const kv = [];
   if (t && rec && (t.down || t.up)) {
     for (const [name, at] of [["Rise", p.aos], ["", (p.aos + p.tca) / 2], ["Top", p.tca], ["", (p.tca + p.los) / 2], ["Set", p.los]]) {
       const k = SAT.look(rec, stObs, at);
       if (!k) continue;
-      const v = [];
-      if (t.down) v.push("listen " + (SAT.doppler(t.down, k.rate, false) / 1e6).toFixed(4));
-      if (t.up && t.up !== t.down) v.push("send " + (SAT.doppler(t.up, k.rate, true) / 1e6).toFixed(4));
-      else if (t.up) v.push("send " + (SAT.doppler(t.up, k.rate, true) / 1e6).toFixed(4));
-      kv.push(stEl("div", "", (name ? name + " " : "") + stClock(at, true) + " · " + Math.round(Math.max(0, k.el)) + "°"), stEl("div", "", v.join(" · ")));
+      if (!kv.length) kv.push(stEl("div", "h", ""), stEl("div", "h", t.down ? "Listen" : ""), stEl("div", "h", t.up ? "Send" : ""));
+      kv.push(stEl("div", "", stTime(at) + " · " + (name ? name.toLowerCase() + ", " : "") + Math.round(Math.max(0, k.el)) + "°"),
+        stEl("div", "", t.down ? (SAT.doppler(t.down, k.rate, false) / 1e6).toFixed(4) : ""),
+        stEl("div", "", t.up ? (SAT.doppler(t.up, k.rate, true) / 1e6).toFixed(4) : ""));
     }
   }
   $("sd-dop").replaceChildren(...kv);
