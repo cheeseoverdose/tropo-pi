@@ -1,0 +1,1403 @@
+{
+ "format": 1,
+ "as_of": "2026-12-22",
+ "credit": "Frequencies, tones, modes and notes from AMSAT's live satellite pages (amsat.org: FM and digipeater pages of 17 December 2026, picture page of 20 December 2026, linear and other pages of 31 October 2026), in our own words. Catalog numbers from AMSAT's status catalog and its Keplerian bulletin.",
+ "satellites": [
+  {
+   "id": "ISS",
+   "norad": 25544,
+   "full": "International Space Station",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145990000,
+     "down": 437800000,
+     "tone": 670,
+     "amsat": "ISS_[FM]",
+     "note": "Cross-band repeater. ARISS says what is switched on."
+    },
+    {
+     "id": "aprs",
+     "kind": "digi",
+     "label": "APRS digipeater",
+     "up": 145825000,
+     "down": 145825000,
+     "mode": "1200 bd AFSK (APRS)",
+     "via": "ARISS (also RS0ISS, NA1SS)",
+     "amsat": "ISS_[VHF_Digi]"
+    },
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 145800000,
+     "mode": "PD 120",
+     "amsat": "ISS_[SSTV]",
+     "note": "During ARISS picture events."
+    },
+    {
+     "id": "crew",
+     "kind": "fm",
+     "label": "Crew voice",
+     "up": 144490000,
+     "down": 145800000,
+     "tone": 0,
+     "amsat": "ISS_[Crew]",
+     "note": "ARISS's long-standing voice pair: this uplink in ITU Regions 2 and 3, 145.200 in Region 1. Contacts are by arrangement."
+    }
+   ]
+  },
+  {
+   "id": "SO-50",
+   "norad": 27607,
+   "full": "SaudiSat-1C",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145850000,
+     "down": 436795000,
+     "tone": 670,
+     "arm": 744,
+     "amsat": "SO-50_[FM]",
+     "note": "A 10 minute timer has to be armed first: 2 seconds of carrier with a 74.4 Hz tone. Then 67.0 Hz."
+    }
+   ]
+  },
+  {
+   "id": "AO-91",
+   "norad": 43017,
+   "full": "RadFxSat (Fox-1B)",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 435250000,
+     "down": 145960000,
+     "tone": 0,
+     "amsat": "AO-91_[FM]",
+     "note": "AMSAT lists no access tone now (67.0 Hz was needed in earlier years). Not in eclipse: its battery is failing, so use it only while it is in sunlight."
+    }
+   ]
+  },
+  {
+   "id": "AO-123",
+   "norad": 61781,
+   "full": "ASRTU-1",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145850000,
+     "down": 435400000,
+     "tone": 670,
+     "amsat": "AO-123_[FM]"
+    },
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 436210000,
+     "mode": "9600 bd BPSK",
+     "amsat": "AO-123_[SSDV]"
+    }
+   ],
+   "also": [
+    "RS64S"
+   ]
+  },
+  {
+   "id": "PO-101",
+   "norad": 43678,
+   "full": "Diwata-2",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 437500000,
+     "down": 145900000,
+     "tone": 1413,
+     "amsat": "PO-101_[FM]",
+     "note": "Switched on by schedule. AMSAT says it seems to be dying."
+    }
+   ]
+  },
+  {
+   "id": "RS95S",
+   "norad": 67291,
+   "full": "QMR-KWT-2",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145920000,
+     "down": 436950000,
+     "tone": 670,
+     "amsat": "RS95S_[FM]",
+     "note": "On during testing: AMSAT-BB carries the announcements."
+    },
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 436950000,
+     "mode": "Robot 36",
+     "amsat": "RS95S_[SSTV]"
+    }
+   ]
+  },
+  {
+   "id": "CAS-3H",
+   "norad": 40908,
+   "full": "LilacSat-2",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 144350000,
+     "down": 437200000,
+     "tone": 0,
+     "amsat": "CAS-3H_[FM]",
+     "note": "No set schedule. A telemetry beacon is on the downlink while the repeater is off."
+    }
+   ],
+   "also": [
+    "LILACSAT-2"
+   ]
+  },
+  {
+   "id": "IO-86",
+   "norad": 40931,
+   "full": "LAPAN-A2",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145880000,
+     "down": 435880000,
+     "tone": 885,
+     "amsat": "IO-86_[FM]",
+     "note": "By schedule."
+    },
+    {
+     "id": "aprs",
+     "kind": "digi",
+     "label": "APRS digipeater",
+     "up": 145825000,
+     "down": 145825000,
+     "mode": "1200 bd AFSK (APRS)",
+     "via": "YB0X (also ARISS)",
+     "amsat": "IO-86_[VHF_Digi]"
+    },
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 435880000,
+     "mode": "PD 50",
+     "amsat": "IO-86_[SSTV]"
+    },
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 145880000,
+     "mode": "1200 bd IL2P",
+     "amsat": "IO-86_[SSDV]"
+    }
+   ],
+   "note": "Its orbit stays within about 30 degrees of the equator: no passes from New Zealand."
+  },
+  {
+   "id": "SO-131",
+   "norad": null,
+   "full": "UNNE-1B",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145925000,
+     "down": 436888000,
+     "tone": 0,
+     "amsat": "SO-131_[V/u_FM]",
+     "note": "FM repeater on every day but Wednesday, when its owner asks for packet only. Telemetry at 200 bit/s cuts into the downlink."
+    },
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "Digipeater",
+     "up": 145925000,
+     "down": 436888000,
+     "mode": "1200 bd AFSK",
+     "note": "Wednesdays only. It repeats the audio as it is."
+    }
+   ],
+   "note": "AMSAT's bulletin has no Keplerian elements for it yet."
+  },
+  {
+   "id": "SO-132",
+   "norad": null,
+   "full": "HADES-L",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 29472000,
+     "down": 436665000,
+     "tone": 0,
+     "amsat": "SO-132_[A/u_FM]",
+     "note": "The uplink is on 10 m."
+    }
+   ],
+   "note": "AMSAT's bulletin has no Keplerian elements for it yet."
+  },
+  {
+   "id": "TEVEL2-1",
+   "norad": 63217,
+   "full": "Tevel-2 no. 1",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-1_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "TEVEL2-2",
+   "norad": 63219,
+   "full": "Tevel-2 no. 2",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-2_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "TEVEL2-3",
+   "norad": 63218,
+   "full": "Tevel-2 no. 3",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-3_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "TEVEL2-4",
+   "norad": 63213,
+   "full": "Tevel-2 no. 4",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-4_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "TEVEL2-5",
+   "norad": 63214,
+   "full": "Tevel-2 no. 5",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-5_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "TEVEL2-6",
+   "norad": 63215,
+   "full": "Tevel-2 no. 6",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-6_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "TEVEL2-7",
+   "norad": 63238,
+   "full": "Tevel-2 no. 7",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-7_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "TEVEL2-8",
+   "norad": 63239,
+   "full": "Tevel-2 no. 8",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-8_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "TEVEL2-9",
+   "norad": 63237,
+   "full": "Tevel-2 no. 9",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "up": 145970000,
+     "down": 436400000,
+     "tone": 0,
+     "amsat": "TEVEL2-9_[FM]",
+     "note": "Its owner reports restarts that switch the repeater off and distorted audio: not dependable yet. A 9600 bd BPSK beacon is on the downlink."
+    }
+   ]
+  },
+  {
+   "id": "RS83S",
+   "norad": null,
+   "full": "Lobachevsky",
+   "tr": [
+    {
+     "id": "fm",
+     "kind": "fm",
+     "label": "FM repeater",
+     "amsat": "RS83S_[FM]",
+     "note": "AMSAT tracks reports for it but lists no frequencies."
+    },
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 436320000,
+     "mode": "Robot 36",
+     "amsat": "RS83S_[SSTV]"
+    },
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 436320000,
+     "mode": "SSDV",
+     "amsat": "RS83S_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "RS-44",
+   "norad": 44909,
+   "full": "DOSAAF-85",
+   "tr": [
+    {
+     "id": "lin",
+     "kind": "linear",
+     "label": "Linear transponder, V/u",
+     "up": 145935000,
+     "up_hi": 145995000,
+     "down": 435610000,
+     "down_hi": 435670000,
+     "inv": true,
+     "mode": "SSB and CW",
+     "amsat": "RS-44_[V/u]"
+    },
+    {
+     "id": "beacon",
+     "kind": "beacon",
+     "label": "Beacon",
+     "down": 435605000,
+     "mode": "CW"
+    }
+   ]
+  },
+  {
+   "id": "AO-7",
+   "norad": 7530,
+   "full": "AMSAT-OSCAR 7",
+   "tr": [
+    {
+     "id": "b",
+     "kind": "linear",
+     "label": "Mode B, U/v",
+     "up": 432125000,
+     "up_hi": 432175000,
+     "down": 145925000,
+     "down_hi": 145975000,
+     "inv": true,
+     "mode": "SSB and CW",
+     "amsat": "AO-7_[U/v]"
+    },
+    {
+     "id": "a",
+     "kind": "linear",
+     "label": "Mode A, V/a (10 m down)",
+     "up": 145850000,
+     "up_hi": 145950000,
+     "down": 29400000,
+     "down_hi": 29500000,
+     "inv": false,
+     "mode": "SSB and CW",
+     "amsat": "AO-7_[V/a]"
+    },
+    {
+     "id": "beacon",
+     "kind": "beacon",
+     "label": "Beacon",
+     "down": 29502000,
+     "mode": "CW"
+    }
+   ],
+   "note": "Works only in sunlight (no battery). A 24 hour timer swaps Mode A and Mode B while it is in sunlight all the way round.",
+   "also": [
+    "AO-07"
+   ]
+  },
+  {
+   "id": "FO-29",
+   "norad": 24278,
+   "full": "JAS-2",
+   "tr": [
+    {
+     "id": "lin",
+     "kind": "linear",
+     "label": "Linear transponder, V/u",
+     "up": 145900000,
+     "up_hi": 146000000,
+     "down": 435800000,
+     "down_hi": 435900000,
+     "inv": true,
+     "mode": "SSB and CW",
+     "amsat": "FO-29_[V/u]",
+     "note": "Switched on by schedule, and off again when its voltage drops."
+    },
+    {
+     "id": "beacon",
+     "kind": "beacon",
+     "label": "Beacon",
+     "down": 435795000,
+     "mode": "CW"
+    }
+   ]
+  },
+  {
+   "id": "AO-73",
+   "norad": 39444,
+   "full": "FUNcube-1",
+   "tr": [
+    {
+     "id": "lin",
+     "kind": "linear",
+     "label": "Linear transponder, U/v",
+     "up": 435130000,
+     "up_hi": 435150000,
+     "down": 145950000,
+     "down_hi": 145970000,
+     "inv": true,
+     "mode": "SSB and CW",
+     "amsat": "AO-73_[U/v]",
+     "note": "The transponder is on in eclipse."
+    },
+    {
+     "id": "tlm",
+     "kind": "tlm",
+     "label": "Telemetry",
+     "down": 145935000,
+     "mode": "1200 bd BPSK"
+    }
+   ]
+  },
+  {
+   "id": "JO-97",
+   "norad": 43803,
+   "full": "JY1Sat",
+   "tr": [
+    {
+     "id": "lin",
+     "kind": "linear",
+     "label": "Linear transponder, U/v",
+     "up": 435100000,
+     "up_hi": 435120000,
+     "down": 145855000,
+     "down_hi": 145875000,
+     "inv": true,
+     "mode": "SSB and CW",
+     "amsat": "JO-97_[U/v]",
+     "note": "Its telemetry is dead."
+    }
+   ]
+  },
+  {
+   "id": "TO-108",
+   "norad": 44881,
+   "full": "CAS-6",
+   "tr": [
+    {
+     "id": "lin",
+     "kind": "linear",
+     "label": "Linear transponder, U/v",
+     "up": 435270000,
+     "up_hi": 435290000,
+     "down": 145915000,
+     "down_hi": 145935000,
+     "inv": true,
+     "mode": "SSB and CW",
+     "amsat": "TO-108_[U/v]",
+     "note": "On for about 2 seconds, off for about 5."
+    },
+    {
+     "id": "beacon",
+     "kind": "beacon",
+     "label": "Beacon",
+     "down": 145910000,
+     "mode": "CW (carrier only now)"
+    },
+    {
+     "id": "tlm",
+     "kind": "tlm",
+     "label": "Telemetry",
+     "down": 145890000,
+     "mode": "4800 bd GMSK"
+    }
+   ]
+  },
+  {
+   "id": "Ten-Koh2",
+   "norad": 68261,
+   "full": "Ten-Koh 2",
+   "tr": [
+    {
+     "id": "lin",
+     "kind": "linear",
+     "label": "Linear transponder, V/u",
+     "amsat": "Ten-Koh2_[V/u]",
+     "note": "AMSAT tracks reports for it but lists no frequencies."
+    }
+   ]
+  },
+  {
+   "id": "QO-100",
+   "norad": 43700,
+   "full": "Es'hail-2 (P4-A)",
+   "tr": [
+    {
+     "id": "lin",
+     "kind": "linear",
+     "label": "Narrow band transponder, S/x",
+     "up": 2400000000,
+     "up_hi": 2400500000,
+     "down": 10489500000,
+     "down_hi": 10490000000,
+     "inv": false,
+     "mode": "SSB and CW",
+     "amsat": "QO-100_[NB]"
+    },
+    {
+     "id": "wb",
+     "kind": "other",
+     "label": "Wide band (DATV) transponder",
+     "up": 2401500000,
+     "up_hi": 2409500000,
+     "down": 10491000000,
+     "down_hi": 10499000000,
+     "mode": "DVB-S2",
+     "amsat": "QO-100_[WB]"
+    }
+   ],
+   "note": "Geostationary at 25.9 degrees east: never above New Zealand's horizon."
+  },
+  {
+   "id": "CatSat",
+   "norad": 60246,
+   "full": "CatSat",
+   "tr": [
+    {
+     "id": "lin",
+     "kind": "linear",
+     "label": "Linear transponder, C/x (200 kHz wide)",
+     "up": 5663000000,
+     "down": 10470000000,
+     "inv": false,
+     "mode": "SSB and CW",
+     "amsat": "CatSat_[C/x]",
+     "note": "Switched on by request, to a published calendar."
+    }
+   ]
+  },
+  {
+   "id": "NO-44",
+   "norad": 26931,
+   "full": "PCSat",
+   "tr": [
+    {
+     "id": "aprs",
+     "kind": "digi",
+     "label": "APRS digipeater",
+     "up": 145825000,
+     "down": 145825000,
+     "mode": "1200 bd AFSK (APRS)",
+     "via": "W3ADO-1 or PCSAT-1",
+     "amsat": "NO-44_[VHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "SONATE-2",
+   "norad": 59112,
+   "full": "SONATE-2",
+   "tr": [
+    {
+     "id": "aprs",
+     "kind": "digi",
+     "label": "APRS digipeater",
+     "up": 145825000,
+     "down": 145825000,
+     "mode": "1200 bd AFSK (APRS)",
+     "via": "DP0SNX",
+     "amsat": "SONATE-2_[VHF_Digi]"
+    },
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 145880000,
+     "mode": "Martin 1",
+     "amsat": "SONATE-2_[SSTV]",
+     "note": "By schedule."
+    }
+   ]
+  },
+  {
+   "id": "KNACKSAT-2",
+   "norad": null,
+   "full": "KNACKSAT-2",
+   "tr": [
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "Digipeater",
+     "up": 145825000,
+     "down": 145825000,
+     "mode": "9600 bd FSK (APRS)",
+     "amsat": "KNACKSAT-2_[VHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "GRBBeta",
+   "norad": 60237,
+   "full": "GRBBeta",
+   "tr": [
+    {
+     "id": "vhf",
+     "kind": "digi",
+     "label": "VHF digipeater",
+     "up": 145935000,
+     "down": 145935000,
+     "mode": "9600 bd GFSK (G3RUH)",
+     "via": "HA2GRB",
+     "amsat": "GRBBeta_[VHF_Digi]"
+    },
+    {
+     "id": "uhf",
+     "kind": "digi",
+     "label": "UHF digipeater",
+     "up": 436785000,
+     "down": 436785000,
+     "mode": "9600 bd GFSK (G3RUH)",
+     "via": "HA2GRB",
+     "amsat": "GRBBeta_[UHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "Marina",
+   "norad": 69920,
+   "full": "Marina",
+   "tr": [
+    {
+     "id": "vhf",
+     "kind": "digi",
+     "label": "VHF digipeater",
+     "up": 145925000,
+     "down": 145925000,
+     "mode": "9600 bd GFSK (G3RUH)",
+     "via": "OM9MAR",
+     "amsat": "Marina_[VHF_Digi]"
+    },
+    {
+     "id": "uhf",
+     "kind": "digi",
+     "label": "UHF digipeater",
+     "up": 436680000,
+     "down": 436680000,
+     "mode": "9600 bd GFSK (G3RUH)",
+     "via": "OM9MAR",
+     "amsat": "Marina_[UHF_Digi]"
+    },
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 436680000,
+     "mode": "SSDV",
+     "amsat": "Marina_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "CroCube",
+   "norad": 62394,
+   "full": "CroCube",
+   "tr": [
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "Digipeater",
+     "up": 436775000,
+     "down": 436775000,
+     "mode": "9600 bd GFSK (G3RUH)",
+     "via": "9A0CC",
+     "amsat": "CroCube_[UHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "LASARsat",
+   "norad": 62391,
+   "full": "LASARsat",
+   "tr": [
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "Digipeater",
+     "up": 436925000,
+     "down": 436925000,
+     "mode": "9600 bd GFSK (G3RUH)",
+     "via": "OK0LSR",
+     "amsat": "LASARsat_[UHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "KOSTKA",
+   "norad": null,
+   "full": "KOSTKA",
+   "tr": [
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "Digipeater",
+     "up": 436870000,
+     "down": 436870000,
+     "mode": "9600 bd GFSK (G3RUH)",
+     "via": "OK0KST",
+     "amsat": "KOSTKA_[UHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "ARICA-2",
+   "norad": 68796,
+   "full": "ARICA-2",
+   "tr": [
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "Digipeater",
+     "up": 436830000,
+     "down": 436830000,
+     "mode": "4800 bd GMSK, AX.25",
+     "amsat": "ARICA-2_[UHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "AO-129",
+   "norad": null,
+   "full": "Erminaz-2U",
+   "tr": [
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "Digipeater",
+     "up": 435900000,
+     "down": 435900000,
+     "mode": "9600 bd GMSK, its own framing",
+     "amsat": "AO-129_[U/u_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "Foresail-1p",
+   "norad": null,
+   "full": "Foresail-1p",
+   "tr": [
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "Digipeater",
+     "up": 437125000,
+     "down": 437125000,
+     "mode": "9600 bd GMSK, Skylink protocol",
+     "amsat": "Foresail-1p_[UHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "RS18S",
+   "norad": 67290,
+   "full": "SakhaCube-Cholbon",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 437350000,
+     "mode": "Robot 36",
+     "amsat": "RS18S_[SSTV]"
+    }
+   ]
+  },
+  {
+   "id": "RS27S",
+   "norad": null,
+   "full": "UTMN-2",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 436125000,
+     "mode": "Robot 36",
+     "amsat": "RS27S_[SSTV]"
+    }
+   ]
+  },
+  {
+   "id": "RS38S",
+   "norad": 57189,
+   "full": "VIZARD-meteo",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 437825000,
+     "mode": "Robot 36",
+     "amsat": "RS38S_[SSTV]"
+    }
+   ]
+  },
+  {
+   "id": "RS57S",
+   "norad": null,
+   "full": "Monitor-4",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 436080000,
+     "mode": "Robot 36",
+     "amsat": "RS57S_[SSTV]"
+    }
+   ]
+  },
+  {
+   "id": "RS58S",
+   "norad": null,
+   "full": "Monitor-3",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 435290000,
+     "mode": "Robot 36",
+     "amsat": "RS58S_[SSTV]"
+    }
+   ]
+  },
+  {
+   "id": "JAMX01",
+   "norad": null,
+   "full": "JAMX01",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 435175000,
+     "mode": "Robot 36",
+     "amsat": "JAMX01_[SSTV]"
+    }
+   ]
+  },
+  {
+   "id": "HC1PX",
+   "norad": null,
+   "full": "GALAPAGOS-UTE-SWSU",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 437050000,
+     "mode": "Robot 36",
+     "amsat": "HC1PX_[SSTV]"
+    }
+   ]
+  },
+  {
+   "id": "RS40S",
+   "norad": 57172,
+   "full": "UmKA-1",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 437625000,
+     "mode": "Robot 36",
+     "amsat": "RS40S_[SSTV]"
+    },
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 437625000,
+     "mode": "Music",
+     "note": "A lullaby from the cartoon \"Umka\"."
+    }
+   ]
+  },
+  {
+   "id": "RS90S",
+   "norad": null,
+   "full": "Luca",
+   "tr": [
+    {
+     "id": "sstv",
+     "kind": "sstv",
+     "label": "SSTV pictures",
+     "down": 437180000,
+     "mode": "Robot 36",
+     "amsat": "RS90S_[SSTV]"
+    },
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 437180000,
+     "mode": "2400 bd GMSK",
+     "amsat": "RS90S_[SSDV]"
+    }
+   ],
+   "also": [
+    "Luca"
+   ]
+  },
+  {
+   "id": "BY70-4",
+   "norad": null,
+   "full": "BY70-4",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 437443000,
+     "mode": "9600 bd BPSK",
+     "amsat": "BY70-4_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "RS59S",
+   "norad": null,
+   "full": "Horizon",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 435431000,
+     "mode": "9600 bd GFSK (Geoscan)",
+     "amsat": "RS59S_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "RS61S",
+   "norad": null,
+   "full": "239Alferov",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 436270000,
+     "mode": "9600 bd GFSK (Geoscan)",
+     "amsat": "RS61S_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "RS66S",
+   "norad": 61772,
+   "full": "HyperView-1G",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 436540000,
+     "mode": "2400 bd GMSK",
+     "amsat": "RS66S_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "RS92S1",
+   "norad": null,
+   "full": "Geoscan-1",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 435970000,
+     "mode": "9600 bd GFSK (Geoscan)",
+     "amsat": "RS92S1_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "RS92S2",
+   "norad": null,
+   "full": "Geoscan-2",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 436160000,
+     "mode": "9600 bd GFSK (Geoscan)",
+     "amsat": "RS92S2_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "RS92S4",
+   "norad": null,
+   "full": "Geoscan-4",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 435335000,
+     "mode": "9600 bd GFSK (Geoscan)",
+     "amsat": "RS92S4_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "RS92S5",
+   "norad": null,
+   "full": "Geoscan-5",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 436660000,
+     "mode": "9600 bd GFSK (Geoscan)",
+     "amsat": "RS92S5_[SSDV]"
+    }
+   ]
+  },
+  {
+   "id": "SO-127",
+   "norad": 68446,
+   "full": "HADES-SA",
+   "tr": [
+    {
+     "id": "ssdv",
+     "kind": "ssdv",
+     "label": "SSDV pictures",
+     "down": 436875000,
+     "mode": "SSDV",
+     "amsat": "SO-127_[SSDV]"
+    },
+    {
+     "id": "codec2",
+     "kind": "other",
+     "label": "Codec2 digital voice",
+     "amsat": "SO-127_[CODEC2]",
+     "note": "AMSAT tracks reports for it but lists no frequencies."
+    },
+    {
+     "id": "fsk",
+     "kind": "other",
+     "label": "FSK",
+     "amsat": "SO-127_[FSK]",
+     "note": "AMSAT tracks reports for it but lists no frequencies."
+    }
+   ]
+  },
+  {
+   "id": "UO-11",
+   "norad": 14781,
+   "full": "UoSAT-2",
+   "tr": [
+    {
+     "id": "tlm",
+     "kind": "tlm",
+     "label": "Telemetry",
+     "amsat": "UO-11_[TLM]"
+    }
+   ]
+  },
+  {
+   "id": "CAS-2T",
+   "norad": 41847,
+   "full": "CAS-2T",
+   "tr": [
+    {
+     "id": "tlm",
+     "kind": "tlm",
+     "label": "Telemetry",
+     "amsat": "CAS-2T_[TLM]"
+    }
+   ]
+  },
+  {
+   "id": "CO-128",
+   "norad": 69912,
+   "full": "CO-128",
+   "tr": [
+    {
+     "id": "tlm",
+     "kind": "tlm",
+     "label": "Telemetry",
+     "amsat": "CO-128_[TLM]"
+    },
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "VHF digipeater",
+     "amsat": "CO-128_[VHF_Digi]"
+    },
+    {
+     "id": "dvb",
+     "kind": "other",
+     "label": "DVB-S2",
+     "amsat": "CO-128_[DVB-S2]"
+    }
+   ]
+  },
+  {
+   "id": "PARUS-6U1",
+   "norad": 68456,
+   "full": "PARUS-6U1",
+   "tr": [
+    {
+     "id": "digi",
+     "kind": "digi",
+     "label": "VHF digipeater",
+     "amsat": "PARUS-6U1_[VHF_Digi]"
+    }
+   ]
+  },
+  {
+   "id": "BALKAN-1",
+   "norad": null,
+   "full": "BALKAN-1",
+   "tr": [
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 401360000,
+     "mode": "Music",
+     "amsat": "BALKAN-1_[Music]",
+     "note": "\"Ode to Joy\"."
+    }
+   ]
+  },
+  {
+   "id": "EMISAR",
+   "norad": null,
+   "full": "EMISAR",
+   "tr": [
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 401334000,
+     "mode": "Music",
+     "amsat": "EMISAR_[Music]",
+     "note": "\"Ode to Joy\"."
+    }
+   ]
+  },
+  {
+   "id": "Flamingo-1",
+   "norad": null,
+   "full": "Flamingo-1",
+   "tr": [
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 401050000,
+     "mode": "Music",
+     "amsat": "Flamingo-1_[Music]",
+     "note": "\"Ode to Joy\"."
+    }
+   ]
+  },
+  {
+   "id": "OPTISAT",
+   "norad": null,
+   "full": "OPTISAT",
+   "tr": [
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 400357500,
+     "mode": "Music",
+     "amsat": "OPTISAT_[Music]",
+     "note": "\"Ode to Joy\"."
+    }
+   ]
+  },
+  {
+   "id": "OTP-2",
+   "norad": null,
+   "full": "OTP-2",
+   "tr": [
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 400500000,
+     "mode": "Music",
+     "amsat": "OTP-2_[Music]",
+     "note": "The Kerbal Space Program theme."
+    }
+   ]
+  },
+  {
+   "id": "Out_of_the_Box",
+   "norad": null,
+   "full": "Out of the Box",
+   "tr": [
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 402360000,
+     "mode": "Music",
+     "amsat": "Out_of_the_Box_[Music]",
+     "note": "\"Ode to Joy\"."
+    }
+   ]
+  },
+  {
+   "id": "Replicator-2",
+   "norad": null,
+   "full": "Replicator-2",
+   "tr": [
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 400500000,
+     "mode": "Music",
+     "amsat": "Replicator-2_[Music]",
+     "note": "A short tune every 3 minutes."
+    }
+   ]
+  },
+  {
+   "id": "T.Microsat-1",
+   "norad": null,
+   "full": "T.Microsat-1",
+   "tr": [
+    {
+     "id": "music",
+     "kind": "other",
+     "label": "Music",
+     "down": 401025000,
+     "mode": "Music",
+     "amsat": "T.Microsat-1_[Music]",
+     "note": "\"Ode to Joy\"."
+    }
+   ]
+  }
+ ]
+}

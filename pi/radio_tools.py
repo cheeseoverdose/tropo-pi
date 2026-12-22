@@ -32,6 +32,10 @@
 #           blocks the radio doesn't hold already, all compared after; a load stopped part way goes on from there. The
 #           map takes the DMR ID database's room past its first 256 KB: a database that needs more is refused first
 #           (code "database") unless --anyway
+# sat       the radio's satellite inventory (RadioFoundry's satellite tracking, docs/spec/satellite.md) with the
+#           build's satellite_tle.py: read, or with --bundle first replaced by the bundle's satellites, each with its
+#           Keplerian elements and its frequency profile (sat_store.py's bundle()). The installer checks every set,
+#           the radio's bands and what the radio holds afterwards; a transfer that stops leaves the radio as it was
 
 import argparse
 import json
@@ -374,8 +378,46 @@ def cmd_topo(a, out):
         link.close()
 
 
+def cmd_sat(a, out):
+    try:
+        import rfoundry_debug
+        import satellite_tle as tle
+    except ImportError:
+        raise JobError("This build's tools can't load satellites yet: check for a new build (More > Firmware)",
+                       code="tools")
+    data = None
+    if a.bundle:
+        with open(a.bundle, encoding="utf-8") as f:
+            data = json.load(f)
+        if not data.get("records"):
+            raise JobError("No satellite to load: choose some first")
+    p = need_rfoundry(a.port)
+    if "SATELLITE_TLE" not in str(p.get("features", "")).split(","):
+        raise JobError("The radio's firmware has no satellite tracking: install the newest build (More > Firmware)",
+                       code="firmware")
+    out.state("Reading the radio's satellites" if data is None else
+              "Loading %d satellite%s" % (len(data["records"]), "" if len(data["records"]) == 1 else "s"))
+    link = rfoundry_debug.DebugLink(port=a.port, timeout=2.0)
+    try:
+        loaded = None
+        if data is not None:
+            loaded = tle.install_records(link, data["records"], profiles=data["profiles"])["count"]
+        capacity, entries = tle.radio_inventory(link)
+        try:
+            profiles = tle.radio_frequency_profiles(link) if entries else []
+        except (tle.SatelliteTleError, rfoundry_debug.DebugLinkError):
+            profiles = []           # an inventory without profiles (elements only): nothing to show for them
+    except tle.SatelliteTleError as e:
+        text = str(e)
+        raise JobError(text[:1].upper() + text[1:])
+    finally:
+        link.close()
+    return {"uid": p.get("uid") or "radio", "git": p.get("git"), "capacity": capacity, "loaded": loaded,
+            "inventory": [[int(i), int(e)] for i, e in entries], "profiles": profiles}
+
+
 COMMANDS = {"probe": cmd_probe, "backup": cmd_backup, "restore": cmd_restore, "update": cmd_update,
-            "stock": cmd_stock, "topo": cmd_topo, "who": cmd_who}
+            "stock": cmd_stock, "topo": cmd_topo, "who": cmd_who, "sat": cmd_sat}
 
 
 def main(argv=None, stream=None):
@@ -404,6 +446,8 @@ def main(argv=None, stream=None):
     t.add_argument("--check", action="store_true", help="what the radio holds: write nothing")
     t.add_argument("--erase", action="store_true", help="take the map off the radio")
     t.add_argument("--anyway", action="store_true", help="load it over a DMR ID database that needs the room")
+    st = sub.add_parser("sat")
+    st.add_argument("--bundle", help="the satellites to give the radio (sat_store.bundle() as JSON); none: read")
     a = ap.parse_args(argv)
     if a.cmd == "topo" and (a.check and a.erase or not a.erase and not a.map):
         ap.error("topo: --map FILE to load or --check, or --erase")

@@ -12,6 +12,10 @@
 #   Editor    RadioFoundry's Codeplug Editor from the newest build, at /editor/codeplug/, with pi_link.js: its link to
 #             the radio is the Pi's programming cable (/api/link/*), so it runs in Safari on a phone
 #   Repeaters NZART's repeater maps, and Band plans its 2 m / 70 cm band plan (nzart_store.py keeps them on the Pi)
+#   Satellites  the amateur satellites (sat_store.py: their frequencies, tones and modes, which are working by
+#             AMSAT's status page, their Keplerian elements; the phone works out the passes with sat.js), Update
+#             now, and the radio's ten: Load into the radio (their elements and frequency profiles, through the
+#             build's satellite_tle.py) and Read the radio
 #   Several radios  a programming cable for each (four in the Pi, more through a USB hub): Find the radios asks each
 #             cable who is there (radio_tools.py who: its name and DMR ID from its codeplug), then a build installs on
 #             the ticked ones at once (each backed up first, the way without keys), or the contour map loads onto them;
@@ -44,6 +48,7 @@ import codeplug_store  # noqa: E402
 import fw_store        # noqa: E402
 import nzart_store     # noqa: E402
 import radio_link      # noqa: E402
+import sat_store       # noqa: E402
 
 BRIDGE_UNIT = "tropo-bridge.service"
 BRIDGE_STATUS = os.environ.get("KESTREL_STATUS", "/run/tropo-bridge/status.json")
@@ -1318,6 +1323,96 @@ def nzart_file(name):
     if path is None:
         abort(404)
     return send_file(path, max_age=0)     # next year's map keeps this year's name: asked again (a 304 when unchanged)
+
+
+# --- Satellites (sat_store.py) ----------------------------------------------------------------------------------------
+
+def _gps_fix():
+    """The radio's GPS position while it has a fix, as the bridge reads it, for the passes' place"""
+    info = (bridge_status().get("gps") or {}).get("info") or {}
+    fix = info.get("fix")
+    if not isinstance(fix, dict) or "fix" not in (info.get("flags") or []):
+        return None
+    return {"lat": fix.get("lat"), "lon": fix.get("lon"), "alt": fix.get("alt")}
+
+
+@bp.route("/api/sat")
+def api_sat():
+    v = sat_store.view(fix=_gps_fix())
+    v["radio_now"] = bool(radio_seen())
+    return jsonify(v)
+
+
+@bp.route("/api/sat/update", methods=["POST"])
+def api_sat_update():
+    """Update now: the status page and the Keplerian elements, in the background; /api/sat says how it went"""
+    j = request.get_json(silent=True) or {}
+    what = tuple(w for w in ("keps", "status") if j.get("what") in (None, "all", w))
+    return ok(started=sat_store.fetch_in_background(what or ("keps", "status")))
+
+
+@bp.route("/api/sat/settings", methods=["POST"])
+def api_sat_settings():
+    sat_store.save_settings(request.get_json(force=True) or {})
+    return ok()
+
+
+@bp.route("/api/sat/paste", methods=["POST"])
+def api_sat_paste():
+    j = request.get_json(force=True) or {}
+    return ok(**sat_store.paste(str(j.get("text") or "")))
+
+
+def job_sat(load):
+    def work(job):
+        b = sat_store.bundle() if load else None
+        if load and not b["records"]:
+            raise JobError("None of the chosen satellites can go to the radio: " +
+                           "; ".join("%s: %s" % (x["id"], x["why"].lower()) for x in b["left"][:4]) if b["left"] else
+                           "Choose the satellites for the radio first")
+        port = cable.take("job")
+        path = None
+        try:
+            args = ["--port", port, "sat"]
+            if load:
+                fd, path = tempfile.mkstemp(prefix="tropo-sat-", suffix=".json")
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump({"records": b["records"], "profiles": b["profiles"]}, f)
+                args += ["--bundle", path]
+            r = tool(job, *args)
+            sat_store.radio_seen(r)
+            n = len(r.get("inventory") or [])
+            if load:
+                note = "The radio has %d satellite%s now: %s. Tools > Satellite on the radio lists their passes." % (
+                    n, "" if n == 1 else "s", ", ".join(b["names"]))
+                if b["left"]:
+                    note += " Left out: " + "; ".join("%s (%s)" % (x["id"], x["why"].lower()) for x in b["left"]) + "."
+                job.log("Loaded %d satellite(s): %s" % (n, ", ".join(b["names"])))
+            else:
+                note = "The radio holds %d satellite%s." % (n, "" if n == 1 else "s") if n else \
+                    "The radio holds no satellites yet."
+            return dict(r, note=note)
+        finally:
+            if path:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+            cable.give_back()
+    return work
+
+
+@bp.route("/api/sat/radio", methods=["POST"])
+def api_sat_radio():
+    op = (request.get_json(force=True) or {}).get("op")
+    if op not in ("read", "load"):
+        raise ValueError("op: read or load")
+    try:
+        job = jobs.start("sat", "Loading the satellites" if op == "load" else "Reading the radio's satellites",
+                         job_sat(op == "load"))
+    except Busy as e:
+        return jsonify(ok=False, error=str(e)), 409
+    return ok(job=job.id)
 
 
 def status():

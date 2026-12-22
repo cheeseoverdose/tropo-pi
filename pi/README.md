@@ -1097,6 +1097,60 @@ The Pi runs the RadioFoundry tools that come with each build, as root: it
 trusts the releases of github.com/cheeseoverdose/tropo as it
 trusts the install from GitHub.
 
+## Satellites
+
+**More > Satellites** is the amateur satellites, for the field: what there is to
+work, whether it is working, when it passes, and what to set.
+
+- **The list.** About 70 satellites with every mode they have: FM repeaters
+  (uplink, downlink, the tone, SO-50's arming tone), linear transponders (both
+  passbands, inverting or not, the beacons), digipeaters (the frequency, the
+  speed, the alias to go via), and the ones that send pictures, with what
+  AMSAT says of each. It is `sat_catalog.json`, written from AMSAT's live
+  satellite pages on the date the page shows; an update of the Pi brings a
+  newer one. **FM**, **Linear**, **Packet**, **Pictures** and **All** choose
+  what is listed. A satellite whose frequencies or tone have changed, or that
+  has none here yet, takes **Your own frequencies**.
+- **Working?** Each mode carries what [AMSAT's status
+  page](https://status.amsat.org) has for the last three days: Working (heard
+  since anyone last reported it silent), Mixed reports, Telemetry only, Not
+  heard or No reports, with the counts and when it was last heard.
+  **Working ones only** hides the rest. A satellite the status page knows that
+  the list doesn't is shown too, with its reports. The Pi asks AMSAT's API for
+  the counts alone, about once an hour while it has the internet and never
+  more often than every 5 minutes, and keeps no operator's callsign or place.
+  Satellite status data: AMSAT, https://status.amsat.org (CC BY 4.0).
+- **Passes.** For each satellite, its next pass over where you are; open one
+  for the next two days' passes, each with its rise, top and set, a sky plot
+  (north up, east to the right), whether the satellite is in sunlight, and
+  what Doppler does to the frequencies from rise to set. While a satellite is
+  up, the page shows where it is and the frequencies to use that moment. The
+  place is the radio's GPS fix while it has one, or what you type (a latitude
+  and longitude, or a grid locator). The sums are done on the phone
+  (`sat.js`: SGP4, the model the elements are made for) with the phone's own
+  clock, so they hold in the field with no internet. Geostationary satellites
+  aren't worked out.
+- **Keplerian elements.** **Update now** fetches AMSAT's daily bulletin
+  (`https://www.amsat.org/tle/daily-bulletin.txt`), ARISS's elements for the
+  ISS when they are newer, CelesTrak's for a listed satellite the bulletin
+  lacks, and the status. The Pi also does it by itself, twice a day, while it
+  has the internet. Elements are good for a week or two: the page says how
+  old each satellite's are and warns at 14 days. **Elements by hand** takes
+  two-line elements pasted from anywhere else.
+- **The radio's ten.** The DM-32UV tracks up to ten satellites (the firmware's
+  Tools > Satellite: their passes from its own GPS, then the one you pick
+  with its downlink, uplink and tone set and both corrected for Doppler as it
+  goes). Open a satellite and tap **Add to the radio's ten** on the mode to
+  use; **Load into the radio** sends their elements and frequencies through
+  the programming cable, replacing what the radio held, and reads them back.
+  Only FM modes with both frequencies in the radio's 2 m and 70 cm bands and
+  elements under 30 days old can go; the list says why one can't. Load again
+  after an update to give the radio the newer elements.
+
+What leaves the Pi for this: requests to amsat.org, status.amsat.org,
+live.ariss.org and celestrak.org, each saying it comes from Tropo Pi. Nothing
+about you or your station is sent, and the page never transmits.
+
 ## Weather
 
 More > **Weather station** shows the Kestrel DROP's reading and the bridge.

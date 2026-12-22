@@ -1560,6 +1560,12 @@ def map_js():
     return send_from_directory(HERE, "map.js", mimetype="text/javascript", max_age=0)
 
 
+# The Satellites page's sums (where a satellite is, its passes, its Doppler shift), done on the phone
+@app.route("/sat.js")
+def sat_js():
+    return send_from_directory(HERE, "sat.js", mimetype="text/javascript", max_age=0)
+
+
 @app.route("/maps/<name>")
 def map_file(name):
     if name not in MAP_FILES:

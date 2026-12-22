@@ -57,6 +57,14 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
 - **Voice memos**: a recording from your phone sent over the radio, as packet
   data for another Tropo Pi or on FM for anyone, with your callsign in Morse
   after it.
+- **Satellites**: the amateur satellites with every mode's uplink, downlink,
+  tone and notes (FM repeaters, linear transponders, digipeaters, the ones
+  that send pictures), which of them operators have heard in the last three
+  days by [AMSAT's status page](https://status.amsat.org), their passes over
+  where you are with a sky plot and the Doppler-corrected frequencies, and
+  their Keplerian elements, fetched while the Pi has the internet and kept
+  for the field. Up to ten go to the radio with their frequencies, where
+  Tools > Satellite tracks them. See [pi/README.md](pi/README.md#satellites).
 - **Updates from its own page**: More > The Pi > Updates fetches the newest
   Tropo Pi from GitHub and installs it.
 

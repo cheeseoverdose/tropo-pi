@@ -109,14 +109,14 @@ fi
 
 echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, DMR data, the 70 cm link, email"
 echo "   by radio, codeplug backups), the SSTV receiver, the panel, the home station's mailbox, and the hourly fetch"
-echo "   (firmware builds, NZART's maps)"
+echo "   (firmware builds, NZART's maps, the satellites)"
 install -d /opt/tropo-pi
 install -m 755 tropo_bridge.py tropo_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py \
-	mail_home.py pi_update.py /opt/tropo-pi/
+	mail_home.py pi_update.py sat_store.py /opt/tropo-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
 	mail_format.py mail_filter.py map.js codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
-	dmr_store.py radio_tlink.py tlink.py link_store.py usb_choice.py /opt/tropo-pi/
+	dmr_store.py radio_tlink.py tlink.py link_store.py usb_choice.py sat.js sat_catalog.json /opt/tropo-pi/
 install -m 755 tropo-usb.sh /usr/local/bin/tropo-usb    # names the radio's cable and sound card (usb_choice.py)
 install -d /opt/tropo-pi/maps             # the GPS page's map: the radio's own basemap and height map
 install -m 644 maps/basemap.bin maps/north-island.topo /opt/tropo-pi/maps/

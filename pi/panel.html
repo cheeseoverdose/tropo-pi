@@ -97,6 +97,8 @@ input[type=range] { width:100%; accent-color:var(--accent); }
 .portal { background:#1f2b23; border:1px solid var(--accent); border-radius:var(--radius); padding:10px 12px;
   margin:0 0 14px; font-size:14px; }
 .warn { color:var(--warn); } .bad { color:var(--bad); } .good { color:var(--accent); }
+.stv { font-style:normal; font-size:13px; font-weight:600; margin-left:8px; } .stv.dim { color:var(--dim); }
+#st-list button small, #sd-passes button small { white-space:normal; }
 pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--dim); max-height:260px; overflow:auto; margin:10px 0 0; }
 /* Rows: Summary's status, More's list, a setting with a switch */
 .rows { padding:0 14px; }
@@ -754,6 +756,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="card rows">
     <a href="#" data-go="s-rep"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span class="grow">Repeater maps</span><span class="val">NZART</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-plan"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg><span class="grow">Band plans</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-sat"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M4.5 16.5c-2-3.5 2-9 7-11s8.500 2 7 6-5 8-10 8"/><path d="M17 3l4 4M3 17l4 4"/></svg><span class="grow">Satellites</span><span class="val">AMSAT</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
   <h3 class="grp">Tools</h3>
   <div class="card rows">
@@ -797,6 +800,69 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="pages" id="r-pages"></div>
     <div class="btns"><a class="btn" id="r-p2pdf" target="_blank" rel="noopener" hidden>This plan (PDF)</a><a class="btn" id="r-pall" target="_blank" rel="noopener" hidden>All bands (PDF)</a></div>
     <p class="note">NZART's band plans (nzart.org.nz), kept on the Pi with the maps and checked for newer ones once a day while the Pi has the internet.</p>
+  </div>
+</section>
+<section id="s-sat" data-tab="s-more" data-title="Satellites">
+  <div class="card">
+    <div class="big" id="st-head" style="font-size:22px">Satellites</div>
+    <p class="note" id="st-sub" style="margin-top:4px"></p>
+    <p class="note warn" id="st-warn" hidden></p>
+    <p class="note" id="st-place"></p>
+    <div class="btns"><button class="primary" id="st-update">Update now</button><button id="st-placeb">Change the place</button></div>
+    <div id="st-placebox" hidden>
+      <label class="field" style="margin:14px 0 0"><span>Where you are: latitude and longitude, or a grid locator</span><input id="st-where" type="text" placeholder="-38.00, 175.50 or RF82" autocomplete="off" autocapitalize="characters"></label>
+      <label class="field" style="margin:10px 0 0"><span>Height above sea level, metres</span><input id="st-alt" type="text" inputmode="numeric" placeholder="0" autocomplete="off"></label>
+      <label class="field" style="margin:10px 0 0"><span>Lowest pass to list</span><select id="st-minel"><option value="0">Any pass</option><option value="5">5° or higher</option><option value="10">10° or higher</option><option value="15">15° or higher</option><option value="20">20° or higher</option><option value="30">30° or higher</option></select></label>
+      <div class="check"><span>Follow the radio's GPS<small>While the radio on the cable has a fix, the passes are for where it is.</small></span><input id="st-follow" type="checkbox"></div>
+      <div class="btns"><button class="primary" id="st-placesave">Save</button></div>
+    </div>
+  </div>
+  <div class="card" id="st-detail" hidden>
+    <div class="row" style="align-items:flex-start">
+      <div class="grow"><div class="big" id="sd-name" style="font-size:22px"></div><p class="note" id="sd-full" style="margin-top:2px"></p></div>
+      <button id="sd-close" style="flex:none;min-width:64px">Close</button>
+    </div>
+    <p class="note" id="sd-note"></p>
+    <p class="note" id="sd-now"></p>
+    <div id="sd-modes"></div>
+    <h2 style="margin-top:16px">Passes</h2>
+    <div class="list" id="sd-passes"></div>
+    <p class="note" id="sd-nopass"></p>
+    <div id="sd-pass" hidden>
+      <div id="sd-sky" style="max-width:300px;margin:12px auto 0"></div>
+      <p class="note center" id="sd-skynote"></p>
+      <div class="kv" id="sd-dop" style="margin-top:10px"></div>
+      <p class="note" id="sd-dopnote"></p>
+    </div>
+    <details class="fold" style="margin-top:14px"><summary><span class="h">Your own frequencies</span><span class="v" id="sd-minev"></span></summary>
+      <p class="note" style="margin-top:0">When a satellite's frequencies or tone change before this list does, or it has none here yet: yours go first and can be loaded into the radio.</p>
+      <label class="field" style="margin:10px 0 0"><span>Uplink (you send), MHz</span><input id="sd-up" type="text" inputmode="decimal" placeholder="145.850" autocomplete="off"></label>
+      <label class="field" style="margin:10px 0 0"><span>Downlink (you listen), MHz</span><input id="sd-down" type="text" inputmode="decimal" placeholder="436.795" autocomplete="off"></label>
+      <label class="field" style="margin:10px 0 0"><span>Tone on the uplink, Hz (empty for none)</span><input id="sd-tone" type="text" inputmode="decimal" placeholder="67.0" autocomplete="off"></label>
+      <div class="btns"><button class="primary" id="sd-minesave">Save</button><button id="sd-minedel">Take them off</button></div>
+    </details>
+  </div>
+  <div class="card">
+    <div class="seg five" id="st-seg" style="margin-top:0"><button data-v="fm">FM</button><button data-v="linear">Linear</button><button data-v="digi">Packet</button><button data-v="pic">Pictures</button><button data-v="all">All</button></div>
+    <div class="check" style="border-top:0;padding-top:2px"><span>Working ones only<small>Heard by an operator in the last 3 days, by AMSAT's status page.</small></span><input id="st-working" type="checkbox"></div>
+    <div class="list" id="st-list"></div>
+    <p class="note" id="st-none" hidden></p>
+    <p class="note" id="st-credit"></p>
+  </div>
+  <div class="card">
+    <h2>The radio's ten</h2>
+    <p class="note" style="margin-top:0">The radio tracks up to ten satellites: Tools &gt; Satellite lists their passes from its own GPS, then follows the one you pick with its uplink, downlink and tone set and both corrected for Doppler. Open a satellite above to add it.</p>
+    <div id="st-chosen"></div>
+    <div class="btns"><button class="primary" id="st-load" data-dm32>Load into the radio</button><button id="st-read" data-dm32>Read the radio</button></div>
+    <p class="note dm32note">Loading needs the DM-32UV on the programming cable, running a Tropo build with satellite tracking.</p>
+    <p class="note" id="st-radio"></p>
+  </div>
+  <div class="card">
+    <details class="fold"><summary><span class="h">Elements by hand</span><span class="v"></span></summary>
+      <p class="note" style="margin-top:0">Keplerian elements from anywhere else, for a satellite the bulletin doesn't have yet: paste the two lines (or the name and the two lines) for each.</p>
+      <textarea id="st-paste" rows="5" spellcheck="false" autocomplete="off" autocapitalize="off" style="font-family:ui-monospace,Menlo,monospace;font-size:12px"></textarea>
+      <div class="btns"><button id="st-pasteb">Keep these</button></div>
+    </details>
   </div>
 </section>
 
@@ -1357,6 +1423,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
 </div>
 
 <script src="/map.js"></script>
+<script src="/sat.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -1466,6 +1533,7 @@ function go(id, quiet) {
   if (id === "s-msg") mSeg(msgSeg);
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
   if (id === "s-sum") sumLoad();
+  if (id === "s-sat") satShow();
   if (id === "s-pi") upLoad();
   if (id === "s-mailset" && window.mailSetLoad) mailSetLoad();
   if (S) drawRadioJob(S.radio);         // a cable job's card: on its own pages only
@@ -3532,7 +3600,7 @@ $("ce-discard").onclick = async () => {
 
 // A job on the cable (an install, a backup, a restore): its card on the pages it's for while it runs, and once after
 // till OK (an hour at most); elsewhere the line on the top of every page says the cable's busy while it runs
-const JOB_PAGES = new Set(["s-fw", "s-ce", "s-cp"]);
+const JOB_PAGES = new Set(["s-fw", "s-ce", "s-cp", "s-sat"]);
 function drawRadioJob(rs) {
   const j = rs && rs.job, owner = rs && rs.cable;
   // Every tab says when the programming cable is busy: weather, the GPS copy, packet and SSTV through it wait
@@ -3541,7 +3609,7 @@ function drawRadioJob(rs) {
   const show = JOB_PAGES.has(cur) && !!j && (j.running || (j.finished && rJobSeen !== j.id && Date.now() / 1000 - j.finished < 3600));
   hid($("cablenote"), !owner || show);
   hid($("r-job"), !show);
-  if (j && j.finished && rJobDone !== j.id) { rJobDone = j.id; if (rOn()) rLoad(); }
+  if (j && j.finished && rJobDone !== j.id) { rJobDone = j.id; if (rOn()) rLoad(); if (cur === "s-sat") satLoad(true); }
   if (!show) return;
   txt($("r-jt"), j.title);
   txt($("r-jstep"), j.running ? j.step : j.error ? "Didn't work" : "Done");
@@ -4240,6 +4308,443 @@ $("ms-addappb").onclick = async () => {
   try { const r = await api("/api/mail/approved", { body: { addr: $("ms-addapp").value } }); MS.approved = r.approved; $("ms-addapp").value = "";
     drawMailSet(); toast(r.addr + " approved" + (r.let ? ": " + r.let + " held " + (r.let === 1 ? "email goes" : "emails go") + " to the field" : "")); }
   catch (e) { toast(e.message); } };
+
+// --- Satellites (More > Satellites): the amateur satellites the Pi keeps (sat_store.py): their frequencies, tones and
+// modes, which are working by AMSAT's status page, and their passes over where you are, worked out on this device
+// from their Keplerian elements (sat.js) with this device's clock. The radio's ten go to the radio over the cable
+// (their elements and a frequency profile each), where Tools > Satellite tracks them.
+let ST = null, stSeg = "fm", stWorking = false, stOpen = null, stPass = null, stPasses = [], stObs = null, stTimer = null,
+  stDrawn = 0, stPumping = false, stWasBusy = false, stDot = null;
+const stRecs = new Map(), stNext = new Map(), stQueue = [];
+try { stSeg = localStorage.getItem("satSeg") || "fm"; stWorking = localStorage.getItem("satWorking") === "1"; } catch (e) { /* no storage */ }
+const ST_KIND = { fm: ["fm"], linear: ["linear"], digi: ["digi"], pic: ["sstv", "ssdv"] };
+const ST_V = { working: ["Working", "good"], mixed: ["Mixed reports", "warn"], telemetry: ["Telemetry only", "warn"],
+  quiet: ["Not heard", "bad"], none: ["No reports", "dim"] };
+const stMhz = hz => (hz / 1e6).toFixed(hz % 1000 ? 4 : 3);
+const stEl = (tag, c, t) => { const e = document.createElement(tag); if (c) e.className = c; if (t !== undefined) e.textContent = t; return e; };
+const stPlural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
+function stIn(ms) { const m = Math.round(ms / 60000);
+  return ms < 50000 ? "under a minute" : m < 90 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
+function stClock(ms, secs) { const d = new Date(ms), n = new Date();
+  const day = d.toDateString() === n.toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ";
+  return day + d.toLocaleTimeString([], secs ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { hour: "2-digit", minute: "2-digit" }); }
+// One line of a mode's frequencies: "↑145.850 ↓436.795 · tone 67.0"
+function stFreq(t) {
+  if (!t) return "";
+  const rng = (lo, hi) => hi ? stMhz(lo) + "–" + stMhz(hi) : stMhz(lo), p = [];
+  if (t.up && t.down && t.up === t.down && !t.up_hi) p.push(stMhz(t.up));
+  else { const f = []; if (t.up) f.push("↑" + rng(t.up, t.up_hi)); if (t.down) f.push("↓" + rng(t.down, t.down_hi)); if (f.length) p.push(f.join(" ")); }
+  if (t.tone) p.push("tone " + (t.tone / 10).toFixed(1));
+  if (t.kind !== "fm" && t.mode) p.push(t.mode);
+  if (!p.length) p.push(t.label || "");
+  return p.join(" · ");
+}
+const stPlaceKey = () => ST && ST.place ? ST.place.lat + "," + ST.place.lon + "," + (ST.place.alt || 0) + "/" + ST.min_el : "";
+const stKey = s => (s.tle ? s.tle.epoch : 0) + "/" + stPlaceKey();
+function stRecOf(s) {
+  if (!s || !s.tle) return null;
+  const k = s.tle.l1 + s.tle.l2;
+  let r = stRecs.get(k);
+  if (!r) { r = SAT.tle(s.tle.l1, s.tle.l2); stRecs.set(k, r); }
+  return r.error ? null : r;
+}
+const stById = id => ST && ST.all.find(s => s.id === id);
+const stChosen = id => ST && ST.chosen.find(c => c.id === id);
+// The mode a satellite is listed by under the kind showing: the first of that kind (All: the first there is)
+function stModeFor(s) {
+  const kinds = ST_KIND[stSeg];
+  return s.tr.find(t => !kinds || kinds.includes(t.kind)) || null;
+}
+const stIsWorking = t => t && t.st && (t.st.v === "working" || t.st.v === "mixed");
+function stShown() {
+  if (!ST) return [];
+  const kinds = ST_KIND[stSeg];
+  return ST.all.filter(s => {
+    const mine = s.tr.filter(t => !kinds || kinds.includes(t.kind));
+    if (kinds ? !mine.length : false) return false;
+    return !stWorking || mine.some(stIsWorking);
+  });
+}
+
+async function satLoad(quiet) {
+  let j;
+  try { j = await api("/api/sat"); } catch (e) { if (!quiet) toast(e.message); return; }
+  // Satellites with elements only (in AMSAT's bulletin, not in the list) follow the listed ones under All
+  j.all = j.sats.concat(j.others.map(o => ({ id: o.name, norad: o.norad, full: "", tr: [], other: true,
+    tle: { l1: o.l1, l2: o.l2, epoch: o.epoch, src: o.src } })));
+  const placeWas = stPlaceKey();
+  ST = j;
+  stObs = j.place ? SAT.observer(j.place.lat, j.place.lon, j.place.alt || 0) : null;
+  if (stPlaceKey() !== placeWas) { stNext.clear(); if (stOpen) stFindPasses(); }
+  if (stWasBusy && !j.busy) toast(j.keps.error || j.status.error ? "Updated, in part: see the note" : "Updated");
+  stWasBusy = j.busy;
+  satDraw();
+  if (j.busy) setTimeout(() => { if (cur === "s-sat") satLoad(true); }, 2000);
+}
+function satShow() {
+  satLoad();
+  clearInterval(stTimer);
+  stTimer = setInterval(() => {
+    if (cur !== "s-sat") { clearInterval(stTimer); stTimer = null; return; }
+    if (!ST) return;
+    stLive();
+    if (Date.now() - stDrawn > 20000) satDrawList();
+  }, 1000);
+}
+
+// The next pass of each satellite showing, a few at a time so the page stays quick
+function stPump() {
+  stPumping = false;
+  const t0 = performance.now();
+  while (stQueue.length && performance.now() - t0 < 25) {
+    const s = stQueue.shift(), rec = stRecOf(s);
+    let pass = null;
+    if (rec && !rec.deep && stObs) pass = SAT.passes(rec, stObs, Date.now(), { hours: 24, minEl: ST.min_el, most: 1 })[0] || null;
+    stNext.set(s.id, { key: stKey(s), pass, at: Date.now() });
+  }
+  satDrawList(true);
+  if (stQueue.length) { stPumping = true; setTimeout(stPump, 0); }
+}
+function stWant(list) {
+  const now = Date.now();
+  for (const s of list) {
+    const n = stNext.get(s.id);
+    const fresh = n && n.key === stKey(s) && (n.pass ? n.pass.los > now : now - n.at < 900000);
+    if (!fresh && s.tle && stObs && !stQueue.includes(s)) { stNext.delete(s.id); stQueue.push(s); }
+  }
+  if (stQueue.length && !stPumping) { stPumping = true; setTimeout(stPump, 0); }
+}
+function stPassLine(s) {
+  if (!s.tle) return s.norad ? "No Keplerian elements on the Pi yet" : "No Keplerian elements published for it";
+  const rec = stRecOf(s);
+  if (!rec) return "Its elements don't read";
+  if (rec.deep) return "A high orbit: its passes aren't worked out here";
+  if (!stObs) return "Set the place to see its passes";
+  const n = stNext.get(s.id), now = Date.now();
+  if (!n || n.key !== stKey(s)) return "…";
+  const p = n.pass;
+  if (!p) return "No pass " + (ST.min_el ? "of " + ST.min_el + "° or more " : "") + "in the next day";
+  if (p.aos <= now && p.los > now) {
+    const l = SAT.look(rec, stObs, now);
+    return "Up now: " + Math.max(0, Math.round(l ? l.el : 0)) + "° to the " + SAT.compass(l ? l.az : 0) + ", sets in " + stIn(p.los - now);
+  }
+  return "Rises " + stClock(p.aos) + ", top " + Math.round(p.max) + "° " + SAT.compass(p.azMax) + " (in " + stIn(p.aos - now) + ")";
+}
+function stBadge(t) {
+  if (!t || !t.st) return null;
+  const v = ST_V[t.st.v] || ST_V.none;
+  return stEl("i", "stv " + v[1], v[0]);
+}
+function satDrawList(fromPump) {
+  if (!ST || cur !== "s-sat") return;
+  stDrawn = Date.now();
+  const list = stShown(), now = Date.now();
+  if (!fromPump) stWant(list);
+  const at = s => { const n = stNext.get(s.id), p = n && n.key === stKey(s) && n.pass; return p && p.los > now ? p.aos : Infinity; };
+  list.sort((a, b) => (a.other ? 1 : 0) - (b.other ? 1 : 0) || at(a) - at(b) || a.id.localeCompare(b.id));
+  $("st-list").replaceChildren(...list.map(s => {
+    const b = stEl("button"), left = stEl("span"), t = stModeFor(s), badge = stBadge(t);
+    left.append(stEl("b", "", s.id));
+    if (badge) left.append(badge);
+    left.append(stEl("small", "", t ? stFreq(t) : s.other ? "Elements only: no frequencies in the list" : ""));
+    left.append(stEl("small", "", stPassLine(s)));
+    b.append(left, stEl("span", "val", stChosen(s.id) ? "★" : ""));
+    if (stOpen === s.id) b.classList.add("sel");
+    b.onclick = () => stOpenSat(s.id);
+    return b;
+  }));
+  hid($("st-none"), list.length > 0);
+  if (!list.length) txt($("st-none"), stWorking ? "None of these has been reported heard in the last 3 days. Untick Working ones only to see them all." : "None in the list.");
+}
+
+function satDraw() {
+  if (!ST) return;
+  const now = Date.now() / 1000, k = ST.keps, st = ST.status;
+  const parts = [];
+  parts.push(k.fetched ? "Keplerian elements: " + stPlural(k.sets, "set") + ", from AMSAT " + ago(now - k.fetched) : k.sets ? "Keplerian elements: " + stPlural(k.sets, "set") + " kept" : "No Keplerian elements yet");
+  parts.push(st.fetched ? "Status: from AMSAT " + ago(now - st.fetched) : "No status yet");
+  txt($("st-sub"), parts.join(". ") + ".");
+  const warn = [];
+  if (k.error) warn.push("The last check for elements didn't work (" + k.error + ")" + (k.sets ? ": the ones kept are used." : "."));
+  if (st.error) warn.push("The last check of the status page didn't work (" + st.error + ").");
+  if (!k.sets && !k.error) warn.push("Tap Update now with the Pi on the internet: it fetches the elements and the status, and keeps them for the field.");
+  txt($("st-warn"), warn.join(" ")); hid($("st-warn"), !warn.length);
+  const p = ST.place;
+  txt($("st-place"), p ? "Passes for " + p.lat.toFixed(2) + ", " + p.lon.toFixed(2) + " (" + SAT.grid(p.lat, p.lon) + ")" +
+    (p.src === "radio" ? ", from the radio's GPS" : "") + ", by this device's clock" + (ST.min_el ? ". Passes under " + ST.min_el + "° aren't listed." : ".")
+    : "No place yet: tap Change the place, or plug in the radio with a GPS fix, to see the passes.");
+  $("st-update").disabled = ST.busy; txt($("st-update"), ST.busy ? "Updating…" : "Update now");
+  document.querySelectorAll("#st-seg button").forEach(b => b.classList.toggle("on", b.dataset.v === stSeg));
+  $("st-working").checked = stWorking;
+  txt($("st-credit"), st.credit + " (CC BY 4.0). Frequencies and tones: AMSAT's satellite pages as of " + (ST.list.as_of || "?") +
+    "; check AMSAT before you transmit, things change.");
+  satDrawList();
+  satDrawChosen();
+  if (stOpen) { if (stById(stOpen)) satDrawDetail(); else stClose(); }
+}
+
+function stSay(v) {
+  if (!v) return "";
+  const days = Math.round(ST.status.hours / 24), now = Date.now() / 1000, p = [];
+  if (v.h) p.push("heard " + stPlural(v.h, "time"));
+  if (v.t) p.push("telemetry only " + stPlural(v.t, "time"));
+  if (v.n) p.push("not heard " + stPlural(v.n, "time"));
+  if (!p.length) return "No reports in the last " + days + " days" + (v.last ? ": the last one was " + ago(now - v.last) + "." : ".");
+  let s = p.join(", ");
+  s = s[0].toUpperCase() + s.slice(1) + " in the last " + days + " days";
+  if (v.heard) s += ", last heard " + ago(now - v.heard);
+  return s + ".";
+}
+function stFindPasses() {
+  const s = stById(stOpen), rec = stRecOf(s);
+  stPasses = rec && !rec.deep && stObs ? SAT.passes(rec, stObs, Date.now(), { hours: 48, minEl: ST.min_el, most: 8 }) : [];
+  stPass = null;
+}
+function stOpenSat(id) {
+  stOpen = id; stFindPasses();
+  satDrawList(true); satDrawDetail();
+  scrollToEl($("st-detail"));
+}
+function stClose() { stOpen = null; stPass = null; hid($("st-detail"), true); satDrawList(true); }
+
+async function stSetChosen(list) {
+  try { await api("/api/sat/settings", { body: { chosen: list } }); await satLoad(); } catch (e) { toast(e.message); }
+}
+function stModeBlock(s, t) {
+  const d = stEl("div", "rrow"), g = stEl("div", "grow"), head = stEl("div"), badge = stBadge(t);
+  head.append(stEl("b", "", t.label));
+  if (badge) head.append(badge);
+  g.append(head);
+  const f = [];
+  const rng = (lo, hi) => hi ? stMhz(lo) + " to " + stMhz(hi) : stMhz(lo);
+  if (t.up && t.down && t.up === t.down && !t.up_hi) f.push(stMhz(t.up) + " MHz, both ways");
+  else { if (t.up) f.push("Uplink " + rng(t.up, t.up_hi) + " MHz"); if (t.down) f.push("Downlink " + rng(t.down, t.down_hi) + " MHz"); }
+  if (t.kind === "fm" && (t.up || t.down)) f.push(t.tone ? "Tone " + (t.tone / 10).toFixed(1) + " Hz" : "No tone");
+  if (t.mode) f.push(t.mode);
+  if (t.kind === "linear" && t.up && t.inv !== undefined) f.push(t.inv ? "Inverting (send LSB, listen USB)" : "Non-inverting");
+  if (t.via) f.push("Via " + t.via);
+  if (f.length) g.append(stEl("p", "note", f.join(" · ")));
+  if (t.arm) g.append(stEl("p", "note", "Arm it first: 2 seconds of carrier with a " + (t.arm / 10).toFixed(1) + " Hz tone (on the radio, a long press of OK while it tracks)."));
+  if (t.note) g.append(stEl("p", "note", t.note));
+  if (t.st) g.append(stEl("p", "note", stSay(t.st)));
+  const live = stEl("p", "note good"); live.dataset.live = t.id; live.hidden = true; g.append(live);
+  if (t.up && t.down && !s.other) {
+    const c = stChosen(s.id), on = c && c.tr === t.id, b = stEl("button", "", on ? "Take off the radio's ten" : c ? "Use this mode on the radio" : "Add to the radio's ten");
+    b.style.marginTop = "8px";
+    b.onclick = () => {
+      let list = ST.chosen.map(x => ({ id: x.id, tr: x.tr }));
+      if (on) list = list.filter(x => x.id !== s.id);
+      else if (c) list = list.map(x => x.id === s.id ? { id: s.id, tr: t.id } : x);
+      else if (list.length >= ST.most) { toast("The radio tracks " + ST.most + " at the most: take one off first"); return; }
+      else list.push({ id: s.id, tr: t.id });
+      stSetChosen(list);
+    };
+    g.append(b);
+  }
+  d.append(g);
+  return d;
+}
+function satDrawDetail() {
+  const s = stById(stOpen);
+  if (!s) return;
+  hid($("st-detail"), false);
+  txt($("sd-name"), s.id);
+  const sub = [];
+  if (s.full && s.full !== s.id) sub.push(s.full);
+  if (s.also && s.also.length) sub.push("also " + s.also.join(", "));
+  if (s.norad) sub.push("catalog number " + s.norad);
+  if (s.listed === "amsat") sub.push("on AMSAT's status page, not in this list yet");
+  txt($("sd-full"), sub.join(" · "));
+  const notes = [];
+  if (s.note) notes.push(s.note);
+  if (s.tle) {
+    const days = (Date.now() / 1000 - s.tle.epoch) / 86400, from = { amsat: "AMSAT's bulletin", ariss: "ARISS", celestrak: "CelesTrak", pasted: "pasted in" }[s.tle.src] || "the Pi";
+    notes.push("Elements " + (days < 1.5 ? Math.max(0, Math.round(days * 24)) + " h" : days.toFixed(1) + " days") + " old (" + from + ")" +
+      (days > ST.keps.stale_days ? ": old enough for the passes to be minutes out. Update now." : "."));
+  }
+  txt($("sd-note"), notes.join(" ")); hid($("sd-note"), !notes.length);
+  $("sd-modes").replaceChildren(...s.tr.map(t => stModeBlock(s, t)));
+  const rec = stRecOf(s);
+  $("sd-passes").replaceChildren(...stPasses.map((p, i) => {
+    const b = stEl("button"), left = stEl("span"), now = Date.now();
+    left.append(stEl("b", "", stClock(p.aos) + " to " + new Date(p.los).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + (p.up ? " (now)" : "")));
+    left.append(stEl("small", "", "Top " + Math.round(p.max) + "° to the " + SAT.compass(p.azMax) + " · rises " + SAT.compass(p.azAos) + ", sets " + SAT.compass(p.azLos)));
+    left.append(stEl("small", "", (p.aos > now ? "In " + stIn(p.aos - now) : "Sets in " + stIn(p.los - now)) + " · lasts " + Math.round((p.los - p.aos) / 60000) + " min" +
+      (p.litMax ? "" : " · in the Earth's shadow at the top")));
+    b.append(left, stEl("span", "val", stPass === i ? "⌄" : "›"));
+    if (stPass === i) b.classList.add("sel");
+    b.onclick = () => { stPass = stPass === i ? null : i; satDrawDetail(); if (stPass !== null) scrollToEl($("sd-pass")); };
+    return b;
+  }));
+  txt($("sd-nopass"), !s.tle ? "No Keplerian elements for it on the Pi: nothing to work its passes out from." + (s.norad ? " Update now may bring them." : " Paste them under Elements by hand if you find them.") :
+    !rec ? "Its elements don't read." : rec.deep ? "Its orbit is too high for the model used here (a period of " + Math.round(rec.period / 60) + " hours): its passes aren't worked out." :
+    !stObs ? "Set the place above to see its passes." : stPasses.length ? "" :
+    "No pass " + (ST.min_el ? "of " + ST.min_el + "° or more " : "") + "in the next 2 days from here.");
+  hid($("sd-nopass"), !!(s.tle && rec && !rec.deep && stObs && stPasses.length));
+  stDrawPass(s, rec);
+  const mine = s.tr.find(t => t.id === "mine");
+  if (document.activeElement !== $("sd-up") && document.activeElement !== $("sd-down") && document.activeElement !== $("sd-tone")) {
+    $("sd-up").value = mine ? stMhz(mine.up) : ""; $("sd-down").value = mine ? stMhz(mine.down) : "";
+    $("sd-tone").value = mine && mine.tone ? (mine.tone / 10).toFixed(1) : "";
+  }
+  txt($("sd-minev"), mine ? "Set" : "");
+  hid($("sd-minedel"), !mine);
+  stLive();
+}
+// The pass picked: its path across the sky (north up, east to the right, as on a map; the rim is the horizon, the
+// middle straight up) and what Doppler does to the frequencies through it
+function stDrawPass(s, rec) {
+  const p = stPass !== null ? stPasses[stPass] : null;
+  hid($("sd-pass"), !p);
+  if (!p) { stDot = null; return; }
+  const NS = "http://www.w3.org/2000/svg", C = 110, R = 92;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 220 220"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", "The pass across the sky");
+  const add = (tag, at, text) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
+  const xy = (az, el) => { const r = R * (90 - Math.max(0, el)) / 90, a = az * Math.PI / 180; return [C + r * Math.sin(a), C - r * Math.cos(a)]; };
+  for (const el of [0, 30, 60]) add("circle", { cx: C, cy: C, r: R * (90 - el) / 90, fill: "none", stroke: "#3a454e", "stroke-width": el ? 0.7 : 1.2 });
+  add("path", { d: "M" + C + " " + (C - R) + "V" + (C + R) + "M" + (C - R) + " " + C + "H" + (C + R), stroke: "#3a454e", "stroke-width": 0.7 });
+  for (const [t, x, y] of [["N", C, 11], ["E", 213, C + 4], ["S", C, 217], ["W", 7, C + 4]])
+    add("text", { x, y, "text-anchor": "middle", "font-size": 11, fill: "#8a969e" }, t);
+  add("polyline", { points: p.path.map(q => xy(q[0], q[1]).map(v => v.toFixed(1)).join(",")).join(" "), fill: "none", stroke: "#66bb6a", "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  const a = xy(p.azAos, 0), l = xy(p.azLos, 0), m = xy(p.azMax, p.max);
+  add("circle", { cx: a[0], cy: a[1], r: 4, fill: "#66bb6a" });
+  add("circle", { cx: l[0], cy: l[1], r: 4, fill: "#101418", stroke: "#66bb6a", "stroke-width": 2 });
+  add("circle", { cx: m[0], cy: m[1], r: 2.6, fill: "#e6eee9" });
+  stDot = add("circle", { cx: C, cy: C, r: 5, fill: "#ffd54f", stroke: "#101418", "stroke-width": 1.5 });
+  stDot.style.display = "none";
+  $("sd-sky").replaceChildren(svg);
+  txt($("sd-skynote"), "North up, east to the right. Filled dot: rises " + stClock(p.aos, true) + " at " + Math.round(p.azAos) + "°. Ring: sets " +
+    stClock(p.los, true) + " at " + Math.round(p.azLos) + "°. Top " + p.max.toFixed(1) + "° at " + stClock(p.tca, true) + ", " + Math.round(p.range) + " km away.");
+  const c = stChosen(s.id), t = (c && s.tr.find(x => x.id === c.tr)) || s.tr.find(x => x.up && x.down) || s.tr.find(x => x.down);
+  const kv = [];
+  if (t && rec && (t.down || t.up)) {
+    for (const [name, at] of [["Rise", p.aos], ["", (p.aos + p.tca) / 2], ["Top", p.tca], ["", (p.tca + p.los) / 2], ["Set", p.los]]) {
+      const k = SAT.look(rec, stObs, at);
+      if (!k) continue;
+      const v = [];
+      if (t.down) v.push("listen " + (SAT.doppler(t.down, k.rate, false) / 1e6).toFixed(4));
+      if (t.up && t.up !== t.down) v.push("send " + (SAT.doppler(t.up, k.rate, true) / 1e6).toFixed(4));
+      else if (t.up) v.push("send " + (SAT.doppler(t.up, k.rate, true) / 1e6).toFixed(4));
+      kv.push(stEl("div", "", (name ? name + " " : "") + stClock(at, true) + " · " + Math.round(Math.max(0, k.el)) + "°"), stEl("div", "", v.join(" · ")));
+    }
+  }
+  $("sd-dop").replaceChildren(...kv);
+  txt($("sd-dopnote"), kv.length ? "With Doppler, in MHz, for: " + t.label + (t.up_hi || t.down_hi ? " (the low edge of each passband)" : "") +
+    ". The radio does this by itself while it tracks. By hand, step through these as the pass goes: 70 cm moves three times as far as 2 m." : "");
+}
+// Each second: where the open satellite is now, the frequencies to use this moment, the dot on the sky plot
+function stLive() {
+  if (!ST || !stOpen || $("st-detail").hidden) return;
+  const s = stById(stOpen), rec = stRecOf(s), now = Date.now();
+  const k = rec && !rec.deep && stObs ? SAT.look(rec, stObs, now) : null;
+  if (!k) { txt($("sd-now"), ""); hid($("sd-now"), true); }
+  else {
+    hid($("sd-now"), false);
+    txt($("sd-now"), k.el >= 0 ? "Now: " + k.el.toFixed(0) + "° up to the " + SAT.compass(k.az) + " (" + Math.round(k.az) + "°), " + Math.round(k.range) + " km away, " +
+      (k.rate < 0 ? "coming closer" : "moving away") + (k.lit ? ", in sunlight." : ", in the Earth's shadow.") :
+      "Now: below the horizon" + (k.lit ? ", in sunlight." : ", in the Earth's shadow."));
+    cls($("sd-now"), "note" + (k.el >= 0 ? " good" : ""));
+  }
+  document.querySelectorAll("#sd-modes [data-live]").forEach(e => {
+    const t = s && s.tr.find(x => x.id === e.dataset.live);
+    if (!k || k.el < 0 || !t || !(t.up || t.down)) { e.hidden = true; return; }
+    const v = [];
+    if (t.down) v.push("listen on " + (SAT.doppler(t.down, k.rate, false) / 1e6).toFixed(4));
+    if (t.up) v.push("send on " + (SAT.doppler(t.up, k.rate, true) / 1e6).toFixed(4));
+    e.hidden = false; txt(e, "This moment: " + v.join(", ") + " MHz.");
+  });
+  const dot = stDot, p = stPass !== null ? stPasses[stPass] : null;
+  if (dot) {
+    const on = !!(p && k && now >= p.aos && now <= p.los && k.el >= 0);
+    dot.style.display = on ? "" : "none";
+    if (on) { const r = 92 * (90 - k.el) / 90, a = k.az * Math.PI / 180; dot.setAttribute("cx", (110 + r * Math.sin(a)).toFixed(1)); dot.setAttribute("cy", (110 - r * Math.cos(a)).toFixed(1)); }
+  }
+  // A pass that has ended: the list of passes moves on
+  if (stPasses.length && stPasses[0].los < now - 5000) { stFindPasses(); satDrawDetail(); }
+}
+
+function satDrawChosen() {
+  const now = Date.now() / 1000, inv = new Map(((ST.radio || {}).inventory || []).map(r => [r[0], r[1]]));
+  const rows = ST.chosen.map(c => {
+    const s = stById(c.id), t = s && s.tr.find(x => x.id === c.tr), d = stEl("div", "rrow"), g = stEl("div", "grow"), b = stEl("button", "", "Take off");
+    const head = stEl("div"); head.append(stEl("b", "", c.id)); g.append(head);
+    g.append(stEl("p", "note", t ? t.label + ": " + stFreq(t) : "No such mode now"));
+    if (!c.ok) g.append(stEl("p", "note warn", "Not loaded: " + c.why.charAt(0).toLowerCase() + c.why.slice(1) + "."));
+    else if (ST.radio) {
+      const e = s && s.norad ? inv.get(s.norad) : undefined;
+      const fresh = e !== undefined && s.tle && Math.abs(e - s.tle.epoch) < 2;
+      g.append(stEl("p", "note" + (e === undefined || !fresh ? " warn" : ""), e === undefined ? "Not in the radio yet." :
+        fresh ? "In the radio, with these elements." : "In the radio with older elements (" + ((now - e) / 86400).toFixed(1) + " days old): load to bring it up to date."));
+    }
+    b.style.flex = "none"; b.onclick = () => stSetChosen(ST.chosen.filter(x => x.id !== c.id).map(x => ({ id: x.id, tr: x.tr })));
+    d.append(g, b);
+    return d;
+  });
+  if (!rows.length) rows.push(stEl("p", "note", "None chosen yet."));
+  rows.push(stEl("p", "note", ST.chosen.length + " of " + ST.most + " chosen."));
+  $("st-chosen").replaceChildren(...rows);
+  const r = ST.radio;
+  if (!r) txt($("st-radio"), "What the radio holds isn't known yet: Read the radio asks it.");
+  else {
+    const byNorad = new Map(ST.all.filter(s => s.norad).map(s => [s.norad, s.id]));
+    const names = (r.inventory || []).map(x => byNorad.get(x[0]) || "#" + x[0]);
+    txt($("st-radio"), "The radio held " + (names.length ? stPlural(names.length, "satellite") + " (" + names.join(", ") + ")" : "no satellites") + " when asked " + ago(now - r.time) + ".");
+  }
+}
+
+document.querySelectorAll("#st-seg button").forEach(b => { b.onclick = () => {
+  stSeg = b.dataset.v; try { localStorage.setItem("satSeg", stSeg); } catch (e) { /* no storage */ }
+  satDraw(); }; });
+$("st-working").onchange = () => { stWorking = $("st-working").checked;
+  try { localStorage.setItem("satWorking", stWorking ? "1" : "0"); } catch (e) { /* no storage */ }
+  satDrawList(); };
+$("sd-close").onclick = stClose;
+$("st-update").onclick = async () => {
+  try { await api("/api/sat/update", { body: { what: "all" } }); stWasBusy = true; await satLoad(); }
+  catch (e) { toast(e.message); } };
+$("st-placeb").onclick = () => {
+  const box = $("st-placebox"), p = ST && ST.place;
+  box.hidden = !box.hidden;
+  if (box.hidden || !ST) return;
+  $("st-where").value = p ? p.lat.toFixed(4) + ", " + p.lon.toFixed(4) : "";
+  $("st-alt").value = p && p.alt ? p.alt : "";
+  $("st-minel").value = String(ST.min_el); $("st-follow").checked = !!ST.follow;
+};
+$("st-placesave").onclick = async () => {
+  const text = $("st-where").value.trim(), body = { follow: $("st-follow").checked, min_el: +$("st-minel").value };
+  if (text) {
+    const g = SAT.fromGrid(text), m = /^(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)$/.exec(text);
+    const at = g || (m ? { lat: parseFloat(m[1].replace(",", ".")), lon: parseFloat(m[2].replace(",", ".")) } : null);
+    if (!at || !(Math.abs(at.lat) <= 90) || !(Math.abs(at.lon) <= 180)) { toast("A latitude and longitude like -38.00, 175.50, or a grid locator like RF82"); return; }
+    const was = ST && ST.place;
+    if (!was || Math.abs(was.lat - at.lat) > 1e-4 || Math.abs(was.lon - at.lon) > 1e-4 || (was.alt || 0) !== (parseInt($("st-alt").value, 10) || 0))
+      body.place = { lat: at.lat, lon: at.lon, alt: parseInt($("st-alt").value, 10) || 0, name: g ? text.toUpperCase() : "", src: "typed" };
+  }
+  try { await api("/api/sat/settings", { body }); $("st-placebox").hidden = true; await satLoad(); }
+  catch (e) { toast(e.message); }
+};
+$("sd-minesave").onclick = async () => {
+  try { await api("/api/sat/settings", { body: { custom: { id: stOpen, up: $("sd-up").value, down: $("sd-down").value, tone: $("sd-tone").value } } });
+    $("sd-up").blur(); $("sd-down").blur(); $("sd-tone").blur(); await satLoad(); toast("Saved"); }
+  catch (e) { toast(e.message); } };
+$("sd-minedel").onclick = async () => {
+  try { await api("/api/sat/settings", { body: { custom: { id: stOpen } } }); await satLoad(); toast("Taken off"); }
+  catch (e) { toast(e.message); } };
+$("st-pasteb").onclick = async () => {
+  try { const r = await api("/api/sat/paste", { body: { text: $("st-paste").value } });
+    $("st-paste").value = ""; stNext.clear(); await satLoad();
+    toast("Kept " + stPlural(r.sets, "set") + (r.changed < r.sets ? ", " + r.changed + " of them new" : "")); }
+  catch (e) { toast(e.message); } };
+$("st-read").onclick = async () => {
+  try { await api("/api/sat/radio", { body: { op: "read" } }); poll(); } catch (e) { toast(e.message); } };
+$("st-load").onclick = async () => {
+  if (!ST) return;
+  const n = ST.chosen.filter(c => c.ok).length, left = ST.chosen.length - n;
+  if (!n) { toast("None of the chosen satellites can go to the radio yet"); return; }
+  if (!await ask("Load " + stPlural(n, "satellite") + " into the radio" + (left ? " (" + left + " can't go: see the list)" : "") +
+    "? They replace the ones it holds. Keep the radio on and the cable in.", "Load")) return;
+  try { await api("/api/sat/radio", { body: { op: "load" } }); poll(); } catch (e) { toast(e.message); } };
 
 // --- Status ---
 // One status request at a time: one asked for meanwhile (a button's poll()) goes as soon as it's back, and the
