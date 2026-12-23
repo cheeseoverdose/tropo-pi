@@ -5,6 +5,7 @@
 # for any other copy of them, every line and name lies in the North Island's box, the water's rings close and every
 # height tile decodes. The NZTM2000 grid is the radio's own (core/navigate/nav_nz.c) to a centimeter, and back. The
 # sea floor's tiles (the T-Deck's map, map_packs.py) lie where they belong on it, and the map asks for those there are.
+# So do the aerial photos', whose tiles go out to zoom 8, where one is laid in pieces for the grid's bend under it.
 # Needs node; skipped without it.
 #
 #   python3 -m unittest discover -s tests
@@ -220,7 +221,7 @@ globalThis.Image = class { set src(u) { out.src = (out.src || []).concat(u); set
   out.zoom = [[0.5, 16], [1.9, 16], [3.8, 15], [7.6, 15], [400, 15]].map(([r]) => sea.zoom(r, -36.6));
   out.box = sea.box().map(Math.round);
   // The tiles a map wants: six at a time, each once, the picture there after
-  const map = { seaOn: true, kick() {} }, keys = ["16/64768/39936", "16/64831/39999"];
+  const map = { layerId: "sea", kick() {} }, keys = ["16/64768/39936", "16/64831/39999"];
   sea.maps.add(map); sea.want(map, keys); sea.want(map, keys);
   await new Promise(done => setTimeout(done, 20));
   out.there = [!!sea.tile(16, 64768, 39936), !!sea.tile(16, 64831, 39999), sea.tile(16, 1, 1), sea.going, map.dirty];
@@ -412,6 +413,99 @@ class TestSeaFloor(unittest.TestCase):
         self.assertEqual(out["src"], ["/maps/sea/%s/%s" % (info["v"], k) for k in ("16/64768/39936", "16/64831/39999")])
         self.assertEqual(out["there"], [True, True, None, 0, True])
         self.assertEqual(out["gone"], [None, False, None])
+
+
+# The aerial photos: a tile of a zoom far out laid in pieces, the zoom for the screen's own pixels, and what a map
+# showing them asks the Pi for
+AERIAL = r"""
+const path = require("path"), TropoMap = require(path.join(process.argv[process.argv.length - 1], "map.js")), L = TropoMap.lib;
+const out = { n: {}, off: {}, whole: {} };
+// Where a piece's far corner and its middle are from where laying it by three corners puts them, in pixels of the tile:
+// the worst of a tile's pieces, and of the tile laid whole, at each zoom, from the Far North to Wellington and East Cape
+const err = (z, x, y, k) => {
+  const [nw, ne, sw] = L.Pack.cornersOf(z, x, y, k), m = Math.hypot(ne[0] - nw[0], ne[1] - nw[1]) / (256 / k);
+  let w = 0;
+  for (const [u, v] of [[1, 1], [0.5, 0.5]]) {
+    const g = L.grid(L.tileLat(y + v / k, z), L.tileLon(x + u / k, z));
+    w = Math.max(w, Math.hypot(nw[0] + (ne[0] - nw[0]) * u + (sw[0] - nw[0]) * v - g[0],
+                               nw[1] + (ne[1] - nw[1]) * u + (sw[1] - nw[1]) * v - g[1]) / m);
+  }
+  return w;
+};
+for (let z = 8; z <= 15; z++) {
+  const n = out.n[z] = L.Pack.pieces(z);
+  out.off[z] = out.whole[z] = 0;
+  for (const [lat, lon] of [[-34.6, 172.9], [-36.97, 176.08], [-41.3, 174.8], [-37.7, 178.5], [-39.3, 174.1]]) {
+    const x = Math.floor(L.tileX(lon, z)), y = Math.floor(L.tileY(lat, z));
+    out.whole[z] = Math.max(out.whole[z], err(z, x, y, 1));
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) out.off[z] = Math.max(out.off[z], err(z, x + i / n, y + j / n, n));
+  }
+}
+const one = L.SEA.corners(15, 32384, 19968), same = L.Pack.cornersOf(15, 32384, 19968, 1);
+out.same = JSON.stringify(one) === JSON.stringify(same);
+// What the Pi says there is, read as the page does: the photos and the sea floor each from its own place
+const pi = JSON.parse(process.env.PI);
+let asked = [];
+globalThis.fetch = async url => { asked.push(url); return { json: async () => pi[url], text: async () => "" }; };
+globalThis.Image = class { set src(u) { out.src = (out.src || []).concat(u); setTimeout(() => this.onload(), 0); } };
+const idle = async p => { for (let i = 0; i < 400 && (p.going || p.queue.length); i++) await new Promise(done => setTimeout(done, 5)); };
+(async () => {
+  const A = L.AERIAL;
+  await A.read(); await L.SEA.read();
+  out.asked = asked.slice(); out.sea = L.SEA.info; out.names = A.names.length;
+  out.has = [A.has(8, 253, 156), A.has(8, 252, 156), A.has(15, 32384, 19968), A.has(16, 64768, 39936)];
+  out.zoom = [1, 1.5, 2, 3].map(d => [2000, 480, 60, 10, 5, 1.9, 0.5].map(r => A.zoom(r, -36.6, d)));
+  out.sea_zoom = [1, 3].map(d => { L.SEA.info = { zmin: 8, zmax: 15 }; return [480, 7.6].map(r => L.SEA.zoom(r, -36.6, d)); });
+  // A map showing them is drawn again as its tiles come, each asked for once; a map showing something else isn't
+  const map = { layerId: "aerial", kick() {} }, other = { layerId: "sea", kick() {} }, keys = ["8/253/156", "15/32384/19968"];
+  A.maps.add(map); A.maps.add(other); A.want(map, keys); A.want(map, keys);
+  await idle(A);
+  out.there = [!!A.tile(8, 253, 156), !!A.tile(15, 32384, 19968), A.tile(15, 1, 1), map.dirty === true, "dirty" in other];
+  // A big screen has more tiles in view than are usually kept: none of them is dropped while it wants them
+  const many = [];
+  for (let i = 0; i < 300; i++) many.push("15/" + (32000 + i) + "/19968");
+  A.want(map, many); await idle(A);
+  out.kept = many.filter(k => A.tiles.has(k)).length;
+  A.want(map, keys); A.want(map, ["15/1/1"]); await idle(A);       // and back to a phone's few: the rest go
+  out.after = A.tiles.size;
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class TestAerial(unittest.TestCase):
+    def test_photos_where_they_belong(self):
+        from test_map_packs import AERIAL as FILES, AERIAL_INFO, listing
+        import map_packs
+        with tempfile.TemporaryDirectory() as tmp:
+            p = map_packs.Pack(tmp, "aerial")
+            j = p.start(listing(FILES))
+            for n in j["send"]:
+                p.put(j["id"], n, 0, FILES[n])
+            info, have = p.finish(j["id"], AERIAL_INFO), p.have()
+        pi = {"/api/maps": {"ok": True, "sea": None, "aerial": info}, "/maps/aerial/%s/have.json" % info["v"]: have}
+        r = subprocess.run(["node", "-e", AERIAL, "--", PI], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, PI=json.dumps(pi)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual(out["n"], {"8": 4, "9": 4, "10": 2, "11": 2, "12": 1, "13": 1, "14": 1, "15": 1})
+        for z, off in out["off"].items():                   # in pieces, a third of a pixel at the worst
+            self.assertLess(off, 0.35, z)
+        self.assertGreater(out["whole"]["8"], 3)            # whole, a zoom 8 tile's corner would be pixels out
+        self.assertTrue(out["same"])                        # (and a piece that is all of a tile is the tile)
+        self.assertEqual(out["asked"], ["/api/maps", "/maps/aerial/%s/have.json" % info["v"], "/api/maps"])
+        self.assertEqual((out["sea"], out["names"]), (None, 0))
+        self.assertEqual(out["has"], [True, False, True, False])
+        # At 2 km, 480, 60, 10, 5, 1.9 and 0.5 m a pixel, on screens of 1, 1.5, 2 and 3 pixels to one: the zoom whose
+        # pixel is nearest the screen's (zoom 14's is 7.7 m there, 15's 3.8), within the zooms there are
+        self.assertEqual(out["zoom"], [[8, 8, 11, 14, 15, 15, 15], [8, 9, 12, 14, 15, 15, 15],
+                                       [8, 9, 12, 15, 15, 15, 15], [8, 9, 12, 15, 15, 15, 15]])
+        self.assertEqual(out["sea_zoom"], [[8, 14], [8, 14]])           # the sea floor's doesn't go by the screen
+        self.assertEqual(out["src"][:2], ["/maps/aerial/%s/%s" % (info["v"], k) for k in ("8/253/156", "15/32384/19968")])
+        self.assertEqual(out["there"], [True, True, None, True, False])
+        self.assertEqual(out["kept"], 300)
+        self.assertLess(out["after"], 200)
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")

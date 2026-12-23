@@ -2,7 +2,8 @@
 # test_map_layers.py - the map's layers as they're used, in a headless Chrome (pi/map.js, pi/panel.html): the button
 # says which layer is showing; the sea floor picked with none on the Pi opens the card that loads one; one loaded there
 # as from a computer with the T-Deck's card in it shows at once, on the APRS page's map too, and again the next time;
-# the topo map picked is the topo map again.
+# the topo map picked is the topo map again. The aerial photos the same, from their own card: the photos themselves on
+# the map where their tiles are, close in and far out, one layer at a time with the sea floor, and gone when removed.
 #
 # Needs Python's playwright and a Chrome or Chromium; skipped without them:
 #   python3 -m unittest tests.test_map_layers
@@ -44,8 +45,17 @@ class TestLayers(unittest.TestCase):
         os.makedirs(os.path.join(self.card, "topo", "15"))              # the card's other maps stay on it
         with open(os.path.join(self.card, "topo", "15", "506_312.tdp"), "wb") as f:
             f.write(packs.SEA["15/506_312.tdp"])
+        # The photos, with a zoom the builder hasn't finished (its folder not yet named): that one isn't the map's
+        for name, data in list(packs.AERIAL.items()) + [("info.txt", packs.AERIAL_INFO.encode()),
+                                                         ("16.part/1012_624.tdp", packs.AERIAL["15/506_312.tdp"])]:
+            path = os.path.join(self.card, "aerial", name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
         self.pack = map_packs.Pack(os.path.join(tmp.name, "pi", "sea"))
-        for obj, name, value in ((tropo_pi, "SEA", self.pack), (tropo_pi, "card_read_only", lambda: False)):
+        self.photos = map_packs.Pack(os.path.join(tmp.name, "pi", "aerial"), "aerial")
+        for obj, name, value in ((tropo_pi, "SEA", self.pack), (tropo_pi, "AERIAL", self.photos),
+                                 (tropo_pi, "card_read_only", lambda: False)):
             p = mock.patch.object(obj, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -100,7 +110,8 @@ class TestLayers(unittest.TestCase):
         self.assertEqual(g.evaluate("TropoMap.lib.SEA.names.map(n => n.lines.join(' '))"),
                          ["A Reserve: no fishing", "Never Fail Rock", "T\u016bhua Bay"])         # with its names
         self.assertIn("Not for navigation", g.inner_text("#g-mapbox .tm-credit"))
-        self.assertNotIn("Not on the Pi", g.text_content(MENU))
+        self.assertNotIn("Not on the Pi", g.text_content(MENU + ' [data-layer="sea"]'))
+        self.assertIsNone(self.photos.info())               # (the card's photos stayed on the card)
 
         # the same map in its other colours: its own row in the menu, dark tiles, light names, the page's dark map under it
         self.assertEqual(self.pack.info()["dark"]["title"], "Dark")
@@ -168,6 +179,119 @@ class TestLayers(unittest.TestCase):
         self.pick("dark")
         g.wait_for_function("gmap.seaOn && TropoMap.lib.SEA.other")
         self.assertEqual(g.inner_text(LAYER), "Sea floor: dark")
+        self.assertEqual(self.errors, [])
+
+    def look(self, lat, lon, r):
+        """The GPS map there, at r meters a pixel, drawn"""
+        self.page.evaluate("([lat, lon, r]) => { const g = TropoMap.lib.grid(lat, lon); gmap.center(g[0], g[1], r); }",
+                           [lat, lon, r])
+
+    def colour(self, z, x, y, r):
+        """What the GPS map shows on a tile's square, with the tile in the middle of it at r meters a pixel: the colour
+        most of five places on it have (a name may be over one)"""
+        self.look(*self.page.evaluate("([z, x, y]) => [TropoMap.lib.tileLat(y + 0.5, z), TropoMap.lib.tileLon(x + 0.5, z)]",
+                                      [z, x, y]), r)
+        self.page.wait_for_function("([z, x, y]) => TropoMap.lib.AERIAL.tile(z, x, y)", arg=[z, x, y])
+        self.page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+        got = self.page.evaluate("""([z, x, y]) => [[0.3, 0.7], [0.7, 0.3], [0.15, 0.45], [0.55, 0.9], [0.85, 0.6]].map(([u, v]) => {
+            const L = TropoMap.lib, g = L.grid(L.tileLat(y + v, z), L.tileLon(x + u, z)), d = gmap.dpr;
+            return [...gmap.ctx.getImageData(Math.round(gmap.sx(g[0]) * d), Math.round(gmap.sy(g[1]) * d), 1, 1).data].slice(0, 3);
+        })""", [z, x, y])
+        return sorted(got, key=lambda c: sum(sum(abs(a - b) for a, b in zip(c, o)) for o in got))[0]
+
+    def checked(self):
+        """The layers the GPS map's menu has marked as showing: one, always"""
+        return self.page.evaluate("[...document.querySelectorAll('#g-mapbox .tm-menu [aria-checked=true]')].map(b => b.dataset.layer)")
+
+    def assertColour(self, got, want, what):
+        self.assertLess(max(abs(a - b) for a, b in zip(got, want)), 26, "%s: %s, not %s" % (what, got, want))
+
+    def test_the_photos(self):
+        g = self.page
+        self.open()
+        g.click(LAYER)
+        self.assertIn("tap to load them", g.inner_text(MENU + ' [data-layer="aerial"]'))
+        g.keyboard.press("Escape")
+        self.pick("aerial")                                 # none there: their card, and the topo map still
+        self.assertEqual(g.evaluate("['#g-aerial', '#g-sea'].map(q => document.querySelector(q).open)"), [True, False])
+        self.assertEqual((g.inner_text(LAYER), g.evaluate("gmap.layerId")), ("Topo map", "topo"))
+        self.look(-36.6, 175.8, 3)
+        before = g.evaluate("[...gmap.ctx.getImageData(300, 300, 1, 1).data].slice(0, 3)")
+
+        g.set_input_files("#g-aerial-files", self.card)     # the card's maps folder picked: only the photos go
+        g.wait_for_function("gmap.layerId === 'aerial' && document.querySelector('#g-aerial-st').textContent === 'On the Pi'")
+        self.assertEqual(g.inner_text(LAYER), "Aerial photos")
+        i = self.photos.info()
+        self.assertEqual((i["files"], i["tiles"], i["zmin"], i["zmax"]), (2, 10, 8, 15))
+        self.assertIsNone(self.pack.info())
+        self.assertIn("Sourced from LINZ. CC BY 4.0", g.inner_text("#g-mapbox .tm-credit"))
+        self.assertEqual(g.evaluate("[gmap.seaOn, gmap.el.classList.contains('tm-light')]"), [False, False])
+        self.assertIn("On the map", g.inner_text("#g-aerial-what"))
+        g.click("#g-mapbox .tm-credit")
+        about = g.inner_text("#g-mapbox .tm-about")
+        for words in ("Aerial photos", "North Island 2026-12-23", "LINZ Basemaps", "flown in different years"):
+            self.assertIn(words, about)
+        g.click("#g-mapbox .tm-x")
+
+        # The photos themselves are on the map where their tiles are: close in, a tile of zoom 15 in its own colour...
+        self.assertColour(self.colour(15, 32384, 19968, 3), packs.PHOTO[0], "a photo close in")
+        self.assertEqual(g.evaluate("gmap.wanted().z"), 15)
+        self.assertColour(self.colour(15, 32385, 19968, 3), packs.PHOTO[1], "and the one beside it")
+        # ...and far out the one tile of zoom 8, laid in its pieces, over the Pi's own map
+        far = self.colour(8, 253, 156, 900)
+        self.assertEqual(g.evaluate("[gmap.wanted().z, TropoMap.lib.Pack.pieces(8)]"), [8, 4])
+        self.assertColour(far, packs.PHOTO[5], "a photo far out")
+        self.assertNotEqual(far, before)
+
+        self.open()                                         # the next time, as it was left; the APRS map too
+        g.wait_for_function("gmap.layerId === 'aerial'")
+        g.evaluate("go('s-aprs')")
+        g.wait_for_function("amap && amap.layerId === 'aerial'")
+        self.assertEqual(g.inner_text("#ap-mapbox .tm-layer"), "Aerial photos")
+        g.evaluate("go('s-gps')")
+
+        g.set_input_files("#g-sea-files", self.card)        # the sea floor too: one layer at a time
+        g.wait_for_function("gmap.seaOn && document.querySelector('#g-sea-st').textContent === 'On the Pi'")
+        self.assertEqual(g.evaluate("[gmap.layerId, gmap.el.classList.contains('tm-light')]"), ["sea", True])
+        self.assertEqual(self.photos.info()["tiles"], 10)
+        self.pick("aerial")
+        self.assertEqual(g.evaluate("[gmap.layerId, gmap.seaOn, amap.layerId, gmap.el.classList.contains('tm-light')]"),
+                         ["aerial", False, "aerial", False])
+        self.assertIn("Sourced from LINZ. CC BY 4.0", g.inner_text("#g-mapbox .tm-credit"))
+        g.click(LAYER)
+        self.assertNotIn("Not on the Pi", g.text_content(MENU))
+        self.assertEqual(g.evaluate("[...document.querySelectorAll('#g-mapbox .tm-menu [data-layer]')].map(b => b.dataset.layer)"),
+                         ["topo", "sea", "dark", "aerial"])
+        self.assertEqual(self.checked(), ["aerial"])
+        g.keyboard.press("Escape")
+
+        # The sea floor in its dark colours, then the photos, and the next time the photos still: its dark tiles are its
+        # own, a photo has the one set of colours, and the page's dark map is round both
+        self.pick("dark")
+        g.wait_for_function("gmap.seaOn && TropoMap.lib.SEA.other")
+        self.assertEqual((g.inner_text(LAYER), self.checked()), ("Sea floor: dark", ["dark"]))
+        asked = []
+        g.on("request", lambda r: asked.append(r.url) if "/maps/aerial/" in r.url and r.url.rsplit("/", 1)[-1][0].isdigit() else None)
+        self.pick("aerial")
+        self.assertEqual(g.evaluate("[gmap.layerId, gmap.seaOn, gmap.el.classList.contains('tm-light')]"), ["aerial", False, False])
+        self.assertEqual((g.inner_text(LAYER), self.checked()), ("Aerial photos", ["aerial"]))
+        self.assertColour(self.colour(15, 32386, 19969, 3), packs.PHOTO[2], "a photo, after the dark sea floor")
+        self.assertFalse(any("c=dark" in u for u in asked), asked[:3])
+        self.open()
+        g.wait_for_function("gmap.layerId === 'aerial'")
+        self.assertEqual(g.evaluate("['tmap.sea', 'tmap.dark', 'tmap.aerial'].map(k => localStorage.getItem(k))"), ["0", "1", "1"])
+        self.pick("sea")                                    # and the sea floor picked is the light one again
+        g.wait_for_function("gmap.seaOn && !TropoMap.lib.SEA.other")
+        self.assertEqual(g.evaluate("[gmap.layerId, gmap.el.classList.contains('tm-light')]"), ["sea", True])
+        self.pick("aerial")
+
+        g.evaluate("document.querySelector('#g-aerial').open = true")   # removed: the topo map again, the sea floor kept
+        g.click("#g-aerial-del")
+        g.click("#ask-ok")
+        g.wait_for_function("gmap.layerId === 'topo' && document.querySelector('#g-aerial-st').textContent === 'Not on the Pi'")
+        self.assertEqual((self.photos.info(), self.pack.info()["tiles"]), (None, 13))
+        g.click(LAYER)
+        self.assertIn("tap to load them", g.inner_text(MENU + ' [data-layer="aerial"]'))
         self.assertEqual(self.errors, [])
 
 

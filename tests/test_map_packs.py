@@ -2,7 +2,8 @@
 # test_map_packs.py - the sea-floor map on the Pi (pi/map_packs.py and its pages in pi/tropo_pi.py): the T-Deck's map
 # files read as Tropo Deck's builder writes them, their tiles given as the very same pixels, which tiles there are, its
 # names, and a map loaded from a computer: in pieces, some lost and sent again, cut short and carried on, a damaged file
-# refused, the old map's files gone at the end. And only the panel's own page can load or remove one.
+# refused, the old map's files gone at the end. And only the panel's own page can load or remove one. The T-Deck's aerial
+# photos are a second pack beside it: the same files with JPEG tiles, which go to the page as they are.
 #
 #   python3 -m unittest discover -s tests
 
@@ -65,6 +66,25 @@ NAMES = ("# names 1\n-36.700000\t175.850000\tx\t0\t11\t22\tA Reserve:|no fishing
 # stays, red (one of the sea floor's own here) becomes a bright blue; the rest go by how dark they are
 DARK = ("# colours 1\nDark\nsea\tcee4f2\t000000\nland\t3a280c\tffffff\nname\tffffff\t000000\nwater\t8ccbff\nclosed\tff6a6a\n"
         "c\tf800\t45bf\n")
+
+
+def photo(k):
+    """A photo tile as the builder packs it: a baseline JPEG of 256 x 256, each its own colour"""
+    im = Image.new("RGB", (256, 256), PHOTO[k % len(PHOTO)])
+    for i in range(0, 256, 64):
+        im.paste((230, 230, 60), (i, i, i + 24, i + 24))
+    b = io.BytesIO()
+    im.save(b, "JPEG", quality=85)
+    return b.getvalue()
+
+
+PHOTO = [(30, 100, 50), (150, 60, 40), (60, 70, 160), (120, 120, 120), (20, 140, 140), (160, 130, 40)]
+# The same islands from the air, and the whole of the country round them in one tile at a zoom far out
+AERIAL = {
+    "8/3_2.tdp": block(8, 3, 2, {(253, 156): photo(5)}, fmt=1),
+    "15/506_312.tdp": block(15, 506, 312, {(32384 + i, 19968 + i // 2): photo(i) for i in range(9)}, fmt=1),
+}
+AERIAL_INFO = "North Island 2026-12-23\nLINZ aerial imagery\nSourced from LINZ. CC BY 4.0\nzoom 8-15\nmap builder 4\n"
 
 
 def listing(files):
@@ -179,6 +199,26 @@ class TestPack(unittest.TestCase):
         jpg = b"\xff\xd8 a photo \xff\xd9"
         self.write("16/1012_624.tdp", block(16, 1012, 624, {(64768, 39936): jpg}, fmt=1))
         self.assertEqual(self.p.tile(16, 64768, 39936), ("image/jpeg", jpg))
+
+    def test_the_aerial_photos(self):
+        p = map_packs.Pack(os.path.join(os.path.dirname(self.dir), "aerial"), "aerial")
+        j = p.start(listing(AERIAL))
+        for name in j["send"]:
+            for at in range(0, len(AERIAL[name]), 7000):
+                p.put(j["id"], name, at, AERIAL[name][at:at + 7000])
+        i = p.finish(j["id"], AERIAL_INFO)
+        self.assertEqual([i["files"], i["tiles"], i["zmin"], i["zmax"], i["names"]], [2, 10, 8, 15, 0])
+        self.assertEqual(i["lines"], ["North Island 2026-12-23", "LINZ aerial imagery", "Sourced from LINZ. CC BY 4.0"])
+        kind, data = p.tile(8, 253, 156)
+        self.assertEqual((kind, data), ("image/jpeg", photo(5)))
+        im = Image.open(io.BytesIO(data))
+        self.assertEqual((im.size, im.format), ((256, 256), "JPEG"))
+        self.assertIsNone(p.tile(8, 252, 156))
+        self.assertIsNone(self.p.info())                    # and the sea floor's folder is its own
+        with self.assertRaisesRegex(ValueError, "There are no aerial photos in that folder"):
+            p.start([])
+        with self.assertRaisesRegex(ValueError, "more files than the aerial photos have"):
+            p.start(listing(AERIAL) * 2000)
 
     def test_damaged_tiles(self):
         for bad in (b"\x06\0", tile(1)[:200], bytes([6]) + bytes(12) + zlib.compress(b"short"), b"\0" * 40):
@@ -299,26 +339,30 @@ class TestPages(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for name, v in (("SEA", map_packs.Pack(os.path.join(tmp.name, "sea"))), ("card_read_only", lambda: False)):
+        for name, v in (("SEA", map_packs.Pack(os.path.join(tmp.name, "sea"))),
+                        ("AERIAL", map_packs.Pack(os.path.join(tmp.name, "aerial"), "aerial")),
+                        ("card_read_only", lambda: False)):
             p = mock.patch.object(tropo_pi, name, v)
             p.start()
             self.addCleanup(p.stop)
         self.c = tropo_pi.app.test_client()
         self.ours = {"X-Tropo": "1"}
 
-    def load(self):
-        j = self.c.post("/api/maps/sea/start", json={"files": listing(SEA)}, headers=self.ours).get_json()
+    def load(self, pack="sea", files=SEA, info=INFO, names=NAMES, colours=DARK):
+        at_pi = "/api/maps/%s/" % pack
+        j = self.c.post(at_pi + "start", json={"files": listing(files)}, headers=self.ours).get_json()
         self.assertTrue(j["ok"], j)
         for n in j["send"]:
-            for at in range(0, len(SEA[n]), 30000):
-                r = self.c.put("/api/maps/sea/file", query_string={"id": j["id"], "name": n, "at": at},
-                               data=SEA[n][at:at + 30000], headers=self.ours)
-                self.assertEqual((r.status_code, r.get_json()["at"]), (200, min(at + 30000, len(SEA[n]))))
-        return self.c.post("/api/maps/sea/finish", json={"id": j["id"], "info": INFO, "names": NAMES, "colours": DARK},
+            for at in range(0, len(files[n]), 30000):
+                r = self.c.put(at_pi + "file", query_string={"id": j["id"], "name": n, "at": at},
+                               data=files[n][at:at + 30000], headers=self.ours)
+                self.assertEqual((r.status_code, r.get_json()["at"]), (200, min(at + 30000, len(files[n]))))
+        return self.c.post(at_pi + "finish", json={"id": j["id"], "info": info, "names": names, "colours": colours},
                            headers=self.ours).get_json()
 
     def test_load_and_show(self):
-        self.assertEqual(self.c.get("/api/maps").get_json(), {"ok": True, "read_only": False, "sea": None})
+        self.assertEqual(self.c.get("/api/maps").get_json(),
+                         {"ok": True, "read_only": False, "sea": None, "aerial": None})
         s = self.load()["sea"]
         self.assertEqual(self.c.get("/api/maps").get_json()["sea"], s)
         self.assertNotIn("have", s)
@@ -340,6 +384,35 @@ class TestPages(unittest.TestCase):
         self.assertNotEqual(dark.data, self.c.get("/maps/sea/%s/16/64768/39936" % s["v"]).data)
         self.assertEqual(self.c.delete("/api/maps/sea", headers=self.ours).get_json(), {"ok": True, "sea": None})
         self.assertIsNone(self.c.get("/api/maps").get_json()["sea"])
+
+    def test_the_aerial_photos_beside_it(self):
+        a = self.load("aerial", AERIAL, AERIAL_INFO, "", "")["aerial"]
+        j = self.c.get("/api/maps").get_json()
+        self.assertEqual((j["aerial"], j["sea"]), (a, None))
+        self.assertEqual((a["tiles"], a["zmin"], a["zmax"], a["dark"]), (10, 8, 15, None))
+        r = self.c.get("/maps/aerial/%s/have.json" % a["v"])
+        self.assertEqual(sorted(json.loads(r.data)), ["15/506_312", "8/3_2"])
+        self.assertIn("immutable", r.headers["Cache-Control"])
+        r = self.c.get("/maps/aerial/%s/8/253/156" % a["v"])
+        self.assertEqual((r.status_code, r.mimetype, r.data), (200, "image/jpeg", photo(5)))
+        self.assertIn("immutable", r.headers["Cache-Control"])
+        self.assertEqual(self.c.get("/maps/aerial/%s/8/253/156?c=dark" % a["v"]).data, photo(5))     # a photo has one set of colours
+        self.assertEqual(self.c.get("/maps/aerial/%s/8/252/156" % a["v"]).status_code, 404)
+        self.assertEqual(self.c.get("/maps/sea/%s/8/253/156" % a["v"]).status_code, 404)        # each has its own
+        s = self.load()["sea"]                              # the sea floor as well: neither is the other's
+        self.assertEqual(self.c.get("/api/maps").get_json()["aerial"], a)
+        self.assertEqual(self.c.get("/maps/sea/%s/have.json" % a["v"]).headers["Cache-Control"], "no-store")
+        self.assertEqual(self.c.get("/maps/aerial/%s/16/64768/39936" % s["v"]).status_code, 404)
+        self.assertEqual(self.c.delete("/api/maps/aerial", headers=self.ours).get_json(), {"ok": True, "aerial": None})
+        j = self.c.get("/api/maps").get_json()
+        self.assertEqual((j["aerial"], j["sea"]), (None, s))
+        r = self.c.post("/api/maps/aerial/start", json={"files": []}, headers=self.ours)
+        self.assertEqual((r.status_code, r.get_json()["error"]), (400, "There are no aerial photos in that folder"))
+        self.assertEqual(self.c.post("/api/maps/aerial/start", json={"files": listing(AERIAL)}).status_code, 403)
+        for url in ("/maps/topo/%s/have.json" % a["v"], "/maps/topo/%s/8/253/156" % a["v"]):
+            self.assertEqual(self.c.get(url).status_code, 404, url)
+        r = self.c.post("/api/maps/topo/start", json={"files": listing(AERIAL)}, headers=self.ours)
+        self.assertEqual(r.status_code, 404)
 
     def test_only_from_the_panel(self):
         self.load()

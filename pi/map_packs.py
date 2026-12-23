@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-# map_packs.py - the sea-floor map on the Pi: the very files the T-Deck reads from its card (the maps/sea folder Tropo
-# Deck's map builder makes), kept in /var/lib/tropo-pi/maps/sea and given to the panel's maps as pictures (tropo_pi.py
-# serves them, map.js draws them). An update of the Pi leaves them alone.
+# map_packs.py - the T-Deck's maps on the Pi: the very files the T-Deck reads from its card, the sea floor (the card's
+# maps/sea folder) and the aerial photos (maps/aerial), as the T-Deck's map builder makes them. They're kept in
+# /var/lib/tropo-pi/maps/sea and maps/aerial and given to the panel's maps as pictures (tropo_pi.py serves them, map.js
+# draws them). An update of the Pi leaves them alone.
 #
 # A pack is a folder: <z>/<cx>_<cy>.tdp, a file for each block of 64 x 64 Web Mercator tiles (cx = x // 64), info.txt:
-# what it is and whose depths, and names.txt: its names, which aren't in the tiles but written over them by the map
-# itself, sharp at any zoom (one from before that has none, and its names in its tiles); and colours.txt: the other
-# colours the same tiles can be shown in, "Dark" (colours() below; one from before that has none). A file
-# (cheeseoverdose/tropo-deck, main/tiles.c), little endian:
+# what it is and whose it is, and for the sea floor names.txt: its names, which aren't in the tiles but written over
+# them by the map itself, sharp at any zoom (one from before that has none, and its names in its tiles); and
+# colours.txt: the other colours the same tiles can be shown in, "Dark" (colours() below; one from before that has
+# none). A file (cheeseoverdose/tropo-deck, main/tiles.c), little endian:
 #
 #   0    "TDPK", u16 version (1), u8 zoom, u8 the tiles' format, u32 cx, u32 cy
 #   16   8 bytes: the builder's mark of what the block was made from
@@ -46,6 +47,9 @@ NAMES_MAX = 256 << 10       # of names.txt, as on the T-Deck: five hundred names
 COLOURS_MAX = 64 << 10
 NAME = re.compile(r"^(\d{1,2})/(\d{1,7})_(\d{1,7})\.tdp$")
 LOADING = "loading.json"
+# What each kind of pack is called where a load is refused: (none of it in the folder picked, far too many files)
+WORDS = {"sea": ("There's no sea-floor map in that folder", "That's more files than a sea-floor map has"),
+         "aerial": ("There are no aerial photos in that folder", "That's more files than the aerial photos have")}
 
 
 def head(b):
@@ -144,10 +148,11 @@ def _mb(n):
 
 
 class Pack:
-    """One map pack's folder"""
+    """One map pack's folder: the sea floor's, or the aerial photos' (kind: "sea" or "aerial")"""
 
-    def __init__(self, folder):
+    def __init__(self, folder, kind="sea"):
         self.folder = folder
+        self.none, self.many = WORDS[kind]
         self.lock = threading.RLock()       # one hand at a time on the files (tiles are read without it)
         self._known = (None, None)          # the files as they were, and what they came to
         self._looked = None                 # when they were last looked at
@@ -229,7 +234,7 @@ class Pack:
         except OSError:
             return []
         rows = ["".join(c for c in line if c.isprintable()).strip() for line in text.split("\n")]
-        return [t for t in rows if t and not t.startswith("zoom ")][:12]
+        return [t for t in rows if t and not t.startswith(("zoom ", "map builder "))][:12]
 
     def names(self):
         """names.txt as it is, for the page's map (map.js reads it): b"" where there is none, or one of another kind"""
@@ -326,9 +331,9 @@ class Pack:
         """A map about to come: files, [{name ("16/1010_622.tdp"), size, head (its first 32 bytes in hex)}, ...].
         -> {id (put()'s and finish()'s), send: [the names the Pi hasn't got], bytes: how much that is}"""
         if not isinstance(files, list) or not files:
-            raise ValueError("There's no sea-floor map in that folder")
+            raise ValueError(self.none)
         if len(files) > FILES_MAX:
-            raise ValueError("That's more files than a sea-floor map has")
+            raise ValueError(self.many)
         plan = {}
         for f in files:
             name, size, first = str(f.get("name")), f.get("size"), str(f.get("head")).lower()

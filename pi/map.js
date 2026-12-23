@@ -4,8 +4,8 @@
 // them; the phone draws the map, and fetches and reads the files once for both pages. On top: the radio's tracks,
 // waypoints and position; on the APRS page the stations heard, their trails, a tap picking one; and on both the places
 // you have put on the map yourself (hold a spot, or the pin button; a tap on one opens it). Drag to pan, pinch or
-// scroll to zoom, double-tap to zoom in. The button at the top left picks the layer: the topo map, or the sea floor
-// over it (the T-Deck's own map, once it's on the Pi: map_packs.py).
+// scroll to zoom, double-tap to zoom in. The button at the top left picks the layer: the topo map, or over it the sea
+// floor or the aerial photos (the T-Deck's own maps, once they're on the Pi: map_packs.py).
 //
 // The files' formats are the firmware's (cheeseoverdose/tropo, docs/spec/navigate.md 7 and 9): the
 // readers here do what its basemap.c and topo.c do, and tests/test_map_js.py checks them against what the radio's
@@ -423,12 +423,17 @@ function contours(h, side, x0, y0, cell, step, every, skip) {
   return { lines: Float32Array.from(lines), index: Float32Array.from(index) };
 }
 
-// --- The sea floor: the T-Deck's own map (map_packs.py), one for every map on the page. Web Mercator tiles of 256
-// pixels, only where there are depths, with the land in them as the topo map has it; and its names, written over them
-// by the map itself (seaNames) so they're as sharp at any zoom ---
+// --- The T-Deck's own maps (map_packs.py), each one for every map on the page: Web Mercator tiles of 256 pixels,
+// only where the pack has them. The sea floor: only where there are depths, with the land in its tiles as the topo map
+// has it; and its names, written over them by the map itself (seaNames) so they're as sharp at any zoom. The aerial
+// photos: LINZ's, as the T-Deck shows them ---
 const MERC = 40075016.686 / 256;       // meters a pixel at zoom 0, on the equator
 const TILES_KEPT = 140, FETCHES = 6;
 const SEA_CREDIT = "Not for navigation<br>LINZ, DOC CC BY 4.0; NIWA ⓘ";       // as on the T-Deck; info.txt has the rest
+const AERIAL_CREDIT = "Sourced from LINZ. CC BY 4.0 ⓘ";                         // as on the T-Deck, over the photos
+const AERIAL_ABOUT = ["Aerial imagery published by Toitū Te Whenua LINZ as open data (LINZ Basemaps), CC BY 4.0: " +
+  "sourced from LINZ. Packed as the T-Deck's map builder packs it; not endorsed by LINZ.",
+  "The photos were flown in different years: a track, a slip or a building may have changed since."];
 const SEA_DETAIL = 17;                                  // from this zoom in it has tiles only where a survey is that fine
 const SEA_NAMES = 200, ALL_ROCKS = 13;                  // names shown at once; the zoom from which no rock is left out
 // Where a name may go, the best first (main/names.c on the T-Deck has the same): which side of a rock; and in quarters of
@@ -444,8 +449,9 @@ const tileY = (lat, z) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.
 const tileLon = (x, z) => x / Math.pow(2, z) * 360 - 180;
 const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / Math.pow(2, z)))) * 180 / Math.PI;
 
-class SeaFloor {
-  constructor() { this.maps = new Set(); this.dark = false; this.clear(); }
+class Pack {
+  // name: "sea" or "aerial", the Pi's name for it (/api/maps, /maps/<name>/...) and the layer's on a map (layerId)
+  constructor(name) { this.name = name; this.maps = new Set(); this.dark = false; this.keep = TILES_KEPT; this.clear(); }
   clear() {
     this.info = null; this.blocks = new Map(); this.names = [];
     this.forget();
@@ -457,13 +463,14 @@ class SeaFloor {
   setDark(on) { if (on !== this.dark) { this.dark = on; this.forget(); } }
   // What the Pi has now (null: none), and which tiles: asked again after one is loaded or removed
   async read() {
-    const j = await (await fetch("/api/maps", { cache: "no-store" })).json(), info = j.sea && j.sea.v ? j.sea : null;
+    const j = await (await fetch("/api/maps", { cache: "no-store" })).json();
+    const info = j[this.name] && j[this.name].v ? j[this.name] : null, at = "/maps/" + this.name + "/";
     if (info && this.info && info.v === this.info.v) { this.info = info; return; }
-    const have = info ? await (await fetch("/maps/sea/" + info.v + "/have.json")).json() : {};
-    const names = info && info.names ? await (await fetch("/maps/sea/" + info.v + "/names.txt")).text() : "";
+    const have = info ? await (await fetch(at + info.v + "/have.json")).json() : {};
+    const names = info && info.names ? await (await fetch(at + info.v + "/names.txt")).text() : "";
     this.clear();
     for (const k in have) this.blocks.set(k, Uint8Array.from(atob(have[k]), c => c.charCodeAt(0)));
-    this.names = SeaFloor.readNames(names);
+    this.names = Pack.readNames(names);
     this.info = info;
   }
   // names.txt (write_names() in Tropo Deck's tools/mappack/sea.py): a name a line, the most important first, between
@@ -493,17 +500,28 @@ class SeaFloor {
     const b = this.blocks.get(z + "/" + (x >> 6) + "_" + (y >> 6)), i = (y & 63) * 64 + (x & 63);
     return !!b && ((b[i >> 3] >> (i & 7)) & 1) === 1;
   }
-  // The zoom to show at r meters a pixel here: a tile's pixel at least about the screen's own, up to twice that (its
-  // depths' numbers are five pixels wide)
-  zoom(r, lat) { return Math.max(this.info.zmin, Math.min(this.info.zmax, SeaFloor.level(r, lat))); }
+  // The zoom to show at r meters a pixel here. The sea floor: a tile's pixel at least about the screen's own, up to
+  // twice that (its depths' numbers are five pixels wide). The photos: the zoom whose pixel is nearest the screen's real
+  // one (dpr of them to a pixel here, two at the most), so a photo is never enlarged by half again, on a phone either
+  zoom(r, lat, dpr) {
+    const z = this.name !== "aerial" ? Pack.level(r, lat) :
+      Math.round(Math.log2(MERC * Math.cos(lat * Math.PI / 180) * Math.min(Math.max(dpr || 1, 1), 2) / r));
+    return Math.max(this.info.zmin, Math.min(this.info.zmax, z));
+  }
   // The same, however far that is from the zooms there are
   static level(r, lat) { return Math.floor(Math.log2(MERC * Math.cos(lat * Math.PI / 180) / r) + 0.15); }
   // Where a tile lies on the map: its north-west, north-east and south-west corners. It is laid by those three: turned
-  // a degree or two against the grid, and at these zooms its fourth is within a pixel of where that puts it
-  corners(z, x, y) {
-    const n = tileLat(y, z), s = tileLat(y + 1, z), w = tileLon(x, z), e = tileLon(x + 1, z);
-    return [grid(n, w), grid(n, e), grid(s, w)];
+  // a degree or two against the grid, and from zoom 12 in its fourth is within a quarter of a pixel of where that puts it
+  corners(z, x, y) { return Pack.cornersOf(z, x, y, 1); }
+  // And the same of a piece of one: x and y may be parts of a tile, the piece 1/n of it across
+  static cornersOf(z, x, y, n) {
+    const t = tileLat(y, z), s = tileLat(y + 1 / n, z), w = tileLon(x, z), e = tileLon(x + 1 / n, z);
+    return [grid(t, w), grid(t, e), grid(s, w)];
   }
+  // How many pieces across a tile of this zoom is laid in. Further out than zoom 12 the grid bends under a tile, which
+  // is as much as 120 km across at zoom 8: laid whole, its far corner would be five of its pixels out, and a gap or an
+  // overlap would show beside its neighbours. In pieces, each by its own corners, none is a third of a pixel out
+  static pieces(z) { return z >= 12 ? 1 : z >= 10 ? 2 : 4; }
   // Its box on the map's grid, all of it
   box() {
     const [w, s, e, n] = this.info.box, p = [grid(n, w), grid(n, e), grid(s, w), grid(s, e)];
@@ -517,6 +535,7 @@ class SeaFloor {
   }
   // The tiles a map wants, the ones to fetch first at the front: they take the place of what it wanted before
   want(map, keys) {
+    this.keep = Math.max(TILES_KEPT, 2 * keys.length + 20);        // a big screen of photos has more than that in view
     this.queue = this.queue.filter(q => q.map !== map);
     const now = performance.now();
     for (const key of keys) {
@@ -538,16 +557,17 @@ class SeaFloor {
         this.show(); this.fetch();
       };
       im.onload = () => end(true); im.onerror = () => end(false);
-      im.src = "/maps/sea/" + this.info.v + "/" + key + (this.other ? "?c=dark" : "");
+      im.src = "/maps/" + this.name + "/" + this.info.v + "/" + key + (this.other ? "?c=dark" : "");
     }
-    if (this.tiles.size > TILES_KEPT) {
+    if (this.tiles.size > this.keep) {
       const old = [...this.tiles.entries()].filter(e => e[1].img).sort((a, b) => a[1].used - b[1].used);
-      for (const [k] of old.slice(0, this.tiles.size - TILES_KEPT + 20)) this.tiles.delete(k);
+      for (const [k] of old.slice(0, this.tiles.size - this.keep + 20)) this.tiles.delete(k);
     }
   }
-  show() { for (const m of this.maps) if (m.seaOn) { m.dirty = true; m.kick(); } }
+  show() { for (const m of this.maps) if (m.layerId === this.name) { m.dirty = true; m.kick(); } }
 }
-const SEA = new SeaFloor();
+class SeaFloor extends Pack { constructor() { super("sea"); } }
+const SEA = new SeaFloor(), AERIAL = new Pack("aerial"), PACKS = { sea: SEA, aerial: AERIAL };
 
 // --- The map ---
 const COL = {
@@ -586,7 +606,8 @@ const contourEvery = r => r <= 8 ? 20 : r <= 16 ? 50 : r <= 32 ? 100 : r <= 64 ?
 class TropoMap {
   // opts: onNoFix() (the ◎ button with nothing to show), onPick(id or null) (a tap on a station, or off them),
   // onNoSea() (the sea floor picked with none on the Pi), onOldSea() (its dark colours picked, and the map on the Pi
-  // is from before it had any), onPlace(id) (a tap on a place of your own), onHold({lat, lon})
+  // is from before it had any), onNoAerial() (the aerial photos picked with none on the Pi),
+  // onPlace(id) (a tap on a place of your own), onHold({lat, lon})
   // (a spot held, or clicked with the other mouse button), onAim() (the pin button: with it the map has that button),
   // key (where the view is kept between visits), bounds ([x0, y0, x1, y1]: where its middle may go)
   constructor(el, opts = {}) {
@@ -629,8 +650,8 @@ class TropoMap {
 
   // The two files: the basemap first (the map is there at once), then the height map's 6 MB (the contour lines)
   async load(baseUrl, topoUrl) {
-    SEA.maps.add(this);
-    TropoMap.sea().catch(() => { /* a map without its button */ });
+    for (const k in PACKS) PACKS[k].maps.add(this);
+    TropoMap.packs().catch(() => { /* a map without its button */ });
     this.say("Loading the map…");
     try {
       this.base = await once("base " + baseUrl, async () => readBasemap(await (await this.fetchOk(baseUrl)).arrayBuffer()));
@@ -655,17 +676,19 @@ class TropoMap {
   }
   say(t) { this.note.textContent = t; this.note.hidden = !t; }
 
-  // --- The layers: the topo map, and the sea floor over it ---
-  // The button says which is showing; its menu has them all, the sea floor too while the Pi has none (picking it then
-  // says how to load one)
+  // --- The layers: the topo map, and over it the sea floor (in either of its colours) or the aerial photos ---
+  // The button says which is showing; its menu has them all, those the Pi hasn't got too (picking one then says how to
+  // load it)
   drawLayers() {
-    const rows = [["topo", "Topo map", "Contours, tracks and huts", !this.seaOn],
-      ["sea", "Sea floor", SEA.info ? "Depths, reefs and bays" : "Not on the Pi yet: tap to load it", this.seaOn && !SEA.other]];
+    const no = "Not on the Pi yet: tap to load ";
+    const rows = [["topo", "Topo map", "Contours, tracks and huts", !this.pack],
+      ["sea", "Sea floor", SEA.info ? "Depths, reefs and bays" : no + "it", this.seaOn && !SEA.other]];
     // the same map in its other colours, where it has any; a map from before it had them says so (picking it then
     // says what to do)
     if (SEA.info && SEA.info.dark) rows.push(["dark", "Sea floor: " + SEA.info.dark.title.toLowerCase(),
       "Black water, bright lines", this.seaOn && !!SEA.other]);
     else if (SEA.info) rows.push(["dark", "Sea floor: dark", "Not in this map: it needs a newer one", false]);
+    rows.push(["aerial", "Aerial photos", AERIAL.info ? "The land from the air" : no + "them", this.pack === AERIAL]);
     const name = rows.find(r => r[3])[1];
     this.layer.querySelector("span").textContent = name;
     this.layer.setAttribute("aria-label", "Map layer: " + name);
@@ -679,97 +702,113 @@ class TropoMap {
     }
   }
   openLayers(open) { this.menu.hidden = !open; this.layer.setAttribute("aria-expanded", open ? "true" : "false"); }
-  // What the Pi has of the sea floor (again: after one is loaded or removed): every map on the page shows it if it did
-  // last time on this device
-  static async sea() {
-    await SEA.read();
-    let on = false, dark = false;
-    try { on = localStorage.getItem("tmap.sea") === "1"; dark = localStorage.getItem("tmap.dark") === "1"; } catch (e) { /* no storage here */ }
+  // What the Pi has of the T-Deck's maps (again: after one is loaded or removed): every map on the page shows the layer
+  // it did last time on this device, if the Pi still has it
+  static async packs() {
+    await Promise.all(Object.values(PACKS).map(p => p.read()));
+    let on = false, dark = false, air = false;
+    try {
+      on = localStorage.getItem("tmap.sea") === "1"; dark = localStorage.getItem("tmap.dark") === "1";
+      air = localStorage.getItem("tmap.aerial") === "1";
+    } catch (e) { /* no storage here */ }
     SEA.setDark(dark);
-    for (const m of SEA.maps) m.setSea(on && !!SEA.info);
-    return SEA.info;
+    for (const m of SEA.maps) m.setLayer(air ? "aerial" : on ? "sea" : "topo");
+    return { sea: SEA.info, aerial: AERIAL.info };
   }
-  setSea(on) {
-    const about = this.el.querySelector(".tm-sea"), I = SEA.info;
-    this.el.classList.toggle("tm-light", on && !SEA.other);
-    this.credit.innerHTML = on ? SEA_CREDIT : CREDIT;
-    about.hidden = !on; about.textContent = "";
-    if (on) for (const [i, t] of ["The sea floor"].concat(I.lines).entries()) {
+  static async sea() { return (await TropoMap.packs()).sea; }
+  // The layer showing: "topo", or "sea" (in the colours picked: SEA.setDark()) or "aerial" while the Pi has that one
+  setLayer(id) {
+    const P = PACKS[id] && PACKS[id].info ? PACKS[id] : null, sea = P === SEA, about = this.el.querySelector(".tm-sea");
+    this.el.classList.toggle("tm-light", sea && !SEA.other);
+    this.credit.innerHTML = sea ? SEA_CREDIT : P ? AERIAL_CREDIT : CREDIT;
+    about.hidden = !P; about.textContent = "";
+    const lines = P ? [sea ? "The sea floor" : "Aerial photos"].concat(P.info.lines, sea ? [] : AERIAL_ABOUT) : [];
+    for (const [i, t] of lines.entries()) {
       const p = document.createElement("p"), q = p.appendChild(document.createElement(i ? "span" : "b"));
       q.textContent = t;
       about.appendChild(p);
     }
-    this.seaOn = on; this.c = on && !SEA.other ? LIGHT : COL;         // under the dark sea floor, the page's own dark map
+    this.layerId = P ? id : "topo"; this.pack = P; this.seaOn = sea;
+    this.c = sea && !SEA.other ? LIGHT : COL;         // under the dark sea floor and round the photos, the page's own dark map
     this.drawLayers();
     this.flush();
   }
-  // A layer picked, for every map on the page. The sea floor with none of it in view, or it a speck on the whole
-  // island: the map goes to it
+  // A layer picked, for every map on the page. The sea floor or the photos with none of them in view, or the whole a
+  // speck on the screen: the map goes to them
   pickLayer(id) {
-    const on = id === "sea" || id === "dark";
+    const on = id === "sea" || id === "dark", air = id === "aerial", P = on ? SEA : air ? AERIAL : null;
     this.openLayers(false);
     if (on && !SEA.info) { if (this.opts.onNoSea) this.opts.onNoSea(); return; }
     if (id === "dark" && !SEA.info.dark) { if (this.opts.onOldSea) this.opts.onOldSea(); return; }
+    if (air && !AERIAL.info) { if (this.opts.onNoAerial) this.opts.onNoAerial(); return; }
     try {
       localStorage.setItem("tmap.sea", on ? "1" : "0");
+      localStorage.setItem("tmap.aerial", air ? "1" : "0");
       if (on) localStorage.setItem("tmap.dark", id === "dark" ? "1" : "0");
     } catch (e) { /* no storage here */ }
     if (on) SEA.setDark(id === "dark");
-    for (const m of SEA.maps) m.setSea(on);
-    if (!on) return;
-    const b = SEA.box(), r = this.view.r, big = (b[2] - b[0]) / r > this.w / 3 || (b[3] - b[1]) / r > this.h / 3;
-    const here = this.seaWanted();
-    if (!big || !(here.want.length + here.under.length)) this.fitBox(...b, 400);
+    for (const m of SEA.maps) m.setLayer(P ? P.name : "topo");
+    if (!P) return;
+    const b = P.box(), r = this.view.r, big = (b[2] - b[0]) / r > this.w / 3 || (b[3] - b[1]) / r > this.h / 3;
+    const here = this.wanted();
+    if (!big || !(here.want.length + here.under.length)) this.fitBox(...b, on ? 400 : 4000);
   }
-  // Its tiles in view, the middle ones first: {z, want: [[x, y], ...], under: [[x, y, d], ...]}. under: where it has none
-  // at a zoom that only has them where a survey is fine enough, the tile d zooms further out that covers the place
-  seaWanted() {
-    const v = this.view, W = this.w, H = this.h;
+  // The showing pack's tiles in view, the middle ones first: {z, want: [[x, y], ...], under: [[x, y, d], ...]}. under:
+  // where the sea floor has none at a zoom that only has them where a survey is fine enough, the tile d zooms further
+  // out that covers the place
+  wanted() {
+    const P = this.pack, v = this.view, W = this.w, H = this.h;
     const at = [[0, 0], [W, 0], [0, H], [W, H]].map(p => ungrid(this.mx(p[0]), this.my(p[1])));
-    const mid = ungrid(v.x, v.y), z = SEA.zoom(v.r, mid[0]), want = [], under = [];
+    const mid = ungrid(v.x, v.y), z = P.zoom(v.r, mid[0], this.dpr), want = [], under = [];
     const xs = at.map(p => tileX(p[1], z)), ys = at.map(p => tileY(p[0], z));
     const cx = tileX(mid[1], z) - 0.5, cy = tileY(mid[0], z) - 0.5;
     for (let y = Math.floor(Math.min(...ys)); y <= Math.floor(Math.max(...ys)); y++)
       for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) {
-        if (SEA.has(z, x, y)) { want.push([x, y]); continue; }
+        if (P.has(z, x, y)) { want.push([x, y]); continue; }
+        if (P !== SEA) continue;
         for (let d = 1; d <= z - SEA_DETAIL + 1; d++) if (SEA.has(z - d, x >> d, y >> d)) { under.push([x, y, d]); break; }
       }
     want.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
     return { z, want, under };
   }
-  drawSea() {
-    const { z, want, under } = this.seaWanted();
-    this.seaZ = z;
+  seaWanted() { return this.wanted(); }
+  drawPack() {
+    const P = this.pack, { z, want, under } = this.wanted();
+    if (this.seaOn) this.seaZ = z;
     const keys = new Set();
     for (const [x, y, d] of under) {
-      const t = SEA.tile(z - d, x >> d, y >> d), n = 1 << d;
+      const t = P.tile(z - d, x >> d, y >> d), n = 1 << d;
       if (t) this.lay(t.img, (x % n) * 256 / n, (y % n) * 256 / n, 256 / n, z, x, y);
       keys.add((z - d) + "/" + (x >> d) + "/" + (y >> d));
     }
     for (const [x, y] of want) {
-      let t = SEA.tile(z, x, y);
+      let t = P.tile(z, x, y);
       if (t) { this.lay(t.img, 0, 0, 256, z, x, y); continue; }
       // Not here yet: its part of a tile further out stands in
-      for (let d = 1; d <= 5 && z - d >= SEA.info.zmin; d++) {
-        t = SEA.tile(z - d, x >> d, y >> d);
+      for (let d = 1; d <= 5 && z - d >= P.info.zmin; d++) {
+        t = P.tile(z - d, x >> d, y >> d);
         if (!t) continue;
         const n = 1 << d;
         this.lay(t.img, (x % n) * 256 / n, (y % n) * 256 / n, 256 / n, z, x, y);
         break;
       }
     }
-    SEA.want(this, want.map(([x, y]) => z + "/" + x + "/" + y).concat([...keys]));
+    P.want(this, want.map(([x, y]) => z + "/" + x + "/" + y).concat([...keys]));
   }
-  // A square of a picture on a tile's place: by its corners, and half a pixel over on each side, so no line shows
-  // between two
+  // A square of a picture (side pixels of it from sx, sy) on a tile's place: by its corners, and half a pixel over on
+  // each side, so no line shows between two. A tile of a zoom far out goes in pieces (Pack.pieces)
   lay(img, sx, sy, side, z, x, y) {
     const v = this.view, k = this.dpr / v.r, ox = this.w / 2 * this.dpr, oy = this.h / 2 * this.dpr;
-    const [nw, ne, sw] = SEA.corners(z, x, y).map(p => [(p[0] - v.x) * k + ox, (v.y - p[1]) * k + oy]);
-    const a = (ne[0] - nw[0]) / 256, b = (ne[1] - nw[1]) / 256, c = (sw[0] - nw[0]) / 256, d = (sw[1] - nw[1]) / 256;
-    const o = 0.5 / Math.hypot(a, b);
-    this.ctx.setTransform(a, b, c, d, nw[0], nw[1]);
+    const n = Pack.pieces(z), S = 256 / n, part = side / n;
     this.ctx.imageSmoothingQuality = "high";
-    this.ctx.drawImage(img, sx, sy, side, side, -o, -o, 256 + 2 * o, 256 + 2 * o);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const [nw, ne, sw] = Pack.cornersOf(z, x + i / n, y + j / n, n)
+        .map(p => [(p[0] - v.x) * k + ox, (v.y - p[1]) * k + oy]);
+      const a = (ne[0] - nw[0]) / S, b = (ne[1] - nw[1]) / S, c = (sw[0] - nw[0]) / S, d = (sw[1] - nw[1]) / S;
+      const o = 0.5 / Math.hypot(a, b);
+      this.ctx.setTransform(a, b, c, d, nw[0], nw[1]);
+      this.ctx.drawImage(img, sx + i * part, sy + j * part, part, part, -o, -o, S + 2 * o, S + 2 * o);
+    }
   }
   // The sea floor covers this place of the map's own (a town, a peak): its tile has the name already
   underSea(p) {
@@ -941,13 +980,13 @@ class TropoMap {
       }
       this.work(z, want);
     }
-    if (this.seaOn) this.drawSea();
+    if (this.pack) this.drawPack();
     // The radio's tracks and the stations' trails, then the map's marks and names over them (the stations' and the
     // waypoints' first), then the waypoints, the stations and the radio's position on top
     ctx.setTransform(d, 0, 0, d, 0, 0);
     this.tracks();
     this.trails();
-    if (this.base || this.over.stations.length || this.seaOn) this.marks();
+    if (this.base || this.over.stations.length || this.pack) this.marks();
     this.pins();
     if (this.aim) this.cross();
     this.scale();
@@ -1020,8 +1059,8 @@ class TropoMap {
     const outline = rings.filter(g => g.outline);
     if (outline.length) { ctx.fillStyle = this.c.land; ctx.fill(ringPath(outline), "nonzero"); }
     if (rings.length) { ctx.fillStyle = this.c.water; ctx.fill(ringPath(rings), "evenodd"); }
-    // The contour lines, over the land and under everything else
-    const every = this.topo ? contourEvery(r) : 0;
+    // The contour lines, over the land and under everything else (not under the photos, which cover them)
+    const every = this.topo && this.layerId !== "aerial" ? contourEvery(r) : 0;
     if (every) this.contourTile(ctx, box, r, every);
     // The lines
     const stroke = (kinds, maxCls, color, width, dash, cap) => {
@@ -1193,8 +1232,8 @@ class TropoMap {
       }
     }
     place();
-    // The spot heights where theirs fit: a dot and the height beside it, dim
-    if (mc >= 2) {
+    // The spot heights where theirs fit: a dot and the height beside it, dim (not over the photos: too much there)
+    if (mc >= 2 && this.layerId !== "aerial") {
       const font = "10px system-ui, sans-serif";
       ctx.font = font;
       for (const sp of B.spots) {
@@ -1473,7 +1512,8 @@ class TropoMap {
     ctx.font = "600 11px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = this.c.halo;
     const txt = m >= 1000 ? m / 1000 + " km" : m + " m";
     ctx.strokeText(txt, x, y - 6); ctx.fillStyle = this.c.text; ctx.fillText(txt, x, y - 6);
-    const every = this.topo ? contourEvery(Math.pow(2, Math.round(Math.log2(r / RES0))) * RES0) : 0;
+    const lines = this.topo && this.layerId !== "aerial";      // (none under the photos)
+    const every = lines ? contourEvery(Math.pow(2, Math.round(Math.log2(r / RES0))) * RES0) : 0;
     if (every || this.seaOn) {
       const c = this.seaOn ? "depths in metres" : "contours every " + every + " m";
       const at = x + ctx.measureText(txt).width + 8;
@@ -1610,9 +1650,10 @@ class TropoMap {
   }
 }
 
-TropoMap.prototype.c = COL; TropoMap.prototype.seaOn = false;      // a map's colours, and its sea floor off: until setSea()
-TropoMap.lib = { grid, ungrid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY, SeaFloor, SEA, tileX, tileY,
-  tileLon, tileLat, PLACE };
+// A map's colours and its layer, the topo map, until setLayer()
+Object.assign(TropoMap.prototype, { c: COL, layerId: "topo", pack: null, seaOn: false });
+TropoMap.lib = { grid, ungrid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY, Pack, SeaFloor, SEA, AERIAL,
+  PACKS, tileX, tileY, tileLon, tileLat, PLACE };
 root.TropoMap = TropoMap;
 if (typeof module !== "undefined") module.exports = TropoMap;
 })(typeof window !== "undefined" ? window : globalThis);

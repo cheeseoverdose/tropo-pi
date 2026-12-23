@@ -10,8 +10,8 @@
 #   Pictures  every SSTV picture sent (SENT) and heard on the radio (HEARD, sstv_rx.py), in colour, live while one
 #             comes in; Send a picture: a photo or a test pattern as an SSTV picture with your callsign
 #   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
-#             (radio_link.py, gps_store.py): each day's walk, GPX files to download; the sea floor under its map
-#             (map_packs.py), and the points of interest you put on it yourself (places_store.py)
+#             (radio_link.py, gps_store.py): each day's walk, GPX files to download; the sea floor and the aerial
+#             photos under its map (map_packs.py), and the points of interest you put on it yourself (places_store.py)
 #   More      NZART's repeater maps and band plan; packet radio (a terminal for BBSs, nodes and other stations, your
 #             own mailbox others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS
 #             TNC); the weather station (the Kestrel bridge: what the DROP reads, start and stop it); the radio's
@@ -1577,65 +1577,73 @@ def map_file(name):
     return send_from_directory(MAPS, name, mimetype="application/octet-stream", max_age=0)
 
 
-# The sea floor under both maps: the T-Deck's own map (its card's maps/sea folder, map_packs.py), kept with what the Pi
-# keeps, so an update leaves it alone. The page loads it from a computer with that card in it
+# The T-Deck's own maps over both maps here: the sea floor and the aerial photos (its card's maps/sea and maps/aerial
+# folders, map_packs.py), kept with what the Pi keeps, so an update leaves them alone. The page loads each from a
+# computer with that card in it
 SEA = map_packs.Pack(os.path.join(DATA, "maps", "sea"))
+AERIAL = map_packs.Pack(os.path.join(DATA, "maps", "aerial"), "aerial")
 
 
-def _kept(r, v):
-    """An answer about version v of the sea floor: a browser may keep it for good, when that's the one here"""
-    r.headers["Cache-Control"] = "max-age=31536000, immutable" if v == SEA.version() else "no-store"
+def _pack(name):
+    """The pack a page names, "sea" or "aerial" (looked up at each call: a test puts its own in their places)"""
+    return AERIAL if name == "aerial" else SEA
+
+
+def _kept(r, v, name="sea"):
+    """An answer about version v of a pack: a browser may keep it for good, when that's the one here"""
+    r.headers["Cache-Control"] = "max-age=31536000, immutable" if v == _pack(name).version() else "no-store"
     return r
 
 
 @app.route("/api/maps")
 def api_maps():
-    return ok(sea=SEA.info(), read_only=card_read_only())
+    return ok(sea=SEA.info(), aerial=AERIAL.info(), read_only=card_read_only())
 
 
-@app.route("/maps/sea/<v>/have.json")
-def sea_have(v):
-    return _kept(jsonify(SEA.have()), v)
+@app.route("/maps/<any(sea, aerial):name>/<v>/have.json")
+def pack_have(name, v):
+    return _kept(jsonify(_pack(name).have()), v, name)
 
 
-@app.route("/maps/sea/<v>/names.txt")
-def sea_names(v):
-    return _kept(Response(SEA.names(), mimetype="text/plain"), v)
+@app.route("/maps/<any(sea, aerial):name>/<v>/names.txt")
+def pack_names(name, v):
+    return _kept(Response(_pack(name).names(), mimetype="text/plain"), v, name)
 
 
-@app.route("/maps/sea/<v>/<int:z>/<int:x>/<int:y>")
-def sea_tile(v, z, x, y):
-    t = SEA.tile(z, x, y, request.args.get("c") == "dark")
+@app.route("/maps/<any(sea, aerial):name>/<v>/<int:z>/<int:x>/<int:y>")
+def pack_tile(name, v, z, x, y):
+    t = _pack(name).tile(z, x, y, request.args.get("c") == "dark")
     if t is None:
         abort(404)
-    return _kept(Response(t[1], mimetype=t[0]), v)
+    return _kept(Response(t[1], mimetype=t[0]), v, name)
 
 
-@app.route("/api/maps/sea/start", methods=["POST"])
-def api_sea_start():
+@app.route("/api/maps/<any(sea, aerial):name>/start", methods=["POST"])
+def api_pack_start(name):
     if card_read_only():
         raise ValueError("The Pi's SD card is read-only: a map would be gone at the next restart. Undo that first "
                          "(the README says how)")
-    return ok(**SEA.start((request.get_json(force=True) or {}).get("files")))
+    return ok(**_pack(name).start((request.get_json(force=True) or {}).get("files")))
 
 
-@app.route("/api/maps/sea/file", methods=["PUT"])
-def api_sea_file():
+@app.route("/api/maps/<any(sea, aerial):name>/file", methods=["PUT"])
+def api_pack_file(name):
     """A piece of one of its files, as it is: ?id= start()'s, &name= the file, &at= the byte it goes on from"""
     a = request.args
-    return ok(**SEA.put(a.get("id", ""), a.get("name", ""), int(a.get("at") or 0), request.get_data(cache=False)))
+    return ok(**_pack(name).put(a.get("id", ""), a.get("name", ""), int(a.get("at") or 0),
+                                request.get_data(cache=False)))
 
 
-@app.route("/api/maps/sea/finish", methods=["POST"])
-def api_sea_finish():
+@app.route("/api/maps/<any(sea, aerial):name>/finish", methods=["POST"])
+def api_pack_finish(name):
     j = request.get_json(force=True) or {}
-    return ok(sea=SEA.finish(str(j.get("id") or ""), j.get("info"), j.get("names"), j.get("colours")))
+    return ok(**{name: _pack(name).finish(str(j.get("id") or ""), j.get("info"), j.get("names"), j.get("colours"))})
 
 
-@app.route("/api/maps/sea", methods=["DELETE"])
-def api_sea_remove():
-    SEA.remove()
-    return ok(sea=None)
+@app.route("/api/maps/<any(sea, aerial):name>", methods=["DELETE"])
+def api_pack_remove(name):
+    _pack(name).remove()
+    return ok(**{name: None})
 
 
 @app.route("/manifest.json")

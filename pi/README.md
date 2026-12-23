@@ -19,8 +19,8 @@ the shack does it all beside your station's other programs: see
   North Island (contour lines, DOC tracks and huts, peaks, rivers, towns),
   with its height profile, and GPX files for any maps app. Days you delete
   go from the Pi and from the radio's own track log. The radio's GPS also
-  sets the Pi's clock. The sea-floor map made for the T-Deck goes over the
-  same map, once it's loaded from the T-Deck's card.
+  sets the Pi's clock. The sea-floor map and the aerial photos made for the
+  T-Deck go over the same map, once they're loaded from the T-Deck's card.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable. The radio shows it on
   Home and in Tools > Weather and, if you choose, sends it in your APRS
@@ -394,8 +394,9 @@ or use **+** and **−** to zoom (or the scroll wheel on a laptop), and
 double-tap to zoom in. **◎** goes close in to where the radio is (with no
 position yet, to the day's walk); **⤢** fills the screen with the map, and
 **✕** brings it back. The button at the top left says which layer is showing:
-tap it to pick **Topo map** or **Sea floor** (below). The APRS map has the same
-button and shows the same layer, and each phone or computer keeps its own.
+tap it to pick **Topo map**, **Sea floor** or **Aerial photos** (below). The
+APRS map has the same button and shows the same layer, and each phone or
+computer keeps its own.
 
 Contour lines come in as you zoom in: every 200 m, then 100, 50 and 20 m,
 with every fifth line darker; the scale in the corner says which. Close in,
@@ -459,11 +460,48 @@ The files are kept in `/var/lib/tropo-pi/maps/sea`, laid out as on the card
 (`map_packs.py` has the format), so copying the card's `maps/sea` folder there
 by hand does the same.
 
+### The aerial photos
+
+The aerial photos the T-Deck's map builder puts on its card (LINZ's imagery,
+the card's `maps/aerial` folder) work here too, as the **Aerial photos** layer
+of both maps. They are the same files, loaded the same way:
+
+1. On a computer with the T-Deck's card in it, on the same network as the Pi
+   (or on the Pi's own Wi-Fi), open the panel's **GPS** page.
+2. Open **Aerial photos** and press **Load**. On the card, open **maps** and
+   pick the **aerial** folder (or **maps** itself: only the photos are sent).
+3. Wait. The North Island to zoom 15 is 3 to 5 GB, which is half an hour or
+   more over the Pi's Wi-Fi: leave the page open and the computer awake. The
+   card says how far it has got and about how long is left.
+
+The Pi's card needs that much room, and 300 MB left over: the load says so
+before it starts if there isn't. If the Wi-Fi drops, the load waits and goes
+on; if the page is closed or the computer sleeps, pick the same folder again
+and only the files that are missing are sent. When the builder has made more
+(a closer zoom, or the photos again without the open sea), **Load newer** sends
+the files that changed. A zoom the builder hasn't finished (a folder named
+like `16.part`) is left on the card until it is whole. **Remove** takes the
+photos off the Pi, not off the card, and an update of the Pi leaves them alone.
+
+With the photos on, your walk, the radio's waypoints and position, your points
+of interest and the APRS stations are drawn over them as on the topo map, with
+the names of the towns, peaks and huts; the contour lines, the tracks' own
+lines and the spot heights are not. Where there is no photo (the open sea, the
+South Island) the Pi's own map shows. Close in, the photos are enlarged past
+their last zoom. They were flown in different years: a track, a slip or a
+building may have changed since. Tap the credit in the map's corner for whose
+they are (sourced from LINZ, CC BY 4.0).
+
+The files are kept in `/var/lib/tropo-pi/maps/aerial`, laid out as on the card,
+so copying the card's `maps/aerial` folder there by hand (a USB card reader in
+the Pi is much the fastest) does the same.
+
 ### Points of interest
 
 Your own marks on the map: a fishing spot, a dive site, a rock, an anchorage, a
 camp, a hazard, or just a spot. They show on the GPS map and the APRS map, over
-the topo map and both sea floors, each with its name beside it.
+the topo map, both sea floors and the aerial photos, each with its name beside
+it.
 
 - **Add one:** hold a finger still on the spot for a moment (on a computer,
   click it with the other mouse button). Give it a name, pick what it is, add
