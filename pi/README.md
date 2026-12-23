@@ -431,8 +431,17 @@ pick the same folder again: only the files that are missing are sent. The same
 goes for a newer map, whose files take the old one's place. **Remove** takes it
 off the Pi, not off the card. An update of the Pi leaves it alone.
 
+A map from Tropo Deck's builder of 24 December 2026 (the afternoon) or later
+has a second set of colours (`colours.txt`, among its files), and then the
+button has a third layer, **Sea floor: dark**: black water, bright blue
+contours, the shallows blue, the land dark and the names white, as on a
+plotter. It is the same map, and nothing more is loaded for it. Zoomed right in
+(a metre a pixel) the map has tiles only where a survey is that fine, and shows
+the zoom before it, magnified, everywhere else.
+
 Depths are in metres below chart datum. Outside the tiles that have depths the
-Pi's own map shows, in light colours while the sea floor is on. It is **not for
+Pi's own map shows, in light colours while the sea floor is on (and its own dark
+ones under the dark sea floor). It is **not for
 navigation**: carry the chart. Tap the credit in the map's corner for whose
 depths they are and which closed areas are drawn.
 

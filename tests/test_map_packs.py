@@ -61,6 +61,12 @@ NAMES = ("# names 1\n-36.700000\t175.850000\tx\t0\t11\t22\tA Reserve:|no fishing
          "-36.720000\t175.900000\tp\t0\t12\t22\tNever Fail Rock\n-36.740000\t175.950000\tW\t1\t13\t13\tT\u016bhua Bay\n")
 
 
+# The other colours a map can be shown in (tropo-deck, tools/mappack/sea.py, write_colours): the sea becomes black, white
+# stays, red (one of the sea floor's own here) becomes a bright blue; the rest go by how dark they are
+DARK = ("# colours 1\nDark\nsea\tcee4f2\t000000\nland\t3a280c\tffffff\nname\tffffff\t000000\nwater\t8ccbff\nclosed\tff6a6a\n"
+        "c\tf800\t45bf\n")
+
+
 def listing(files):
     return [{"name": n, "size": len(b), "head": b[:32].hex()} for n, b in files.items()]
 
@@ -72,14 +78,14 @@ class TestPack(unittest.TestCase):
         self.dir = os.path.join(tmp.name, "maps", "sea")
         self.p = map_packs.Pack(self.dir)
 
-    def put(self, files, piece=5000, info=INFO, names=""):
+    def put(self, files, piece=5000, info=INFO, names="", other=""):
         j = self.p.start(listing(files))
         for name in j["send"]:
             at, done = 0, False
             while not done:
                 r = self.p.put(j["id"], name, at, files[name][at:at + piece])
                 at, done = r["at"], r["done"]
-        return j, self.p.finish(j["id"], info, names)
+        return j, self.p.finish(j["id"], info, names, other)
 
     def write(self, name, data):
         os.makedirs(os.path.dirname(os.path.join(self.dir, name)), exist_ok=True)
@@ -124,6 +130,31 @@ class TestPack(unittest.TestCase):
         for z, x, y in ((16, 64769, 39936), (16, 64790, 40001), (16, 1, 1), (15, 32384, 19969), (14, 16192, 9984),
                         (16, 65536, 0), (99, 0, 0), (16, -1, 5)):
             self.assertIsNone(self.p.tile(z, x, y), (z, x, y))
+
+    def test_other_colours(self):
+        old = self.put(SEA, names=NAMES)[1]                 # a map from before it had any: its own, whatever is asked
+        self.assertIsNone(old["dark"])
+        plain = self.p.tile(16, 64831, 39999)
+        self.assertEqual(self.p.tile(16, 64831, 39999, dark=True), plain)
+        new = self.put(SEA, names=NAMES, other=DARK)[1]
+        self.assertEqual(new["dark"], {"title": "Dark", "ink": "#ffffff", "halo": "#000000", "water": "#8ccbff",
+                                       "closed": "#ff6a6a"})
+        self.assertNotEqual(new["v"], old["v"])             # so a browser asks again
+        self.assertEqual(self.p.tile(16, 64831, 39999), plain)
+        im = Image.open(io.BytesIO(self.p.tile(16, 64831, 39999, dark=True)[1]))
+        self.assertEqual(im.tobytes(), pixels(2))           # the same pixels, in other colours
+        pal = [tuple(im.getpalette()[3 * i:3 * i + 3]) for i in range(len(COLOURS))]
+        self.assertEqual(pal[5], (0, 0, 0))                 # the topo map's sea
+        self.assertEqual(pal[2], (66, 182, 255))            # one of the sea floor's own, as the list has it
+        self.assertEqual((pal[1], pal[0]), ((58, 40, 12), (255, 255, 255)))    # the topo map's paper, and its ink
+        self.assertTrue(pal[1] < pal[4] < pal[3] < pal[0] or pal[1][0] < pal[3][0] < pal[0][0], pal)     # by how dark
+        self.assertIsNone(self.put(SEA, names=NAMES)[1]["dark"])               # and an older map's go again
+        self.assertNotIn("colours.txt", os.listdir(self.dir))
+        for bad in ("# colours 2\nDark\n", "# colours 1\nDark\nsea\tcee4f2\t000000\n", DARK.replace("f800\t45bf", "f800\txyz"),
+                    DARK.replace("ff6a6a", "ff6a")):
+            self.write("colours.txt", bad.encode())
+            self.assertIsNone(self.p.info()["dark"], bad)
+            self.assertEqual(self.p.tile(16, 64831, 39999, dark=True), plain)
 
     def test_names(self):
         old = self.put(SEA)[1]                              # a map from before they were beside the tiles: none
@@ -283,7 +314,7 @@ class TestPages(unittest.TestCase):
                 r = self.c.put("/api/maps/sea/file", query_string={"id": j["id"], "name": n, "at": at},
                                data=SEA[n][at:at + 30000], headers=self.ours)
                 self.assertEqual((r.status_code, r.get_json()["at"]), (200, min(at + 30000, len(SEA[n]))))
-        return self.c.post("/api/maps/sea/finish", json={"id": j["id"], "info": INFO, "names": NAMES},
+        return self.c.post("/api/maps/sea/finish", json={"id": j["id"], "info": INFO, "names": NAMES, "colours": DARK},
                            headers=self.ours).get_json()
 
     def test_load_and_show(self):
@@ -303,6 +334,10 @@ class TestPages(unittest.TestCase):
         r = self.c.get("/maps/sea/00000000/16/64768/39936")         # a page from before a newer map: not kept
         self.assertEqual((r.status_code, r.headers["Cache-Control"]), (200, "no-store"))
         self.assertEqual(self.c.get("/maps/sea/%s/16/1/1" % s["v"]).status_code, 404)
+        dark = self.c.get("/maps/sea/%s/16/64768/39936?c=dark" % s["v"])       # the same tile in the map's other colours
+        self.assertEqual((dark.status_code, dark.data[:4], s["dark"]["title"]), (200, b"\x89PNG", "Dark"))
+        self.assertNotEqual(dark.data, r.data if r.status_code == 200 else b"")
+        self.assertNotEqual(dark.data, self.c.get("/maps/sea/%s/16/64768/39936" % s["v"]).data)
         self.assertEqual(self.c.delete("/api/maps/sea", headers=self.ours).get_json(), {"ok": True, "sea": None})
         self.assertIsNone(self.c.get("/api/maps").get_json()["sea"])
 

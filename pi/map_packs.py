@@ -5,7 +5,8 @@
 #
 # A pack is a folder: <z>/<cx>_<cy>.tdp, a file for each block of 64 x 64 Web Mercator tiles (cx = x // 64), info.txt:
 # what it is and whose depths, and names.txt: its names, which aren't in the tiles but written over them by the map
-# itself, sharp at any zoom (one from before that has none, and its names in its tiles). A file
+# itself, sharp at any zoom (one from before that has none, and its names in its tiles); and colours.txt: the other
+# colours the same tiles can be shown in, "Dark" (colours() below; one from before that has none). A file
 # (cheeseoverdose/tropo-deck, main/tiles.c), little endian:
 #
 #   0    "TDPK", u16 version (1), u8 zoom, u8 the tiles' format, u32 cx, u32 cy
@@ -17,7 +18,7 @@
 #
 # It comes from a computer's browser, with the T-Deck's card in the computer, a piece at a time, so a dropped Wi-Fi
 # costs one piece: start() says which of its files the Pi hasn't got, put() takes them and keeps a file only when its
-# CRC is right, finish() drops the files the new map hasn't and writes info.txt and names.txt. A load that was cut short
+# CRC is right, finish() drops the files the new map hasn't and writes info.txt, names.txt and colours.txt. A load that was cut short
 # carries on when the same folder is picked again. Copying the folder there by hand does as well.
 
 import base64
@@ -42,6 +43,7 @@ PIECE_MAX = 8 << 20         # the most put() takes at once (the page sends 2 MB)
 FILES_MAX = 3000
 KEEP_FREE = 300 << 20       # room left on the Pi's card for everything else
 NAMES_MAX = 256 << 10       # of names.txt, as on the T-Deck: five hundred names are 35 KB
+COLOURS_MAX = 64 << 10
 NAME = re.compile(r"^(\d{1,2})/(\d{1,7})_(\d{1,7})\.tdp$")
 LOADING = "loading.json"
 
@@ -61,8 +63,41 @@ def _chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
 
-def png(data):
-    """A palette tile as a PNG: the same colours and the same pixels. ValueError for a damaged one"""
+def colours(text):
+    """colours.txt (write_colours() in Tropo Deck's tools/mappack/sea.py): the other colours a map can be shown in, or None.
+    {name; sea: (the topo map's sea colour, what it becomes); land: (what the topo map's paper becomes, and its ink); ink,
+    halo, water, closed: the names' colours, as "#rrggbb"; map: {a colour of the tiles' (RGB565): what it becomes (r, g, b)}}"""
+    rows = text.split("\n")
+    if len(rows) < 3 or rows[0] != "# colours 1" or not rows[1].strip():
+        return None
+
+    def rgb(t):
+        if not re.match(r"^[0-9a-fA-F]{6}$", t):
+            raise ValueError
+        return tuple(int(t[i:i + 2], 16) for i in (0, 2, 4))
+    out = {"title": "".join(c for c in rows[1] if c.isprintable()).strip()[:24], "map": {}}
+    try:
+        for row in rows[2:]:
+            f = row.strip().split("\t")
+            if f[0] == "c" and len(f) == 3:
+                c = int(f[2], 16)
+                r, g, b = c >> 11, (c >> 5) & 63, c & 31
+                out["map"][int(f[1], 16)] = (r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2)
+            elif f[0] in ("sea", "land", "name") and len(f) == 3:
+                out[f[0]] = (rgb(f[1]), rgb(f[2]))
+            elif f[0] in ("water", "closed") and len(f) == 2:
+                out[f[0]] = "#" + f[1].lower() if rgb(f[1]) else None
+    except (ValueError, IndexError):
+        return None
+    if not all(k in out for k in ("sea", "land", "name", "water", "closed")) or not out["map"]:
+        return None
+    out["ink"], out["halo"] = ("#%02x%02x%02x" % c for c in out.pop("name"))
+    return out
+
+
+def png(data, other=None):
+    """A palette tile as a PNG: the same colours and the same pixels; or, with other (colours()), in those. ValueError for a
+    damaged one"""
     n = (data[0] or 256) if data else 0
     if not n or len(data) < 1 + 2 * n:
         raise ValueError("A damaged tile")
@@ -75,10 +110,25 @@ def png(data):
     pal = bytearray()
     for c in struct.unpack_from("<%dH" % n, data, 1):
         r, g, b = c >> 11, (c >> 5) & 63, c & 31
-        pal += bytes((r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2))
+        rgb = (r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2)
+        pal += bytes(recolour(rgb, c, other) if other else rgb)
     rows = b"".join(b"\0" + px[i:i + SIDE] for i in range(0, SIDE * SIDE, SIDE))      # each row unfiltered
     return (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", SIDE, SIDE, 8, 3, 0, 0, 0)) +
             _chunk(b"PLTE", bytes(pal)) + _chunk(b"IDAT", zlib.compress(rows, 6)) + _chunk(b"IEND", b""))
+
+
+def recolour(rgb, c, other):
+    """A tile's colour in the other colours: one of the sea floor's own as the list has it; the topo map's sea as its sea;
+    and the rest of the topo map by how dark it is, from its paper to its ink (the T-Deck's main/tiles.c does the same)"""
+    to = other["map"].get(c)
+    if to is not None:
+        return to
+    sea, becomes = other["sea"]
+    if max(abs(a - b) for a, b in zip(rgb, sea)) <= 14:
+        return becomes
+    dark = 255 - ((77 * rgb[0] + 150 * rgb[1] + 29 * rgb[2]) >> 8)
+    paper, ink = other["land"]
+    return tuple(a + (b - a) * dark // 255 for a, b in zip(paper, ink))
 
 
 def _lon(x, z):
@@ -125,11 +175,12 @@ class Pack:
         self._looked = time.monotonic()
         files = self._files()
         mark = tuple(sorted((n, s, t) for n, (_, s, t) in files.items()))
-        try:
-            st = os.stat(self._path("names.txt"))
-            mark += (("names.txt", st.st_size, st.st_mtime_ns),)
-        except OSError:
-            pass
+        for extra in ("names.txt", "colours.txt"):
+            try:
+                st = os.stat(self._path(extra))
+                mark += ((extra, st.st_size, st.st_mtime_ns),)
+            except OSError:
+                pass
         with self.lock:
             if self._known[0] == mark:
                 return self._known[1]
@@ -160,9 +211,11 @@ class Pack:
             z = max(spans)
             x0, y0, x1, y1 = spans[z]
             names = self.names()
-            out = {"files": len(have), "bytes": sum(s for _, s, _ in files.values()), "tiles": tiles,
+            other = self.colours()
+            out = {"dark": {k: other[k] for k in ("title", "ink", "halo", "water", "closed")} if other else None,
+                   "files": len(have), "bytes": sum(s for _, s, _ in files.values()), "tiles": tiles,
                    "names": names.count(b"\n") - 1 if names else 0,
-                   "zmin": min(spans), "zmax": z, "v": "%08x" % zlib.crc32(names, crc), "have": have,
+                   "zmin": min(spans), "zmax": z, "v": "%08x" % zlib.crc32(names + self._colours_raw(), crc), "have": have,
                    "box": [_lon(x0, z), _lat(y1 + 1, z), _lon(x1 + 1, z), _lat(y0, z)]}
         with self.lock:
             self._known = (mark, out)
@@ -186,6 +239,20 @@ class Pack:
         except OSError:
             return b""
         return b[:b.rfind(b"\n") + 1] if b.startswith(b"# names 1\n") else b""
+
+    def _colours_raw(self):
+        try:
+            with open(self._path("colours.txt"), "rb") as f:
+                return f.read(COLOURS_MAX)
+        except OSError:
+            return b""
+
+    def colours(self):
+        """colours.txt, read (colours()); None where there is none, or one of another kind. Kept until the file changes"""
+        raw = self._colours_raw()
+        if getattr(self, "_other", (None, None))[0] != raw:
+            self._other = (raw, colours(raw.decode("utf-8", "replace")) if raw else None)
+        return self._other[1]
 
     def _loading(self):
         try:
@@ -217,8 +284,9 @@ class Pack:
         got = self._read(now=False)
         return got["v"] if got else None
 
-    def tile(self, z, x, y):
-        """A tile as a picture: (its type, its bytes), or None where there isn't one"""
+    def tile(self, z, x, y, dark=False):
+        """A tile as a picture: (its type, its bytes), or None where there isn't one. dark: in the map's other colours, if it
+        has any"""
         if not (0 <= z <= 22 and 0 <= x < 1 << z and 0 <= y < 1 << z):
             return None
         try:
@@ -232,7 +300,7 @@ class Pack:
                 data = f.read(n)
             if len(data) != n:
                 return None
-            return ("image/jpeg", data) if fmt == 1 else ("image/png", png(data))
+            return ("image/jpeg", data) if fmt == 1 else ("image/png", png(data, self.colours() if dark else None))
         except (OSError, ValueError, struct.error):
             return None
 
@@ -359,8 +427,8 @@ class Pack:
         at, n = t[::2], t[1::2]
         return bool(((n == 0) | ((at >= HDR + INDEX) & (at + n <= end))).all())
 
-    def finish(self, load, info="", names=""):
-        """Every file has come: the old map's others go, and info.txt and names.txt are the new one's. -> info()"""
+    def finish(self, load, info="", names="", other=""):
+        """Every file has come: the old map's others go, and info.txt, names.txt and colours.txt are the new one's. -> info()"""
         with self.lock:
             plan = self._plan(load)
             missing = self._wanting(plan)
@@ -375,10 +443,11 @@ class Pack:
                 if d.isdigit() and not os.listdir(os.path.join(self.folder, d)):
                     os.rmdir(os.path.join(self.folder, d))
             self._write("info.txt", str(info or "")[:4000])
-            if names:
-                self._write("names.txt", str(names)[:NAMES_MAX])
-            elif os.path.exists(self._path("names.txt")):
-                os.remove(self._path("names.txt"))
+            for name, text, most in (("names.txt", names, NAMES_MAX), ("colours.txt", other, COLOURS_MAX)):
+                if text:
+                    self._write(name, str(text)[:most])
+                elif os.path.exists(self._path(name)):
+                    os.remove(self._path(name))
             os.remove(os.path.join(self.folder, LOADING))
         return self.info()
 

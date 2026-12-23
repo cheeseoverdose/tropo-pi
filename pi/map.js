@@ -428,6 +428,7 @@ function contours(h, side, x0, y0, cell, step, every, skip) {
 const MERC = 40075016.686 / 256;       // meters a pixel at zoom 0, on the equator
 const TILES_KEPT = 140, FETCHES = 6;
 const SEA_CREDIT = "Not for navigation<br>LINZ, DOC CC BY 4.0; NIWA ⓘ";       // as on the T-Deck; info.txt has the rest
+const SEA_DETAIL = 17;                                  // from this zoom in it has tiles only where a survey is that fine
 const SEA_NAMES = 200, ALL_ROCKS = 13;                  // names shown at once; the zoom from which no rock is left out
 // Where a name may go, the best first (main/names.c on the T-Deck has the same): which side of a rock; and in quarters of
 // the name's own width and height, off the middle of a bay or an island; further from the place it ends or starts at,
@@ -443,11 +444,16 @@ const tileLon = (x, z) => x / Math.pow(2, z) * 360 - 180;
 const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / Math.pow(2, z)))) * 180 / Math.PI;
 
 class SeaFloor {
-  constructor() { this.maps = new Set(); this.clear(); }
+  constructor() { this.maps = new Set(); this.dark = false; this.clear(); }
   clear() {
-    this.info = null; this.blocks = new Map(); this.tiles = new Map(); this.queue = []; this.names = [];
-    this.going = 0; this.turn = (this.turn || 0) + 1;
+    this.info = null; this.blocks = new Map(); this.names = [];
+    this.forget();
   }
+  // Its tiles' pictures, which are of one set of colours
+  forget() { this.tiles = new Map(); this.queue = []; this.going = 0; this.turn = (this.turn || 0) + 1; }
+  // The map's other colours (colours.txt: "Dark"), where it has any and they're picked: {title, ink, halo, water, closed}
+  get other() { return this.dark && this.info && this.info.dark || null; }
+  setDark(on) { if (on !== this.dark) { this.dark = on; this.forget(); } }
   // What the Pi has now (null: none), and which tiles: asked again after one is loaded or removed
   async read() {
     const j = await (await fetch("/api/maps", { cache: "no-store" })).json(), info = j.sea && j.sea.v ? j.sea : null;
@@ -531,7 +537,7 @@ class SeaFloor {
         this.show(); this.fetch();
       };
       im.onload = () => end(true); im.onerror = () => end(false);
-      im.src = "/maps/sea/" + this.info.v + "/" + key;
+      im.src = "/maps/sea/" + this.info.v + "/" + key + (this.other ? "?c=dark" : "");
     }
     if (this.tiles.size > TILES_KEPT) {
       const old = [...this.tiles.entries()].filter(e => e[1].img).sort((a, b) => a[1].used - b[1].used);
@@ -640,7 +646,10 @@ class TropoMap {
   // says how to load one)
   drawLayers() {
     const rows = [["topo", "Topo map", "Contours, tracks and huts", !this.seaOn],
-      ["sea", "Sea floor", SEA.info ? "Depths, reefs and bays" : "Not on the Pi yet: tap to load it", this.seaOn]];
+      ["sea", "Sea floor", SEA.info ? "Depths, reefs and bays" : "Not on the Pi yet: tap to load it", this.seaOn && !SEA.other]];
+    // the same map in its other colours, where it has any
+    if (SEA.info && SEA.info.dark) rows.push(["dark", "Sea floor: " + SEA.info.dark.title.toLowerCase(),
+      "Black water, bright lines", this.seaOn && !!SEA.other]);
     const name = rows.find(r => r[3])[1];
     this.layer.querySelector("span").textContent = name;
     this.layer.setAttribute("aria-label", "Map layer: " + name);
@@ -658,14 +667,15 @@ class TropoMap {
   // last time on this device
   static async sea() {
     await SEA.read();
-    let on = false;
-    try { on = localStorage.getItem("tmap.sea") === "1"; } catch (e) { /* no storage here */ }
+    let on = false, dark = false;
+    try { on = localStorage.getItem("tmap.sea") === "1"; dark = localStorage.getItem("tmap.dark") === "1"; } catch (e) { /* no storage here */ }
+    SEA.setDark(dark);
     for (const m of SEA.maps) m.setSea(on && !!SEA.info);
     return SEA.info;
   }
   setSea(on) {
     const about = this.el.querySelector(".tm-sea"), I = SEA.info;
-    this.el.classList.toggle("tm-light", on);
+    this.el.classList.toggle("tm-light", on && !SEA.other);
     this.credit.innerHTML = on ? SEA_CREDIT : CREDIT;
     about.hidden = !on; about.textContent = "";
     if (on) for (const [i, t] of ["The sea floor"].concat(I.lines).entries()) {
@@ -673,37 +683,52 @@ class TropoMap {
       q.textContent = t;
       about.appendChild(p);
     }
-    this.seaOn = on; this.c = on ? LIGHT : COL;
+    this.seaOn = on; this.c = on && !SEA.other ? LIGHT : COL;         // under the dark sea floor, the page's own dark map
     this.drawLayers();
     this.flush();
   }
   // A layer picked, for every map on the page. The sea floor with none of it in view, or it a speck on the whole
   // island: the map goes to it
   pickLayer(id) {
-    const on = id === "sea";
+    const on = id === "sea" || id === "dark";
     this.openLayers(false);
     if (on && !SEA.info) { if (this.opts.onNoSea) this.opts.onNoSea(); return; }
-    try { localStorage.setItem("tmap.sea", on ? "1" : "0"); } catch (e) { /* no storage here */ }
+    try {
+      localStorage.setItem("tmap.sea", on ? "1" : "0");
+      if (on) localStorage.setItem("tmap.dark", id === "dark" ? "1" : "0");
+    } catch (e) { /* no storage here */ }
+    if (on) SEA.setDark(id === "dark");
     for (const m of SEA.maps) m.setSea(on);
     if (!on) return;
     const b = SEA.box(), r = this.view.r, big = (b[2] - b[0]) / r > this.w / 3 || (b[3] - b[1]) / r > this.h / 3;
-    if (!big || !this.seaWanted().want.length) this.fitBox(...b, 400);
+    const here = this.seaWanted();
+    if (!big || !(here.want.length + here.under.length)) this.fitBox(...b, 400);
   }
-  // Its tiles in view, the middle ones first: {z, want: [[x, y], ...]}
+  // Its tiles in view, the middle ones first: {z, want: [[x, y], ...], under: [[x, y, d], ...]}. under: where it has none
+  // at a zoom that only has them where a survey is fine enough, the tile d zooms further out that covers the place
   seaWanted() {
     const v = this.view, W = this.w, H = this.h;
     const at = [[0, 0], [W, 0], [0, H], [W, H]].map(p => ungrid(this.mx(p[0]), this.my(p[1])));
-    const mid = ungrid(v.x, v.y), z = SEA.zoom(v.r, mid[0]), want = [];
+    const mid = ungrid(v.x, v.y), z = SEA.zoom(v.r, mid[0]), want = [], under = [];
     const xs = at.map(p => tileX(p[1], z)), ys = at.map(p => tileY(p[0], z));
     const cx = tileX(mid[1], z) - 0.5, cy = tileY(mid[0], z) - 0.5;
     for (let y = Math.floor(Math.min(...ys)); y <= Math.floor(Math.max(...ys)); y++)
-      for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) if (SEA.has(z, x, y)) want.push([x, y]);
+      for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) {
+        if (SEA.has(z, x, y)) { want.push([x, y]); continue; }
+        for (let d = 1; d <= z - SEA_DETAIL + 1; d++) if (SEA.has(z - d, x >> d, y >> d)) { under.push([x, y, d]); break; }
+      }
     want.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
-    return { z, want };
+    return { z, want, under };
   }
   drawSea() {
-    const { z, want } = this.seaWanted();
+    const { z, want, under } = this.seaWanted();
     this.seaZ = z;
+    const keys = new Set();
+    for (const [x, y, d] of under) {
+      const t = SEA.tile(z - d, x >> d, y >> d), n = 1 << d;
+      if (t) this.lay(t.img, (x % n) * 256 / n, (y % n) * 256 / n, 256 / n, z, x, y);
+      keys.add((z - d) + "/" + (x >> d) + "/" + (y >> d));
+    }
     for (const [x, y] of want) {
       let t = SEA.tile(z, x, y);
       if (t) { this.lay(t.img, 0, 0, 256, z, x, y); continue; }
@@ -716,7 +741,7 @@ class TropoMap {
         break;
       }
     }
-    SEA.want(this, want.map(([x, y]) => z + "/" + x + "/" + y));
+    SEA.want(this, want.map(([x, y]) => z + "/" + x + "/" + y).concat([...keys]));
   }
   // A square of a picture on a tile's place: by its corners, and half a pixel over on each side, so no line shows
   // between two
@@ -732,7 +757,8 @@ class TropoMap {
   // The sea floor covers this place of the map's own (a town, a peak): its tile has the name already
   underSea(p) {
     const z = this.seaZ;
-    return this.seaOn && SEA.has(z, Math.floor(tileX(p.lo, z)), Math.floor(tileY(p.la, z)));
+    const x = Math.floor(tileX(p.lo, z)), y = Math.floor(tileY(p.la, z));
+    return this.seaOn && (SEA.has(z, x, y) || (z >= SEA_DETAIL && SEA.has(SEA_DETAIL - 1, x >> (z - SEA_DETAIL + 1), y >> (z - SEA_DETAIL + 1))));
   }
 
   // What goes on top: tracks as lists of [lat, lon, new segment] (1e-7 degree), waypoints {lat, lon, name} (1e-7
@@ -1210,15 +1236,16 @@ class TropoMap {
     }
     for (const c of rocks) placed.push(c);
     ctx.lineJoin = "round"; ctx.textBaseline = "alphabetic";
+    const o = SEA.other;                                // the names' colours on a dark map
     for (const p of draw.reverse()) {                   // the most important last, on top
-      if (p.cross) for (const [color, a, b] of [["#fff", 5.5, 2.8], ["#000", 4, 1.2]]) {
+      if (p.cross) for (const [color, a, b] of [[o ? o.halo : "#fff", 5.5, 2.8], [o ? o.ink : "#000", 4, 1.2]]) {
         ctx.fillStyle = color;
         ctx.fillRect(p.px - a, p.py - b, 2 * a, 2 * b); ctx.fillRect(p.px - b, p.py - a, 2 * b, 2 * a);
       }
       if (!p.at) continue;
       const { font, px, w } = p.s;
-      ctx.font = font; ctx.strokeStyle = "#fff"; ctx.lineWidth = 4;
-      ctx.fillStyle = p.n.kind === "w" ? "#003896" : p.n.kind === "x" ? "#be1010" : "#000";
+      ctx.font = font; ctx.strokeStyle = o ? o.halo : "#fff"; ctx.lineWidth = 4;
+      ctx.fillStyle = p.n.kind === "w" ? (o ? o.water : "#003896") : p.n.kind === "x" ? (o ? o.closed : "#be1010") : o ? o.ink : "#000";
       const rows = p.n.lines.map((t, i) => {
         const room = w - width(t, font);
         return [t, p.at.x + (p.at.side < 0 ? 0 : p.at.side > 0 ? room : room / 2), p.at.y + i * (px + 2) + px * 0.86];

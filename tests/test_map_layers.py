@@ -35,7 +35,8 @@ class TestLayers(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.card = os.path.join(tmp.name, "card", "maps")
-        for name, data in list(packs.SEA.items()) + [("info.txt", packs.INFO.encode()), ("names.txt", packs.NAMES.encode())]:
+        for name, data in list(packs.SEA.items()) + [("info.txt", packs.INFO.encode()), ("names.txt", packs.NAMES.encode()),
+                                                         ("colours.txt", packs.DARK.encode())]:
             path = os.path.join(self.card, "sea", name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
@@ -101,8 +102,27 @@ class TestLayers(unittest.TestCase):
         self.assertIn("Not for navigation", g.inner_text("#g-mapbox .tm-credit"))
         self.assertNotIn("Not on the Pi", g.text_content(MENU))
 
+        # the same map in its other colours: its own row in the menu, dark tiles, light names, the page's dark map under it
+        self.assertEqual(self.pack.info()["dark"]["title"], "Dark")
+        self.assertIn("Sea floor: dark", g.text_content(MENU))
+        asked = []
+        g.on("request", lambda r: asked.append(r.url) if "/maps/sea/" in r.url and r.url.rsplit("/", 1)[-1][0].isdigit() else None)
+        self.pick("dark")
+        g.wait_for_function("gmap.seaOn && TropoMap.lib.SEA.other && [...TropoMap.lib.SEA.tiles.values()].some(t => t.img)")
+        self.assertEqual(g.inner_text(LAYER), "Sea floor: dark")
+        self.assertTrue(asked and all(u.endswith("?c=dark") for u in asked), asked[:3])
+        self.assertEqual(g.evaluate("[TropoMap.lib.SEA.other.ink, gmap.el.classList.contains('tm-light')]"), ["#ffffff", False])
+        del asked[:]
+        self.pick("sea")
+        g.wait_for_function("gmap.seaOn && !TropoMap.lib.SEA.other && [...TropoMap.lib.SEA.tiles.values()].some(t => t.img)")
+        self.assertFalse(any("c=dark" in u for u in asked), asked[:3])       # (its own may be the browser's already)
+        self.assertEqual((g.inner_text(LAYER), g.evaluate("gmap.el.classList.contains('tm-light')")), ("Sea floor", True))
+        self.pick("dark")
+
         self.open()                                         # the next time, as it was left
-        g.wait_for_function("gmap.seaOn")
+        g.wait_for_function("gmap.seaOn && TropoMap.lib.SEA.other")
+        self.pick("sea")
+        g.wait_for_function("gmap.seaOn && !TropoMap.lib.SEA.other")
         g.evaluate("go('s-aprs')")
         g.wait_for_function("amap && amap.seaOn")
         self.pick("topo", "#ap-mapbox")

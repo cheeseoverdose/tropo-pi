@@ -1602,7 +1602,7 @@ def sea_names(v):
 
 @app.route("/maps/sea/<v>/<int:z>/<int:x>/<int:y>")
 def sea_tile(v, z, x, y):
-    t = SEA.tile(z, x, y)
+    t = SEA.tile(z, x, y, request.args.get("c") == "dark")
     if t is None:
         abort(404)
     return _kept(Response(t[1], mimetype=t[0]), v)
@@ -1626,7 +1626,7 @@ def api_sea_file():
 @app.route("/api/maps/sea/finish", methods=["POST"])
 def api_sea_finish():
     j = request.get_json(force=True) or {}
-    return ok(sea=SEA.finish(str(j.get("id") or ""), j.get("info"), j.get("names")))
+    return ok(sea=SEA.finish(str(j.get("id") or ""), j.get("info"), j.get("names"), j.get("colours")))
 
 
 @app.route("/api/maps/sea", methods=["DELETE"])

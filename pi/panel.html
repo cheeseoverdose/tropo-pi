@@ -2138,7 +2138,7 @@ $("g-sea-files").onchange = async () => {
   if (seaJob || !picked.length) return;
   const files = new Map(), texts = {};
   for (const f of picked) {
-    const m = /(?:^|\/)sea\/(\d+\/\d+_\d+\.tdp|(info|names)\.txt)$/.exec((f.webkitRelativePath || "").replace(/\\/g, "/"));
+    const m = /(?:^|\/)sea\/(\d+\/\d+_\d+\.tdp|(info|names|colours)\.txt)$/.exec((f.webkitRelativePath || "").replace(/\\/g, "/"));
     if (m && m[2]) texts[m[2]] = f; else if (m) files.set(m[1], f);
   }
   if (!files.size) { toast("No sea floor map in that folder: on the T-Deck's card, open maps and pick sea"); return; }
@@ -2173,7 +2173,8 @@ $("g-sea-files").onchange = async () => {
       }
     }
     const text = async f => f && f.size < 2e6 ? await f.text() : "";
-    await api("/api/maps/sea/finish", { body: { id: j.id, info: await text(texts.info), names: await text(texts.names) } });
+    await api("/api/maps/sea/finish", { body: { id: j.id, info: await text(texts.info), names: await text(texts.names),
+      colours: await text(texts.colours) } });
     now(""); toast("The sea floor is on the Pi");
     try { localStorage.setItem("tmap.sea", "0"); } catch (e) { /* no storage here */ }
     await TropoMap.sea();
