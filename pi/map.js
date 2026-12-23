@@ -1113,27 +1113,25 @@ class TropoMap {
       }
     }
   }
-  // Where on the screen a name of this size is held, and how (held() in main/names.c on the T-Deck is the same): where the
-  // topo map had it, while that is on the map, or as good as, with most of the name; else as far off on the other side of
-  // its own place; else, a big island's, over that. null: none of them is on the map
-  held(n, { w, h }) {
-    const x0 = this.sx(n.x), y0 = this.sy(n.y);
-    for (let by = n.side ? 0 : 2; by < 3; by++) {
-      let x = x0, y = y0, from = "";
-      if (by < 2) {
-        x = this.sx(n.hx); y = this.sy(n.hy); from = n.side;
-        if (by) {
-          if (!(from = OTHER[from])) continue;          // it had it over its place
-          if (from === "<" || from === ">") x = 2 * x0 - x; else y = 2 * y0 - y;
-        }
+  // Where on the screen a name of this size is held, and how (held() in main/names.c on the T-Deck is the same): by where
+  // the topo map had it (0), by as far off on the other side of its own place (1), or by that place (2). null: that isn't
+  // on the map, nor as good as, with most of the name
+  held(n, { w, h }, by) {
+    let x = this.sx(n.x), y = this.sy(n.y), from = "";
+    if (by < 2) {
+      const x0 = x, y0 = y;
+      if (!n.side || (by && !OTHER[n.side])) return null;       // it had it nowhere, or over its place
+      x = this.sx(n.hx); y = this.sy(n.hy); from = n.side;
+      if (by) {
+        from = OTHER[from];
+        if (from === "<" || from === ">") x = 2 * x0 - x; else y = 2 * y0 - y;
       }
-      // how far off the map that may be: to the left, the right, up and down
-      const off = n.kind === "p" || (by === 2 && n.side) ? [0, 0, 0, 0] : from === "<" ? [0, w / 5, h / 2, h / 2] :
-        from === ">" ? [w / 5, 0, h / 2, h / 2] : from === "^" ? [w / 3, w / 3, 0, h / 3] :
-        from === "v" ? [w / 3, w / 3, h / 3, 0] : [w / 3, w / 3, h / 2, h / 2];
-      if (x >= -off[0] && x <= this.w + off[1] && y >= -off[2] && y <= this.h + off[3]) return { px: x, py: y, from, by };
     }
-    return null;
+    // how far off the map that may be: to the left, the right, up and down
+    const off = n.kind === "p" || (by === 2 && n.side) ? [0, 0, 0, 0] : from === "<" ? [0, w / 5, h / 2, h / 2] :
+      from === ">" ? [w / 5, 0, h / 2, h / 2] : from === "^" ? [w / 3, w / 3, 0, h / 3] :
+      from === "v" ? [w / 3, w / 3, h / 3, 0] : [w / 3, w / 3, h / 2, h / 2];
+    return x >= -off[0] && x <= this.w + off[1] && y >= -off[2] && y <= this.h + off[3] ? { px: x, py: y, from, by } : null;
   }
   // The sea floor's names (names.txt) that show at this zoom, over its tiles: a cross on a rock or a reef and its name
   // beside it, a bay's or an island's where the topo map had it, or over its middle, or a little off that, in from the
@@ -1151,24 +1149,21 @@ class TropoMap {
     };
     for (const n of SEA.names) {
       if (z < n.z0 || z > n.z1) continue;
-      const s = size(n), at = this.held(n, s);
+      // where the topo map had it; or, with that off the map, the other side of its place, or over a big island
+      const s = size(n), at = this.held(n, s, 0) || this.held(n, s, 1) || this.held(n, s, 2);
       if (!at) continue;
-      const { px, py, from, by } = at;
-      here.push({ n, px, py, from, by, s, cross: n.kind === "p" ? [px - 5, py - 5, px + 5, py + 5] : null });
+      here.push({ n, s, ...at, cross: n.kind === "p" ? [at.px - 5, at.py - 5, at.px + 5, at.py + 5] : null });
       if (here.length === SEA_NAMES) break;
     }
-    const rocks = all ? here.filter(p => p.cross).map(p => p.cross) : [], draw = [];
-    for (const p of here) {
-      if (p.cross && !all) {
-        if (placed.some(b => meets(p.cross, b))) continue;
-        rocks.push(p.cross);
-      }
-      draw.push(p);
-      const was = this.spots.get(p.n), last = was && was.by === p.by ? was.i : 0;
+    const rocks = all ? here.filter(p => p.cross).map(p => p.cross) : [], draw = [], given = placed.slice();
+    // Room for a name by where it is held, the best spot first: in its letters, in the smaller ones, and an area closed to
+    // fishing after that over the rocks too
+    const fits = p => {
+      const spots = this.spots.get(p.n) || [0, 0, 0], last = spots[p.by];
       const order = [last].concat(BY_ROCK.map((_, i) => i).filter(i => i !== last));
-      // in its letters, in the smaller ones, and an area closed to fishing after that over the rocks too
+      p.shut = false;                                   // the best spot for it is what was there first: a button, the scale
       for (const pass of p.n.kind === "x" ? [0, 1, 2] : [0, 1]) {
-        if (pass === 1) p.s = size(p.n, true);
+        p.s = size(p.n, pass > 0);
         const { w, h } = p.s;
         for (const i of order) {
           let x, y, side = 0;
@@ -1189,13 +1184,27 @@ class TropoMap {
             x = Math.max(4, Math.min(W - w - 4, x)); y = Math.max(4, Math.min(H - h - 4, y));
           }
           const b = [x - 2, y - 1, x + w + 2, y + h + 1];
+          if (i === 0) p.shut = given.some(q => meets(b, q));
           if (b[0] < 0 || b[1] < 0 || b[2] > W || b[3] > H || placed.some(q => meets(b, q))) continue;
           if (pass < 2 && rocks.some(q => q !== p.cross && meets(b, q))) continue;
-          placed.push(b); this.spots.set(p.n, { i, by: p.by });
+          placed.push(b); spots[p.by] = i; this.spots.set(p.n, spots);
           p.at = { x, y, side };
-          break;
+          return true;
         }
-        if (p.at) break;
+      }
+      return false;
+    };
+    for (const p of here) {
+      if (p.cross && !all) {
+        if (placed.some(b => meets(p.cross, b))) continue;
+        rocks.push(p.cross);
+      }
+      draw.push(p);
+      // no room where the topo map had it, for the map's own buttons: the other side of its place. It isn't sent there by
+      // other names, for in a crowd it would be too far off
+      if (!fits(p) && !p.by && p.shut) {
+        const at = this.held(p.n, size(p.n), 1);
+        if (at) fits(Object.assign(p, at));
       }
       if (p.cross && !all) placed.push(p.cross);
     }

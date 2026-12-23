@@ -304,6 +304,14 @@ m.view.x += 12 * m.view.r; show(); out.past.push(texts().includes("Right Island"
 m.view.x = L.SEA.names[0].x + (W / 2 + 90) * m.view.r; show(); out.across.push(texts().includes("Shoe Island"));
 // Off the bottom: what stood there is under its place, as far off (from its place's other side)
 look(-36.7, 175.85, 15); m.view.y = L.SEA.names[3].hy + (H / 2 + 20) * m.view.r; show(); out.up = [px(3)[1] > H, box("Under It")[3] - (2 * own(3)[1] - px(3)[1])];
+// No room where the topo map had it (the buttons are there): the other side of its place, in its own letters
+L.SEA.names = read("# names 1\n" + line(-36.7, 175.852, "a>-36.7,175.8527", 1, 12, 22, "Some Island")); look(-36.7, 175.85, 15);
+const free = taken.splice(0); show(); out.room = [drawn[0].x + 1 > px(0)[0] && drawn[0].px]; taken.push([px(0)[0] - 20, 0, W, H]); show();
+out.room.push(drawn.length && Math.round(drawn[0].x + drawn[0].t.length * 8 - (2 * own(0)[0] - px(0)[0])), drawn.length && drawn[0].px);
+taken.push([0, 0, own(0)[0], H]); show(); out.room.push(drawn.length); taken.splice(0, 2, ...free); show(); out.room.push(drawn.length);
+// but not for other names: a big one there, and all round about
+L.SEA.names = read("# names 1\n" + line(-36.703, 175.86, "a>-36.703,175.8527", 0, 12, 22, "A Big One|Of Many|Lines|All Round|About It|As It Is") +
+  line(-36.703, 175.852, "a>-36.703,175.8527", 1, 12, 22, "Some Island")); show(); out.room.push(drawn.length);
 // An island bigger than the map, with its name printed off it: over the island
 L.SEA.names = read("# names 1\n" + line(-36.7, 175.85, "a<-36.7,175.8", 1, 12, 22, "Big Island")); look(-36.7, 175.85, 15); show();
 out.big = [px(0)[0] < -300, (box("Big Island")[0] + box("Big Island")[1]) / 2 - own(0)[0]];
@@ -365,6 +373,11 @@ class TestSeaNames(unittest.TestCase):
         self.assertTrue(across[0] and across[1] and across[2] == across[3] == 0 and abs(across[4]) <= 1 and across[5] is False, across)
         self.assertTrue(self.out["up"][0] and abs(self.out["up"][1]) <= 1, self.out["up"])
         self.assertTrue(self.out["big"][0] and abs(self.out["big"][1]) <= 1, self.out["big"])
+
+    def test_no_room(self):
+        room = self.out["room"]
+        self.assertTrue(room[0] == 14 and abs(room[1]) <= 1 and room[2] == 14, room)    # it ends as far off, as big
+        self.assertEqual(room[3:], [0, 1, 6])                   # and with none there either it isn't shown
 
     def test_none_over_another(self):
         self.assertEqual(self.out["bad"], 0)
