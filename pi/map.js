@@ -423,10 +423,20 @@ function contours(h, side, x0, y0, cell, step, every, skip) {
 }
 
 // --- The sea floor: the T-Deck's own map (map_packs.py), one for every map on the page. Web Mercator tiles of 256
-// pixels, only where there are depths, with the land in them as the topo map has it ---
+// pixels, only where there are depths, with the land in them as the topo map has it; and its names, written over them
+// by the map itself (seaNames) so they're as sharp at any zoom ---
 const MERC = 40075016.686 / 256;       // meters a pixel at zoom 0, on the equator
 const TILES_KEPT = 140, FETCHES = 6;
 const SEA_CREDIT = "Not for navigation<br>LINZ, DOC CC BY 4.0; NIWA ⓘ";       // as on the T-Deck; info.txt has the rest
+const SEA_NAMES = 200, ALL_ROCKS = 13;                  // names shown at once; the zoom from which no rock is left out
+// Where a name may go, the best first (main/names.c on the T-Deck has the same): which side of a rock; and in quarters of
+// the name's own width and height, off the middle of a bay or an island; further from the place it ends or starts at,
+// and up or down; and to the side, and further from the place it stands on or hangs from
+const BY_ROCK = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 1], [-1, -1], [-1, 1]];
+const ON_AREA = [[0, 0], [0, -3], [0, 3], [0, -6], [0, 6], [2, 0], [-3, 0], [-3, -3]];
+const BESIDE = [[0, 0], [0, -3], [0, 3], [2, 0], [0, -5], [0, 5], [2, -3], [2, 3]];
+const ALONG = [[0, 0], [-2, 0], [2, 0], [0, 3], [-2, 3], [2, 3], [-3, 0], [3, 0]];
+const OTHER = { "<": ">", ">": "<", "^": "v", "v": "^" };
 const tileX = (lon, z) => (lon + 180) / 360 * Math.pow(2, z);
 const tileY = (lat, z) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, z);
 const tileLon = (x, z) => x / Math.pow(2, z) * 360 - 180;
@@ -435,7 +445,7 @@ const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / Math.pow(2,
 class SeaFloor {
   constructor() { this.maps = new Set(); this.clear(); }
   clear() {
-    this.info = null; this.blocks = new Map(); this.tiles = new Map(); this.queue = [];
+    this.info = null; this.blocks = new Map(); this.tiles = new Map(); this.queue = []; this.names = [];
     this.going = 0; this.turn = (this.turn || 0) + 1;
   }
   // What the Pi has now (null: none), and which tiles: asked again after one is loaded or removed
@@ -443,9 +453,33 @@ class SeaFloor {
     const j = await (await fetch("/api/maps", { cache: "no-store" })).json(), info = j.sea && j.sea.v ? j.sea : null;
     if (info && this.info && info.v === this.info.v) { this.info = info; return; }
     const have = info ? await (await fetch("/maps/sea/" + info.v + "/have.json")).json() : {};
+    const names = info && info.names ? await (await fetch("/maps/sea/" + info.v + "/names.txt")).text() : "";
     this.clear();
     for (const k in have) this.blocks.set(k, Uint8Array.from(atob(have[k]), c => c.charCodeAt(0)));
+    this.names = SeaFloor.readNames(names);
     this.info = info;
+  }
+  // names.txt (write_names() in Tropo Deck's tools/mappack/sea.py): a name a line, the most important first, between
+  // tabs its latitude, longitude, kind (p a rock or a reef, w water, a an island, a point or a town, x an area closed to
+  // fishing; in capitals when the topo map has it too, too small to read at these zooms), rank, first and last zoom, and
+  // the name, with a | where a long one goes on in a new line. After a w or an a may come where the topo map had the name, a
+  // side and a latitude and longitude, as in a<-36.993500,175.901000: < it ends there, > it starts there, ^ it stands on
+  // it, v it hangs from it, o its middle is there.
+  // {x, y (on the map's grid), kind, side ("" when there's none), hx, hy (that), rank, z0, z1, lines}
+  static readNames(text) {
+    const rows = text.split("\n"), out = [];
+    if (rows.shift() !== "# names 1") return out;
+    for (const row of rows) {
+      const f = row.split("\t"), [lat, lon, , rank, z0, z1] = f.map(v => v === "" ? NaN : Number(v));
+      const lines = f.slice(6).join(" ").replace(/[\r\t]/g, " ").split("|").map(t => t.trim()).filter(Boolean);
+      const k = /^(?:([pxwaPWA])|([waWA])([<>^vo])(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?))$/.exec(f[2] || "");
+      if (f.length < 7 || !k || !lines.length || ![rank, z0, z1].every(isFinite)) continue;
+      const at = [[lat, lon]].concat(k[3] ? [[Number(k[4]), Number(k[5])]] : []);
+      if (!at.every(([a, o]) => Math.abs(a) <= 85 && Math.abs(o) <= 180)) continue;
+      const [x, y] = grid(lat, lon), [hx, hy] = k[3] ? grid(...at[1]) : [x, y];
+      out.push({ x, y, kind: (k[1] || k[2]).toLowerCase(), side: k[3] || "", hx, hy, rank, z0, z1, lines });
+    }
+    return out;
   }
   // The Pi has this tile
   has(z, x, y) {
@@ -454,10 +488,9 @@ class SeaFloor {
   }
   // The zoom to show at r meters a pixel here: a tile's pixel at least about the screen's own, up to twice that (its
   // depths' numbers are five pixels wide)
-  zoom(r, lat) {
-    const z = Math.floor(Math.log2(MERC * Math.cos(lat * Math.PI / 180) / r) + 0.15);
-    return Math.max(this.info.zmin, Math.min(this.info.zmax, z));
-  }
+  zoom(r, lat) { return Math.max(this.info.zmin, Math.min(this.info.zmax, SeaFloor.level(r, lat))); }
+  // The same, however far that is from the zooms there are
+  static level(r, lat) { return Math.floor(Math.log2(MERC * Math.cos(lat * Math.PI / 180) / r) + 0.15); }
   // Where a tile lies on the map: its north-west, north-east and south-west corners. It is laid by those three: turned
   // a degree or two against the grid, and at these zooms its fourth is within a pixel of where that puts it
   corners(z, x, y) {
@@ -767,11 +800,12 @@ class TropoMap {
   resize() {
     const w = this.el.clientWidth, h = this.el.clientHeight;
     if (!w || !h) return;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 3);       // names as sharp as the screen; the tiles at 2 do
     this.w = w; this.h = h;
     this.cv.width = Math.round(w * this.dpr); this.cv.height = Math.round(h * this.dpr);
     this.cv.style.width = w + "px"; this.cv.style.height = h + "px";
-    if (this.tdpr !== this.dpr) { this.tdpr = this.dpr; this.flush(); }
+    const t = Math.min(this.dpr, 2);
+    if (this.tdpr !== t) { this.tdpr = t; this.flush(); }
     this.dirty = true; this.kick();
   }
   flush() { this.tiles.clear(); this.queue = []; this.dirty = true; this.kick(); }
@@ -827,7 +861,7 @@ class TropoMap {
     ctx.setTransform(d, 0, 0, d, 0, 0);
     this.tracks();
     this.trails();
-    if (this.base || this.over.stations.length) this.marks();
+    if (this.base || this.over.stations.length || this.seaOn) this.marks();
     this.pins();
     this.scale();
     this.dirty = false;
@@ -1038,7 +1072,7 @@ class TropoMap {
     for (const s of st) name(s.name, this.sx(s.x), this.sy(s.y), "600 12px system-ui, sans-serif", s.faded ? this.c.dim : this.c.text, "station", s.id);
     place(last, named);
     this.named = named;
-    if (!B) return;
+    if (!B) { if (this.seaOn) this.seaNames(placed, width); return; }
     // The radio's waypoints' names next: they may cover the map's own marks
     for (const w of this.over.waypoints) {
       if (!inView(w)) continue;
@@ -1046,6 +1080,7 @@ class TropoMap {
       if (w.name) name(w.name, this.sx(w.x), this.sy(w.y), "600 12px system-ui, sans-serif", this.c.wpt, "side");
     }
     place();
+    if (this.seaOn) this.seaNames(placed, width);
     ctx.lineWidth = 1.4;
     for (const p of pts) {
       const px = this.sx(p.x), py = this.sy(p.y);
@@ -1076,6 +1111,112 @@ class TropoMap {
         ctx.fillStyle = this.c.dim; ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
         ctx.lineWidth = 3; ctx.strokeStyle = this.c.halo; ctx.strokeText(t, px + 4, py + 4); ctx.fillText(t, px + 4, py + 4);
       }
+    }
+  }
+  // Where on the screen a name of this size is held, and how (held() in main/names.c on the T-Deck is the same): where the
+  // topo map had it, while that is on the map, or as good as, with most of the name; else as far off on the other side of
+  // its own place; else, a big island's, over that. null: none of them is on the map
+  held(n, { w, h }) {
+    const x0 = this.sx(n.x), y0 = this.sy(n.y);
+    for (let by = n.side ? 0 : 2; by < 3; by++) {
+      let x = x0, y = y0, from = "";
+      if (by < 2) {
+        x = this.sx(n.hx); y = this.sy(n.hy); from = n.side;
+        if (by) {
+          if (!(from = OTHER[from])) continue;          // it had it over its place
+          if (from === "<" || from === ">") x = 2 * x0 - x; else y = 2 * y0 - y;
+        }
+      }
+      // how far off the map that may be: to the left, the right, up and down
+      const off = n.kind === "p" || (by === 2 && n.side) ? [0, 0, 0, 0] : from === "<" ? [0, w / 5, h / 2, h / 2] :
+        from === ">" ? [w / 5, 0, h / 2, h / 2] : from === "^" ? [w / 3, w / 3, 0, h / 3] :
+        from === "v" ? [w / 3, w / 3, h / 3, 0] : [w / 3, w / 3, h / 2, h / 2];
+      if (x >= -off[0] && x <= this.w + off[1] && y >= -off[2] && y <= this.h + off[3]) return { px: x, py: y, from, by };
+    }
+    return null;
+  }
+  // The sea floor's names (names.txt) that show at this zoom, over its tiles: a cross on a rock or a reef and its name
+  // beside it, a bay's or an island's where the topo map had it, or over its middle, or a little off that, in from the
+  // edge of the map; the most important first, none over another or over what is placed already, in smaller letters where
+  // that makes room. From zoom 13 in no rock's cross is covered; further out it gives way
+  seaNames(placed, width) {
+    const ctx = this.ctx, z = SeaFloor.level(this.view.r, ungrid(this.view.x, this.view.y)[0]), W = this.w, H = this.h;
+    const all = z >= ALL_ROCKS, here = [];
+    if (this.spotsZ !== z) { this.spots = new Map(); this.spotsZ = z; }       // where each went last: tried first
+    const meets = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const size = (n, small) => {
+      const big = !small && (n.kind === "x" ? z >= 13 : n.rank <= 1 || z >= 16), px = big ? 14 : 12;
+      const font = "600 " + px + "px system-ui, sans-serif";
+      return { font, px, w: Math.max(...n.lines.map(t => width(t, font))), h: n.lines.length * (px + 2) };
+    };
+    for (const n of SEA.names) {
+      if (z < n.z0 || z > n.z1) continue;
+      const s = size(n), at = this.held(n, s);
+      if (!at) continue;
+      const { px, py, from, by } = at;
+      here.push({ n, px, py, from, by, s, cross: n.kind === "p" ? [px - 5, py - 5, px + 5, py + 5] : null });
+      if (here.length === SEA_NAMES) break;
+    }
+    const rocks = all ? here.filter(p => p.cross).map(p => p.cross) : [], draw = [];
+    for (const p of here) {
+      if (p.cross && !all) {
+        if (placed.some(b => meets(p.cross, b))) continue;
+        rocks.push(p.cross);
+      }
+      draw.push(p);
+      const was = this.spots.get(p.n), last = was && was.by === p.by ? was.i : 0;
+      const order = [last].concat(BY_ROCK.map((_, i) => i).filter(i => i !== last));
+      // in its letters, in the smaller ones, and an area closed to fishing after that over the rocks too
+      for (const pass of p.n.kind === "x" ? [0, 1, 2] : [0, 1]) {
+        if (pass === 1) p.s = size(p.n, true);
+        const { w, h } = p.s;
+        for (const i of order) {
+          let x, y, side = 0;
+          if (p.cross) {
+            const [dx, dy] = BY_ROCK[i], g = dx && dy ? 4 : 7;
+            side = -dx;
+            x = dx > 0 ? p.px + g : dx < 0 ? p.px - g - w : p.px - w / 2;
+            y = dy > 0 ? p.py + g : dy < 0 ? p.py - g - h : p.py - h / 2;
+          } else {
+            const at = p.from;
+            if (at === "<" || at === ">") {
+              side = at === "<" ? 1 : -1;
+              x = p.px - (side > 0 ? w : 0) - side * BESIDE[i][0] * w / 4; y = p.py - h / 2 + BESIDE[i][1] * h / 4;
+            } else if (at === "^" || at === "v") {
+              x = p.px - w / 2 + ALONG[i][0] * w / 4;
+              y = at === "v" ? p.py + ALONG[i][1] * h / 4 : p.py - h - ALONG[i][1] * h / 4;
+            } else { x = p.px - w / 2 + ON_AREA[i][0] * w / 4; y = p.py - h / 2 + ON_AREA[i][1] * h / 4; }
+            x = Math.max(4, Math.min(W - w - 4, x)); y = Math.max(4, Math.min(H - h - 4, y));
+          }
+          const b = [x - 2, y - 1, x + w + 2, y + h + 1];
+          if (b[0] < 0 || b[1] < 0 || b[2] > W || b[3] > H || placed.some(q => meets(b, q))) continue;
+          if (pass < 2 && rocks.some(q => q !== p.cross && meets(b, q))) continue;
+          placed.push(b); this.spots.set(p.n, { i, by: p.by });
+          p.at = { x, y, side };
+          break;
+        }
+        if (p.at) break;
+      }
+      if (p.cross && !all) placed.push(p.cross);
+    }
+    for (const c of rocks) placed.push(c);
+    ctx.lineJoin = "round"; ctx.textBaseline = "alphabetic";
+    for (const p of draw.reverse()) {                   // the most important last, on top
+      if (p.cross) for (const [color, a, b] of [["#fff", 5.5, 2.8], ["#000", 4, 1.2]]) {
+        ctx.fillStyle = color;
+        ctx.fillRect(p.px - a, p.py - b, 2 * a, 2 * b); ctx.fillRect(p.px - b, p.py - a, 2 * b, 2 * a);
+      }
+      if (!p.at) continue;
+      const { font, px, w } = p.s;
+      ctx.font = font; ctx.strokeStyle = "#fff"; ctx.lineWidth = 4;
+      ctx.fillStyle = p.n.kind === "w" ? "#003896" : p.n.kind === "x" ? "#be1010" : "#000";
+      const rows = p.n.lines.map((t, i) => {
+        const room = w - width(t, font);
+        return [t, p.at.x + (p.at.side < 0 ? 0 : p.at.side > 0 ? room : room / 2), p.at.y + i * (px + 2) + px * 0.86];
+      });
+      ctx.font = font;                                  // (measuring a line for the first time may have changed it)
+      for (const [t, x, y] of rows) ctx.strokeText(t, x, y);
+      for (const [t, x, y] of rows) ctx.fillText(t, x, y);
     }
   }
   // The radio's tracks
@@ -1283,7 +1424,7 @@ class TropoMap {
 }
 
 TropoMap.prototype.c = COL; TropoMap.prototype.seaOn = false;      // a map's colours, and its sea floor off: until setSea()
-TropoMap.lib = { grid, ungrid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY, SeaFloor, tileX, tileY,
+TropoMap.lib = { grid, ungrid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY, SeaFloor, SEA, tileX, tileY,
   tileLon, tileLat };
 root.TropoMap = TropoMap;
 if (typeof module !== "undefined") module.exports = TropoMap;

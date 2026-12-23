@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # test_map_packs.py - the sea-floor map on the Pi (pi/map_packs.py and its pages in pi/tropo_pi.py): the T-Deck's map
-# files read as Tropo Deck's builder writes them, their tiles given as the very same pixels, which tiles there are, and
-# a map loaded from a computer: in pieces, some lost and sent again, cut short and carried on, a damaged file refused,
-# the old map's files gone at the end. And only the panel's own page can load or remove one.
+# files read as Tropo Deck's builder writes them, their tiles given as the very same pixels, which tiles there are, its
+# names, and a map loaded from a computer: in pieces, some lost and sent again, cut short and carried on, a damaged file
+# refused, the old map's files gone at the end. And only the panel's own page can load or remove one.
 #
 #   python3 -m unittest discover -s tests
 
@@ -57,6 +57,8 @@ SEA = {
     "16/1012_625.tdp": block(16, 1012, 625, {(64790, 40000): tile(4)}),
 }
 INFO = "Coromandel 2026-12-23\nSea floor: metres below chart datum\r\nNot for navigation\n\nzoom 15-16\n"
+NAMES = ("# names 1\n-36.700000\t175.850000\tx\t0\t11\t22\tA Reserve:|no fishing\n"
+         "-36.720000\t175.900000\tp\t0\t12\t22\tNever Fail Rock\n-36.740000\t175.950000\tW\t1\t13\t13\tT\u016bhua Bay\n")
 
 
 def listing(files):
@@ -70,14 +72,14 @@ class TestPack(unittest.TestCase):
         self.dir = os.path.join(tmp.name, "maps", "sea")
         self.p = map_packs.Pack(self.dir)
 
-    def put(self, files, piece=5000, info=INFO):
+    def put(self, files, piece=5000, info=INFO, names=""):
         j = self.p.start(listing(files))
         for name in j["send"]:
             at, done = 0, False
             while not done:
                 r = self.p.put(j["id"], name, at, files[name][at:at + piece])
                 at, done = r["at"], r["done"]
-        return j, self.p.finish(j["id"], info)
+        return j, self.p.finish(j["id"], info, names)
 
     def write(self, name, data):
         os.makedirs(os.path.dirname(os.path.join(self.dir, name)), exist_ok=True)
@@ -122,6 +124,25 @@ class TestPack(unittest.TestCase):
         for z, x, y in ((16, 64769, 39936), (16, 64790, 40001), (16, 1, 1), (15, 32384, 19969), (14, 16192, 9984),
                         (16, 65536, 0), (99, 0, 0), (16, -1, 5)):
             self.assertIsNone(self.p.tile(z, x, y), (z, x, y))
+
+    def test_names(self):
+        old = self.put(SEA)[1]                              # a map from before they were beside the tiles: none
+        self.assertEqual((old["names"], self.p.names()), (0, b""))
+        self.assertNotIn("names.txt", os.listdir(self.dir))
+        new = self.put(SEA, names=NAMES)[1]
+        self.assertEqual((new["names"], self.p.names().decode()), (3, NAMES))
+        self.assertNotEqual(new["v"], old["v"])             # so a browser asks again, though no tile has changed
+        more = self.put(SEA, names=NAMES + "-36.75\t175.8\ta\t2\t14\t22\tRed Head\n")
+        self.assertEqual((more[0]["send"], more[1]["names"]), ([], 4))
+        self.assertNotEqual(more[1]["v"], new["v"])
+        self.assertEqual(self.put(SEA)[1], old)             # and an older map's go with the rest of what it hasn't
+        self.write("names.txt", NAMES.encode() + b"-36.7\t175.8\tcut off he")          # copied by hand, badly
+        self.assertEqual((self.p.info()["names"], self.p.names().decode()), (3, NAMES))
+        self.write("names.txt", b"# names 2\nof a kind to come\n")
+        self.assertEqual((self.p.info()["names"], self.p.names(), self.p.info()["v"]), (0, b"", old["v"]))
+        self.write("names.txt", b"# names 1\n" + b"-36.7\t175.8\ta\t2\t14\t22\tOne of very many\n" * 20000)
+        self.assertLessEqual(len(self.p.names()), map_packs.NAMES_MAX)
+        self.assertTrue(self.p.names().endswith(b"One of very many\n"))
 
     def test_photos_go_as_they_are(self):
         jpg = b"\xff\xd8 a photo \xff\xd9"
@@ -262,7 +283,8 @@ class TestPages(unittest.TestCase):
                 r = self.c.put("/api/maps/sea/file", query_string={"id": j["id"], "name": n, "at": at},
                                data=SEA[n][at:at + 30000], headers=self.ours)
                 self.assertEqual((r.status_code, r.get_json()["at"]), (200, min(at + 30000, len(SEA[n]))))
-        return self.c.post("/api/maps/sea/finish", json={"id": j["id"], "info": INFO}, headers=self.ours).get_json()
+        return self.c.post("/api/maps/sea/finish", json={"id": j["id"], "info": INFO, "names": NAMES},
+                           headers=self.ours).get_json()
 
     def test_load_and_show(self):
         self.assertEqual(self.c.get("/api/maps").get_json(), {"ok": True, "read_only": False, "sea": None})
@@ -274,6 +296,9 @@ class TestPages(unittest.TestCase):
         self.assertIn("immutable", r.headers["Cache-Control"])
         r = self.c.get("/maps/sea/%s/16/64768/39936" % s["v"])
         self.assertEqual((r.status_code, r.mimetype, r.data[:4]), (200, "image/png", b"\x89PNG"))
+        self.assertIn("immutable", r.headers["Cache-Control"])
+        r = self.c.get("/maps/sea/%s/names.txt" % s["v"])
+        self.assertEqual((r.status_code, r.content_type, r.data.decode()), (200, "text/plain; charset=utf-8", NAMES))
         self.assertIn("immutable", r.headers["Cache-Control"])
         r = self.c.get("/maps/sea/00000000/16/64768/39936")         # a page from before a newer map: not kept
         self.assertEqual((r.status_code, r.headers["Cache-Control"]), (200, "no-store"))

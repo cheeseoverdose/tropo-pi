@@ -35,7 +35,7 @@ class TestLayers(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.card = os.path.join(tmp.name, "card", "maps")
-        for name, data in list(packs.SEA.items()) + [("info.txt", packs.INFO.encode())]:
+        for name, data in list(packs.SEA.items()) + [("info.txt", packs.INFO.encode()), ("names.txt", packs.NAMES.encode())]:
             path = os.path.join(self.card, "sea", name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as f:
@@ -96,6 +96,8 @@ class TestLayers(unittest.TestCase):
         self.assertEqual(g.inner_text(LAYER), "Sea floor")
         self.assertEqual((self.pack.info()["files"], self.pack.info()["tiles"]), (3, 13))
         g.wait_for_function("gmap.seaWanted().want.length > 0")            # and the map has gone to it
+        self.assertEqual(g.evaluate("TropoMap.lib.SEA.names.map(n => n.lines.join(' '))"),
+                         ["A Reserve: no fishing", "Never Fail Rock", "T\u016bhua Bay"])         # with its names
         self.assertIn("Not for navigation", g.inner_text("#g-mapbox .tm-credit"))
         self.assertNotIn("Not on the Pi", g.text_content(MENU))
 

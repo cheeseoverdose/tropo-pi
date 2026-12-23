@@ -436,6 +436,13 @@ Pi's own map shows, in light colours while the sea floor is on. It is **not for
 navigation**: carry the chart. Tap the credit in the map's corner for whose
 depths they are and which closed areas are drawn.
 
+The names, LINZ's own and the local ones, are written over the map by the panel
+itself, the same size and as sharp at every zoom: water in blue, areas closed to
+fishing in red, a cross on each rock, the best known first where there isn't
+room for all. They come in the map's `names.txt`. A map built before 24 December
+2026 has its names in its pictures instead, and they blur as you zoom in: build
+it again with Tropo Deck's newer builder and load it again.
+
 The files are kept in `/var/lib/tropo-pi/maps/sea`, laid out as on the card
 (`map_packs.py` has the format), so copying the card's `maps/sea` folder there
 by hand does the same.

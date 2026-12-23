@@ -3,8 +3,10 @@
 # Deck's map builder makes), kept in /var/lib/tropo-pi/maps/sea and given to the panel's maps as pictures (tropo_pi.py
 # serves them, map.js draws them). An update of the Pi leaves them alone.
 #
-# A pack is a folder: <z>/<cx>_<cy>.tdp, a file for each block of 64 x 64 Web Mercator tiles (cx = x // 64), and
-# info.txt: what it is and whose depths. A file (cheeseoverdose/tropo-deck, main/tiles.c), little endian:
+# A pack is a folder: <z>/<cx>_<cy>.tdp, a file for each block of 64 x 64 Web Mercator tiles (cx = x // 64), info.txt:
+# what it is and whose depths, and names.txt: its names, which aren't in the tiles but written over them by the map
+# itself, sharp at any zoom (one from before that has none, and its names in its tiles). A file
+# (cheeseoverdose/tropo-deck, main/tiles.c), little endian:
 #
 #   0    "TDPK", u16 version (1), u8 zoom, u8 the tiles' format, u32 cx, u32 cy
 #   16   8 bytes: the builder's mark of what the block was made from
@@ -15,8 +17,8 @@
 #
 # It comes from a computer's browser, with the T-Deck's card in the computer, a piece at a time, so a dropped Wi-Fi
 # costs one piece: start() says which of its files the Pi hasn't got, put() takes them and keeps a file only when its
-# CRC is right, finish() drops the files the new map hasn't and writes info.txt. A load that was cut short carries on
-# when the same folder is picked again. Copying the folder there by hand does as well.
+# CRC is right, finish() drops the files the new map hasn't and writes info.txt and names.txt. A load that was cut short
+# carries on when the same folder is picked again. Copying the folder there by hand does as well.
 
 import base64
 import json
@@ -39,6 +41,7 @@ SIDE = 256
 PIECE_MAX = 8 << 20         # the most put() takes at once (the page sends 2 MB)
 FILES_MAX = 3000
 KEEP_FREE = 300 << 20       # room left on the Pi's card for everything else
+NAMES_MAX = 256 << 10       # of names.txt, as on the T-Deck: five hundred names are 35 KB
 NAME = re.compile(r"^(\d{1,2})/(\d{1,7})_(\d{1,7})\.tdp$")
 LOADING = "loading.json"
 
@@ -122,6 +125,11 @@ class Pack:
         self._looked = time.monotonic()
         files = self._files()
         mark = tuple(sorted((n, s, t) for n, (_, s, t) in files.items()))
+        try:
+            st = os.stat(self._path("names.txt"))
+            mark += (("names.txt", st.st_size, st.st_mtime_ns),)
+        except OSError:
+            pass
         with self.lock:
             if self._known[0] == mark:
                 return self._known[1]
@@ -151,8 +159,10 @@ class Pack:
         if have:
             z = max(spans)
             x0, y0, x1, y1 = spans[z]
+            names = self.names()
             out = {"files": len(have), "bytes": sum(s for _, s, _ in files.values()), "tiles": tiles,
-                   "zmin": min(spans), "zmax": z, "v": "%08x" % crc, "have": have,
+                   "names": names.count(b"\n") - 1 if names else 0,
+                   "zmin": min(spans), "zmax": z, "v": "%08x" % zlib.crc32(names, crc), "have": have,
                    "box": [_lon(x0, z), _lat(y1 + 1, z), _lon(x1 + 1, z), _lat(y0, z)]}
         with self.lock:
             self._known = (mark, out)
@@ -167,6 +177,15 @@ class Pack:
             return []
         rows = ["".join(c for c in line if c.isprintable()).strip() for line in text.split("\n")]
         return [t for t in rows if t and not t.startswith("zoom ")][:12]
+
+    def names(self):
+        """names.txt as it is, for the page's map (map.js reads it): b"" where there is none, or one of another kind"""
+        try:
+            with open(self._path("names.txt"), "rb") as f:
+                b = f.read(NAMES_MAX)
+        except OSError:
+            return b""
+        return b[:b.rfind(b"\n") + 1] if b.startswith(b"# names 1\n") else b""
 
     def _loading(self):
         try:
@@ -340,8 +359,8 @@ class Pack:
         at, n = t[::2], t[1::2]
         return bool(((n == 0) | ((at >= HDR + INDEX) & (at + n <= end))).all())
 
-    def finish(self, load, info=""):
-        """Every file has come: the old map's others go, and info.txt is the new one's. -> info()"""
+    def finish(self, load, info="", names=""):
+        """Every file has come: the old map's others go, and info.txt and names.txt are the new one's. -> info()"""
         with self.lock:
             plan = self._plan(load)
             missing = self._wanting(plan)
@@ -356,6 +375,10 @@ class Pack:
                 if d.isdigit() and not os.listdir(os.path.join(self.folder, d)):
                     os.rmdir(os.path.join(self.folder, d))
             self._write("info.txt", str(info or "")[:4000])
+            if names:
+                self._write("names.txt", str(names)[:NAMES_MAX])
+            elif os.path.exists(self._path("names.txt")):
+                os.remove(self._path("names.txt"))
             os.remove(os.path.join(self.folder, LOADING))
         return self.info()
 

@@ -230,6 +230,147 @@ globalThis.Image = class { set src(u) { out.src = (out.src || []).concat(u); set
 """
 
 
+# The sea floor's names on a map of 390 x 500, a letter 7 pixels wide in the smaller letters and 8 in the bigger: what is
+# drawn, and whether any is over another, over what is placed already, over a rock's cross or off the map
+SEANAMES = r"""
+const path = require("path"), TM = require(path.join(process.argv[process.argv.length - 1], "map.js")), L = TM.lib;
+const out = {};
+let drawn = [], rects = [], round = [];
+const ctx = { measureText: t => ({ width: (ctx.font.includes("14px") ? 8 : 7) * t.length }), strokeText: (t, x, y) => round.push([t, x, y]),
+  fillText: (t, x, y) => drawn.push({ t, x, y, px: ctx.font.includes("14px") ? 14 : 12, color: ctx.fillStyle }), fillRect: (...r) => rects.push(r) };
+const line = (lat, lon, kind, rank, z0, z1, name) => [lat, lon, kind, rank, z0, z1, name].join("\t") + "\n";
+const W = 390, H = 500, taken = [[326, 0, 390, 250], [0, 464, 230, 500]];
+const m = Object.assign(Object.create(TM.prototype), { ctx, w: W, h: H, widths: new Map(), view: { x: 0, y: 0, r: 4 } });
+const width = (t, font) => { ctx.font = font; return ctx.measureText(t).width; };
+const look = (lat, lon, z) => { const g = L.grid(lat, lon);
+  m.view = { x: g[0], y: g[1], r: 40075016.686 / 256 * Math.cos(lat * Math.PI / 180) / 2 ** z }; };
+const show = () => { drawn = []; rects = []; round = []; const placed = taken.map(b => b.slice()); m.seaNames(placed, width); return placed; };
+const texts = () => drawn.map(d => d.t);
+// How many things are wrong with a picture
+const wrongs = () => {
+  const box = d => [d.x, d.y - d.px * 0.86, d.x + d.t.length * (d.px === 14 ? 8 : 7), d.y - d.px * 0.86 + d.px + 2];
+  const meet = (a, b) => a[0] < b[2] - 0.01 && a[2] > b[0] + 0.01 && a[1] < b[3] - 0.01 && a[3] > b[1] + 0.01;
+  const bs = drawn.map(box); let n = drawn.length === round.length ? 0 : 1;
+  bs.forEach((b, i) => {
+    n += b[0] < 0 || b[1] < 0 || b[2] > W || b[3] > H;
+    n += taken.filter(t => meet(b, t)).length + bs.slice(i + 1).filter(c => meet(b, c)).length;
+    if (drawn[i].color !== "#be1010") n += rects.filter(r => meet(b, [r[0], r[1], r[0] + r[2], r[1] + r[3]])).length;
+  });
+  return n;
+};
+
+// The list: each kind, a long name in its lines, long vowels as they are, and what is wrong left out
+const read = L.SeaFloor.readNames;
+const list = read("# names 1\n" + line(-36.7, 175.85, "x", 0, 11, 22, "A Reserve:|no fishing") + line(-36.71, 175.86, "W", 1, 13, 13, "T\u016bhua Bay") +
+  line(-36.7, 175.85, "q", 0, 11, 22, "no such kind") + line("x", 175.85, "p", 0, 11, 22, "no place") + line("", "", "p", "", "", "", "nor here") +
+  line(-91, 175.85, "p", 0, 11, 22, "off the world") + line(-36.7, 181, "p", 0, 11, 22, "and here") +
+  line(-36.7, 175.85, "p", 0, 11, 22, "") + "short\tone\n\n" + line(-36.72, 175.87, "p", 2, 14, 22, "CRLF\r") + "-36.7\t175.8\tcut");
+out.list = list.map(n => [n.kind, n.rank, n.z0, n.z1, n.lines.join("/")]);
+out.at = [list[0].x, list[0].y].map((v, i) => Math.abs(v - L.grid(-36.7, 175.85)[i]) < 0.01);
+const at = "-36.71,175.8625", had = read("# names 1\n" + ["a<", "w>", "A^", "Wv", "ao", "p<", "x>", "a=", "a<<", "<", "ap"].map(k => k + at).concat("a", "a<", "a<-36.7", "a<,175.8",
+  "a<" + at + ",1", "a<-96.7,175.8", "a<nan,1").map(k => line(-36.7, 175.85, k, 1, 1, 9, k)).join(""));
+out.kinds = had.map(n => n.kind + n.side); out.had = had.map(n => [n.hx, n.hy].every((v, i) => Math.abs(v - L.grid(...(n.side ? [-36.71, 175.8625] : [-36.7, 175.85]))[i]) < 0.01));
+out.other = [read("").length, read("# names 2\n" + line(-36.7, 175.8, "p", 0, 1, 22, "x")).length];
+
+// Which show at which zoom, how, and where: a rock's to the right of its cross, a bay's over its middle
+L.SEA.names = read("# names 1\n" + line(-36.7, 175.85, "p", 0, 12, 22, "Never Fail Rock") + line(-36.704, 175.85, "w", 2, 14, 22, "Some Bay") +
+  line(-36.696, 175.85, "W", 1, 13, 13, "Printed Bay") + line(-36.708, 175.85, "x", 0, 11, 22, "A Reserve:|no fishing"));
+out.zooms = {};
+for (let z = 8; z <= 18; z++) { look(-36.702, 175.85, z); show(); out.zooms[z] = texts().sort(); if (wrongs()) out.zooms[z].push("WRONG"); }
+look(-36.7, 175.85, 15); show();
+const rock = drawn.find(d => d.t === "Never Fail Rock"); look(-36.704, 175.85, 15); show(); const bay = drawn.find(d => d.t === "Some Bay");
+out.rock = [Math.round(rock.x - W / 2), Math.round(rock.y - H / 2), rock.px, rock.color]; out.bay = [Math.round(bay.x + bay.t.length * 3.5 - W / 2), bay.px, bay.color];
+out.closed = drawn.filter(d => d.color === "#be1010").map(d => d.t);
+// Moved to the edge the rock's name goes to the other side of it, and stays there until the zoom changes
+look(-36.7, 175.85, 14); show(); look(-36.7, 175.85, 15); const side = () => { show(); const d = drawn.find(d => d.t === "Never Fail Rock"); return d && Math.sign(d.x + 60 - m.sx(L.SEA.names[0].x)); };
+const mid = m.view.x; out.sides = [side()]; m.view.x = mid - 120 * m.view.r; out.sides.push(side()); m.view.x = mid; out.sides.push(side());
+look(-36.7, 175.85, 16); out.sides.push(side());
+
+// Where the topo map had it: a name ends there, starts there, stands on it or hangs from it; in two lines, up against it
+L.SEA.names = read("# names 1\n" + line(-36.7, 175.853, "a<-36.7,175.85", 1, 12, 22, "Shoe Island|(Motuhoa)") + line(-36.7, 175.849, "a>-36.7,175.851", 1, 12, 22, "Right Island") +
+  line(-36.712, 175.85, "a^-36.71,175.85", 1, 12, 22, "On It") + line(-36.713, 175.85, "wv-36.715,175.85", 1, 12, 22, "Under It"));
+look(-36.705, 175.85, 13); show();
+const box = t => { const d = drawn.find(d => d.t === t), w = d.t.length * (d.px === 14 ? 8 : 7); return [d.x, d.x + w, d.y - d.px * 0.86, d.y + d.px * 0.14 + 2].map(Math.round); };
+const px = i => [m.sx(L.SEA.names[i].hx), m.sy(L.SEA.names[i].hy)].map(Math.round), own = i => [m.sx(L.SEA.names[i].x), m.sy(L.SEA.names[i].y)].map(Math.round);
+const middle = () => (box("Shoe Island")[2] + box("(Motuhoa)")[3]) / 2 - px(0)[1];
+out.ends = [box("Shoe Island")[1] - px(0)[0], box("(Motuhoa)")[1] - px(0)[0], middle()];
+out.starts = box("Right Island")[0] - px(1)[0]; out.on = [box("On It")[3] - px(2)[1], (box("On It")[0] + box("On It")[1]) / 2 - px(2)[0]]; out.under = box("Under It")[2] - px(3)[1];
+// That 10 off the left edge: the one that starts there is moved in; the one that ends there goes to the other side of its
+// place, as far off; further off, and its place too, it has gone
+look(-36.705, 175.85, 15); m.view.x = L.SEA.names[1].hx + (W / 2 + 10) * m.view.r; show();
+out.past = [px(1)[0], texts().includes("Right Island") && box("Right Island")[0]];
+const over = 2 * own(0)[0] - px(0)[0]; out.across = [px(0)[0] < 0, over > 0, box("Shoe Island")[0] - over, box("(Motuhoa)")[0] - over, middle()];
+m.view.x += 12 * m.view.r; show(); out.past.push(texts().includes("Right Island"));
+m.view.x = L.SEA.names[0].x + (W / 2 + 90) * m.view.r; show(); out.across.push(texts().includes("Shoe Island"));
+// Off the bottom: what stood there is under its place, as far off (from its place's other side)
+look(-36.7, 175.85, 15); m.view.y = L.SEA.names[3].hy + (H / 2 + 20) * m.view.r; show(); out.up = [px(3)[1] > H, box("Under It")[3] - (2 * own(3)[1] - px(3)[1])];
+// An island bigger than the map, with its name printed off it: over the island
+L.SEA.names = read("# names 1\n" + line(-36.7, 175.85, "a<-36.7,175.8", 1, 12, 22, "Big Island")); look(-36.7, 175.85, 15); show();
+out.big = [px(0)[0] < -300, (box("Big Island")[0] + box("Big Island")[1]) / 2 - own(0)[0]];
+
+// Any names, anywhere, at any zoom: none over another, none off the map, no rock hidden from zoom 13 in
+let seed = 5; const rnd = n => (seed = (seed * 16807) % 2147483647) % n;
+out.bad = 0; out.shown = 0;
+for (let k = 0; k < 150; k++) {
+  let t = "# names 1\n";
+  for (let i = 0; i < 120; i++) t += line(-36.7 + (rnd(400) - 200) * 1e-4, 175.85 + (rnd(400) - 200) * 1.2e-4, ["p", "w", "a", "x", "P", "W", "A"][rnd(7)].replace(/[wa]/i, k => rnd(2) ? k : k + "<>^vo"[rnd(5)] + (-36.7 + (rnd(400) - 200) * 1e-4).toFixed(6) + "," +
+    (175.85 + (rnd(400) - 200) * 1.2e-4).toFixed(6)), rnd(3), 10 + rnd(4), 14 + rnd(6),
+    Array.from({ length: 1 + rnd(3) }, () => "ABCDEFGHIJKLMNOPQRSTUVW".slice(0, 2 + rnd(20))).join("|"));
+  L.SEA.names = read(t);
+  for (let z = 10; z <= 17; z++) { look(-36.7 + (rnd(100) - 50) * 1e-4, 175.85, z); show(); out.bad += wrongs(); out.shown += drawn.length; }
+}
+console.log(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class TestSeaNames(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        r = subprocess.run(["node", "-e", SEANAMES, "--", PI], capture_output=True, text=True, timeout=120)
+        if r.returncode:
+            raise AssertionError(r.stderr)
+        cls.out = json.loads(r.stdout)
+
+    def test_the_list(self):
+        self.assertEqual(self.out["list"], [["x", 0, 11, 22, "A Reserve:/no fishing"], ["w", 1, 13, 13, "T\u016bhua Bay"],
+                                            ["p", 2, 14, 22, "CRLF"]])
+        self.assertEqual((self.out["at"], self.out["other"]), ([True, True], [0, 0]))
+        self.assertEqual(self.out["kinds"], ["a<", "w>", "a^", "wv", "ao", "a"])        # where it was only after a w or an a
+        self.assertEqual(self.out["had"], [True] * 6)
+
+    def test_at_each_zoom(self):
+        closed, rock = ["A Reserve:", "no fishing"], "Never Fail Rock"
+        want = {8: [], 9: [], 10: [], 11: closed, 12: closed + [rock], 13: closed + [rock, "Printed Bay"]}
+        want.update({14: closed + [rock, "Some Bay"], 15: closed + [rock, "Some Bay"]})
+        want.update({16: [rock, "Some Bay"], 17: [rock]})   # the reserve's middle is off the map, then the bay's by the scale
+        for z in range(8, 18):
+            self.assertEqual(self.out["zooms"][str(z)], sorted(want[z]), z)
+
+    def test_where_they_go(self):
+        self.assertEqual(self.out["rock"], [7, 4, 14, "#000"])          # beside its cross, level with it
+        self.assertEqual(self.out["bay"], [0, 12, "#003896"])
+        self.assertEqual(self.out["closed"], ["A Reserve:", "no fishing"])
+        self.assertEqual(self.out["sides"], [1, -1, -1, 1])
+
+    def test_on_a_side(self):
+        ends = self.out["ends"]
+        self.assertTrue(ends[0] == ends[1] == 0 and abs(ends[2]) <= 1, ends)    # both lines end at it, level with it
+        self.assertEqual(self.out["starts"], 0)
+        self.assertTrue(abs(self.out["on"][0]) <= 1 and abs(self.out["on"][1]) <= 1 and abs(self.out["under"]) <= 1, self.out)
+        self.assertEqual(self.out["past"], [-10, 4, False])
+
+    def test_off_the_map(self):
+        across = self.out["across"]     # that has gone off it, the other side of the island hasn't: both lines start there
+        self.assertTrue(across[0] and across[1] and across[2] == across[3] == 0 and abs(across[4]) <= 1 and across[5] is False, across)
+        self.assertTrue(self.out["up"][0] and abs(self.out["up"][1]) <= 1, self.out["up"])
+        self.assertTrue(self.out["big"][0] and abs(self.out["big"][1]) <= 1, self.out["big"])
+
+    def test_none_over_another(self):
+        self.assertEqual(self.out["bad"], 0)
+        self.assertGreater(self.out["shown"], 10000)
+
+
 @unittest.skipUnless(shutil.which("node"), "needs node")
 class TestSeaFloor(unittest.TestCase):
     def test_tiles_where_they_belong(self):

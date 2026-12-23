@@ -1595,6 +1595,11 @@ def sea_have(v):
     return _kept(jsonify(SEA.have()), v)
 
 
+@app.route("/maps/sea/<v>/names.txt")
+def sea_names(v):
+    return _kept(Response(SEA.names(), mimetype="text/plain"), v)
+
+
 @app.route("/maps/sea/<v>/<int:z>/<int:x>/<int:y>")
 def sea_tile(v, z, x, y):
     t = SEA.tile(z, x, y)
@@ -1621,7 +1626,7 @@ def api_sea_file():
 @app.route("/api/maps/sea/finish", methods=["POST"])
 def api_sea_finish():
     j = request.get_json(force=True) or {}
-    return ok(sea=SEA.finish(str(j.get("id") or ""), j.get("info")))
+    return ok(sea=SEA.finish(str(j.get("id") or ""), j.get("info"), j.get("names")))
 
 
 @app.route("/api/maps/sea", methods=["DELETE"])

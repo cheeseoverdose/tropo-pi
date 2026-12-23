@@ -2136,10 +2136,10 @@ async function seaCard() {
 $("g-sea-files").onchange = async () => {
   const picked = [...$("g-sea-files").files]; $("g-sea-files").value = "";
   if (seaJob || !picked.length) return;
-  const files = new Map(); let info = null;
+  const files = new Map(), texts = {};
   for (const f of picked) {
-    const m = /(?:^|\/)sea\/(\d+\/\d+_\d+\.tdp|info\.txt)$/.exec((f.webkitRelativePath || "").replace(/\\/g, "/"));
-    if (m && m[1] === "info.txt") info = f; else if (m) files.set(m[1], f);
+    const m = /(?:^|\/)sea\/(\d+\/\d+_\d+\.tdp|(info|names)\.txt)$/.exec((f.webkitRelativePath || "").replace(/\\/g, "/"));
+    if (m && m[2]) texts[m[2]] = f; else if (m) files.set(m[1], f);
   }
   if (!files.size) { toast("No sea floor map in that folder: on the T-Deck's card, open maps and pick sea"); return; }
   const job = seaJob = { stop: false }, bar = $("g-sea-bar"), now = t => { hid($("g-sea-now"), !t); txt($("g-sea-now"), t); };
@@ -2172,7 +2172,8 @@ $("g-sea-files").onchange = async () => {
         now(mb(sent) + " of " + mb(j.bytes) + (sent > 8e6 && left > 45 ? ", about " + Math.ceil(left / 60) + " min to go" : ""));
       }
     }
-    await api("/api/maps/sea/finish", { body: { id: j.id, info: info ? await info.text() : "" } });
+    const text = async f => f && f.size < 2e6 ? await f.text() : "";
+    await api("/api/maps/sea/finish", { body: { id: j.id, info: await text(texts.info), names: await text(texts.names) } });
     now(""); toast("The sea floor is on the Pi");
     try { localStorage.setItem("tmap.sea", "0"); } catch (e) { /* no storage here */ }
     await TropoMap.sea();
