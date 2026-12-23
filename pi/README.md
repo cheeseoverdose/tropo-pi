@@ -19,7 +19,8 @@ the shack does it all beside your station's other programs: see
   North Island (contour lines, DOC tracks and huts, peaks, rivers, towns),
   with its height profile, and GPX files for any maps app. Days you delete
   go from the Pi and from the radio's own track log. The radio's GPS also
-  sets the Pi's clock.
+  sets the Pi's clock. The sea-floor map made for the T-Deck goes over the
+  same map, once it's loaded from the T-Deck's card.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable. The radio shows it on
   Home and in Tools > Weather and, if you choose, sends it in your APRS
@@ -405,6 +406,36 @@ The map is an overview, not a topographic map to navigate by: carry the
 1:50,000 map and a compass. Tap the credit in its corner for where it comes
 from; how to update it with a newer firmware's map is in
 [maps/README.md](maps/README.md).
+
+### The sea floor
+
+The sea-floor map that [Tropo Deck](https://github.com/cheeseoverdose/tropo-deck)'s
+map builder puts on the T-Deck's card (depth contours, spot depths, reefs,
+bays and the areas closed to fishing) works here too, on the GPS and APRS
+maps. It's the same files, so there's nothing to build again:
+
+1. On a computer with the T-Deck's card in it, on the same network as the Pi
+   (or on the Pi's own Wi-Fi), open the panel's **GPS** page.
+2. Open **Sea floor map** and press **Load**. On the card, open **maps** and
+   pick the **sea** folder. The browser asks if you want to upload its files:
+   they only go to the Pi. (Picking **maps** itself works too: only the sea
+   floor's files are sent, not the topo maps or the photos.)
+3. The map goes to it when it's done. The **waves** button on the map takes it
+   away and brings it back, and each phone or computer remembers which.
+
+If the Wi-Fi drops, the load waits and goes on. If the page is closed halfway,
+pick the same folder again: only the files that are missing are sent. The same
+goes for a newer map, whose files take the old one's place. **Remove** takes it
+off the Pi, not off the card. An update of the Pi leaves it alone.
+
+Depths are in metres below chart datum. Outside the tiles that have depths the
+Pi's own map shows, in light colours while the sea floor is on. It is **not for
+navigation**: carry the chart. Tap the credit in the map's corner for whose
+depths they are and which closed areas are drawn.
+
+The files are kept in `/var/lib/tropo-pi/maps/sea`, laid out as on the card
+(`map_packs.py` has the format), so copying the card's `maps/sea` folder there
+by hand does the same.
 
 ## APRS
 

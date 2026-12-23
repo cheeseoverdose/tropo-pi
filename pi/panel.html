@@ -260,10 +260,14 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .tm-btns { position:absolute; right:10px; top:10px; display:flex; flex-direction:column; gap:8px; }
 .tm-btns button { width:44px; height:44px; min-height:44px; padding:0; border-radius:12px; background:rgba(16,22,26,.88);
   border:1px solid rgba(255,255,255,.09); color:var(--fg); font-size:21px; font-weight:500; }
+.tm-btns button svg { width:24px; height:24px; flex:none; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; }
+.tm-btns button.on { background:#1d5f94; color:#fff; } .tm-btns button[hidden] { display:none; }
 .tm-note { position:absolute; left:10px; top:10px; max-width:calc(100% - 80px); padding:5px 10px; border-radius:10px;
   background:rgba(16,22,26,.88); color:var(--dim2); font-size:13px; }
 .tm-credit { position:absolute; right:4px; bottom:1px; min-height:0; padding:4px; background:none; border:0;
   font-size:10px; font-weight:400; color:#8a9a92; text-shadow:0 0 3px #000, 0 0 3px #000; }
+.tm-light .tm-credit { color:#1d2925; text-shadow:0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; display:block; text-align:right;
+  line-height:1.25; }
 .tm-about { position:absolute; left:8px; right:8px; bottom:26px; max-height:calc(100% - 40px); overflow:auto;
   padding:4px 14px 6px; border-radius:12px; background:rgba(16,22,26,.96); border:1px solid rgba(255,255,255,.09);
   color:var(--dim2); font-size:13px; line-height:1.4; }
@@ -447,12 +451,13 @@ body.pc #s-sum .rows .grow { color:var(--dim); font-size:12.5px; font-weight:600
 body.pc #s-sum .rows .val { grid-column:1 / -1; grid-row:2; text-align:left; font-size:19px; font-weight:600; color:var(--fg); }
 body.pc #s-sum .rows .val.good { color:var(--accent); } body.pc #s-sum .rows .val.warn { color:var(--warn); }
 body.pc #s-sum .rows > a:hover, body.pc #s-sum .rows > label:hover { box-shadow:none; background:#20282f; }
-/* GPS: the day shown, every day and the radio's state down the left; beside them the map, the window's height, which
+/* GPS: the day shown, every day, the radio's state and the sea floor down the left; beside them the map, the window's height, which
    stays where it is while a long list of days scrolls */
-body.pc #s-gps.on { grid-template-columns:400px minmax(0, 1fr); grid-template-rows:auto auto 1fr;
-  grid-template-areas:"day map" "all map" "link map"; }
+body.pc #s-gps.on { grid-template-columns:400px minmax(0, 1fr); grid-template-rows:auto auto auto 1fr;
+  grid-template-areas:"day map" "all map" "link map" "sea map"; }
 body.pc #s-gps .col { display:contents; }
 body.pc #g-daycard { grid-area:day; } body.pc #g-allcard { grid-area:all; } body.pc #g-linkcard { grid-area:link; }
+body.pc #g-seacard { grid-area:sea; }
 body.pc #g-mapcard { grid-area:map; position:sticky; top:78px; }
 body.pc.tm-noscroll #g-mapcard { position:static; }      /* full screen: over the sidebar too, not under it */
 body.pc #s-gps .tmap { height:calc(100vh - 120px); min-height:420px; }
@@ -737,6 +742,28 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       </details>
       <div class="bar" id="g-bar" hidden style="margin-top:10px; max-width:none"><i></i></div>
       <p class="note" id="g-wait" hidden></p>
+    </div>
+    <div class="card" id="g-seacard">
+      <details class="fold" id="g-sea">
+        <summary><span class="h">Sea floor map</span><span class="v" id="g-sea-st">–</span></summary>
+        <p class="note" id="g-sea-what" style="margin:0"></p>
+        <div id="g-sea-lines"></div>
+        <p class="note warn" id="g-sea-warn" hidden></p>
+        <div id="g-sea-how">
+          <ol class="steps">
+            <li>Do this on a computer that has the T-Deck's card in it, on the same network as the Pi.</li>
+            <li>Press the green button. On the card, open <b>maps</b> and pick the <b>sea</b> folder.</li>
+            <li>The browser asks if you want to upload the files: say yes. They only go to the Pi.</li>
+          </ol>
+        </div>
+        <div class="btns">
+          <label class="btn primary" id="g-sea-add"><span id="g-sea-addt">Load</span><input id="g-sea-files" type="file" webkitdirectory multiple hidden></label>
+          <button class="danger" id="g-sea-del" hidden>Remove</button>
+        </div>
+      </details>
+      <div class="bar" id="g-sea-bar" hidden style="margin-top:10px; max-width:none"><i></i></div>
+      <p class="note" id="g-sea-now" hidden></p>
+      <button class="wide" id="g-sea-stop" hidden style="margin-top:10px">Stop</button>
     </div>
   </div>
   <div class="col">
@@ -1540,7 +1567,7 @@ function go(id, quiet) {
   try { history.replaceState(null, "", "#" + id.slice(2)); } catch (e) {}
   if (!quiet) window.scrollTo(0, 0);
   if (id === "s-wx" && !$("log").hidden) loadLog();
-  if (id === "s-gps") { gpsMap(); loadGps(true).catch(e => toast(e.message)); }
+  if (id === "s-gps") { gpsMap(); loadGps(true).catch(e => toast(e.message)); seaCard().catch(() => {}); }
   if (id === "s-pics" || (side && tab === "s-pics")) loadReceived().catch(e => toast(e.message));
   if (id === "s-pkt") pkPoll();
   if (id === "s-dmr") { dmRev = null; dmPoll(); }
@@ -2070,6 +2097,91 @@ function gpsMap() {
   }
   return gmap;
 }
+// The sea floor: the T-Deck's own map (its card's maps/sea folder), put on the Pi from a computer's browser with that
+// card in it. Its files go a piece at a time (map_packs.py): only those the Pi hasn't got, and a piece that doesn't get
+// through is sent again
+const SEA_PIECE = 2 << 20;
+let seaJob = null;                      // the load going on: {stop}
+const mb = n => n < 1e6 ? "under 1 MB" : Math.round(n / 1e6) + " MB";
+async function seaCard() {
+  const j = await api("/api/maps"), s = j.sea, half = s && s.unfinished, here = s && s.v;
+  txt($("g-sea-st"), seaJob ? "Loading" : half ? "Not finished" : here ? "On the Pi" : "Not on the Pi");
+  txt($("g-sea-what"), here ? "The waves button on the map shows it, and takes it away again. " + mb(s.bytes) + " on the Pi." :
+    "The map you made for the T-Deck: depth contours, reefs, bays and the areas closed to fishing, on the GPS and APRS maps here too.");
+  const box = $("g-sea-lines"); box.textContent = "";
+  for (const t of here ? s.lines : []) { const p = document.createElement("p"); p.className = "note" + (/^WARNING/.test(t) ? " warn" : ""); p.textContent = t; box.appendChild(p); }
+  hid($("g-sea-warn"), !half && !j.read_only);
+  txt($("g-sea-warn"), j.read_only ? "The Pi's SD card is read-only: a map can't be kept on it." : half ?
+    "A load stopped with " + half.here + " of " + half.files + " files here. Load the same folder again to carry on." : "");
+  hid($("g-sea-how"), here && !half); txt($("g-sea-addt"), half ? "Carry on" : here ? "Load newer" : "Load");
+  cls($("g-sea-add"), "btn" + (here && !half ? "" : " primary"));
+  hid($("g-sea-add"), !!seaJob || j.read_only); hid($("g-sea-del"), !s || !!seaJob);
+  return s;
+}
+$("g-sea-files").onchange = async () => {
+  const picked = [...$("g-sea-files").files]; $("g-sea-files").value = "";
+  if (seaJob || !picked.length) return;
+  const files = new Map(); let info = null;
+  for (const f of picked) {
+    const m = /(?:^|\/)sea\/(\d+\/\d+_\d+\.tdp|info\.txt)$/.exec((f.webkitRelativePath || "").replace(/\\/g, "/"));
+    if (m && m[1] === "info.txt") info = f; else if (m) files.set(m[1], f);
+  }
+  if (!files.size) { toast("No sea floor map in that folder: on the T-Deck's card, open maps and pick sea"); return; }
+  const job = seaJob = { stop: false }, bar = $("g-sea-bar"), now = t => { hid($("g-sea-now"), !t); txt($("g-sea-now"), t); };
+  const stay = e => { e.preventDefault(); e.returnValue = ""; };       // asked before the page closes on it
+  addEventListener("beforeunload", stay);
+  bar.firstChild.style.width = "0"; hid(bar, false); hid($("g-sea-stop"), false); now("Reading the card…");
+  seaCard().catch(() => {});
+  try {
+    const list = [];
+    for (const [name, f] of files) {
+      const head = new Uint8Array(await f.slice(0, 32).arrayBuffer());
+      list.push({ name, size: f.size, head: [...head].map(b => b.toString(16).padStart(2, "0")).join("") });
+    }
+    const j = await api("/api/maps/sea/start", { body: { files: list } }), t0 = Date.now(); let sent = 0;
+    for (const name of j.send) {
+      const f = files.get(name);
+      for (let at = 0, tries = 0; at < f.size;) {
+        if (job.stop) throw new Error("Stopped. Load the same folder again to carry on");
+        try {
+          const r = await seaPiece(j.id, name, at, f.slice(at, at + SEA_PIECE));
+          sent += Math.max(0, r.at - at); at = r.at; tries = 0;
+        } catch (e) {
+          if (e.said || ++tries > 6) throw e;
+          now("The Pi didn't answer: trying again…");
+          await new Promise(done => setTimeout(done, 1000 * tries));
+          continue;
+        }
+        const left = (j.bytes - sent) * (Date.now() - t0) / Math.max(sent, 1) / 1000;
+        bar.firstChild.style.width = 100 * sent / j.bytes + "%";
+        now(mb(sent) + " of " + mb(j.bytes) + (sent > 8e6 && left > 45 ? ", about " + Math.ceil(left / 60) + " min to go" : ""));
+      }
+    }
+    await api("/api/maps/sea/finish", { body: { id: j.id, info: info ? await info.text() : "" } });
+    now(""); toast("The sea floor is on the Pi");
+    try { localStorage.setItem("tmap.sea", "0"); } catch (e) { /* no storage here */ }
+    await TropoMap.sea();
+    if (gmap && cur === "s-gps") { gmap.toggleSea(); scrollToEl($("g-mapcard")); }
+  } catch (e) { now(e.message); }
+  finally {
+    seaJob = null; removeEventListener("beforeunload", stay); hid(bar, true); hid($("g-sea-stop"), true);
+    seaCard().catch(() => {});
+  }
+};
+// A piece of a file to the Pi. An error the Pi gave a reason for (said) isn't worth another try
+async function seaPiece(id, name, at, blob) {
+  const r = await fetch("/api/maps/sea/file?" + new URLSearchParams({ id, name, at }), { method: "PUT", body: blob,
+    headers: { "X-Tropo": "1", "Content-Type": "application/octet-stream" } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) { const e = new Error(j.error || "HTTP " + r.status); e.said = !!j.error; throw e; }
+  return j;
+}
+$("g-sea-stop").onclick = () => { if (seaJob) seaJob.stop = true; };
+$("g-sea-del").onclick = async () => {
+  if (!await ask("Remove the sea floor map from the Pi? The one on the T-Deck's card stays.", "Remove", true)) return;
+  try { await api("/api/maps/sea", { method: "DELETE" }); await TropoMap.sea(); toast("Removed"); } catch (e) { toast(e.message); }
+  seaCard().catch(() => {});
+};
 // A day's track and the waypoints near it, on the map: zoomed to them when the day is new to it
 function drawMap(j, day) {
   if (!gpsMap()) return;

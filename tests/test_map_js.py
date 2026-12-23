@@ -3,8 +3,9 @@
 # pi/maps, every vertex and point of the basemap and every height of the height map come out with the CRC-32 the
 # firmware's readers give (tropo: core/navigate/basemap.c through a dump, and tests/host/topoTool check);
 # for any other copy of them, every line and name lies in the North Island's box, the water's rings close and every
-# height tile decodes. The NZTM2000 grid is the radio's own (core/navigate/nav_nz.c) to a centimeter. Needs node;
-# skipped without it.
+# height tile decodes. The NZTM2000 grid is the radio's own (core/navigate/nav_nz.c) to a centimeter, and back. The
+# sea floor's tiles (the T-Deck's map, map_packs.py) lie where they belong on it, and the map asks for those there are.
+# Needs node; skipped without it.
 #
 #   python3 -m unittest discover -s tests
 
@@ -13,10 +14,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PI = os.path.join(HERE, "..", "pi")
+sys.path[:0] = [p for p in (HERE, PI) if p not in sys.path]
 MAPS = os.path.join(PI, "maps")
 
 # The files the radio's readers were run on: pi/maps as committed (the firmware at 357ffa1)
@@ -175,6 +179,84 @@ const three = [["B", false], ["A", true], ["C", false]].map(([c, faded]) => ({ i
 out.drawn = [[0, 1, 2], [2, 1, 0], [1, 2, 0]].map(o => { m.setOverlay({ stations: o.map(i => three[i]) }); return m.over.stations.map(s => s.id).join(""); });
 console.log(JSON.stringify(out));
 """
+
+
+SEA = r"""
+const path = require("path"), TropoMap = require(path.join(process.argv[process.argv.length - 1], "map.js")), L = TropoMap.lib;
+const out = { back: 0, off: {}, tiles: 0 };
+// The grid and back: all over New Zealand
+for (let lat = -47.2; lat < -34; lat += 0.7) for (let lon = 166.5; lon < 178.7; lon += 0.6) {
+  const g = L.grid(lat, lon), b = L.ungrid(g[0], g[1]);
+  out.back = Math.max(out.back, Math.abs(b[0] - lat) * 111000, Math.abs(b[1] - lon) * 111000 * Math.cos(lat * Math.PI / 180));
+}
+// Tiles there and back, and where a tile's fourth corner and its middle are from where laying it by three puts them
+// (pixels of the tile), at each zoom, round the Aldermen and Cuvier
+const sea = new L.SeaFloor();
+for (let z = 10; z <= 16; z++) {
+  let worst = 0;
+  for (const [lat, lon] of [[-36.97, 176.08], [-36.435, 175.77], [-37.4, 175.95]]) {
+    const x = Math.floor(L.tileX(lon, z)), y = Math.floor(L.tileY(lat, z));
+    if (!(L.tileLon(x, z) <= lon && lon < L.tileLon(x + 1, z) && L.tileLat(y + 1, z) < lat && lat <= L.tileLat(y, z))) throw new Error("tile " + z);
+    const [nw, ne, sw] = sea.corners(z, x, y), m = Math.hypot(ne[0] - nw[0], ne[1] - nw[1]) / 256;
+    for (const [u, v] of [[1, 1], [0.5, 0.5]]) {
+      const g = L.grid(L.tileLat(y + v, z), L.tileLon(x + u, z));
+      worst = Math.max(worst, Math.hypot(nw[0] + (ne[0] - nw[0]) * u + (sw[0] - nw[0]) * v - g[0], nw[1] + (ne[1] - nw[1]) * u + (sw[1] - nw[1]) * v - g[1]) / m);
+    }
+  }
+  out.off[z] = worst;
+}
+// What the Pi says there is, read as the page does
+const pi = JSON.parse(process.env.PI);
+let asked = [];
+globalThis.fetch = async url => { asked.push(url); return { json: async () => pi[url] }; };
+globalThis.Image = class { set src(u) { out.src = (out.src || []).concat(u); setTimeout(() => this.onload(), 0); } };
+(async () => {
+  await sea.read(); await sea.read();
+  out.asked = asked.slice(); out.v = sea.info.v;
+  for (let z = 15; z <= 16; z++) for (let y = 39900 >> (16 - z); y <= 40100 >> (16 - z); y++) for (let x = 64700 >> (16 - z); x <= 64900 >> (16 - z); x++)
+    if (sea.has(z, x, y)) out.tiles++;
+  out.has = [sea.has(16, 64768, 39936), sea.has(16, 64769, 39936), sea.has(16, 64831, 39999), sea.has(14, 16192, 9984)];
+  out.zoom = [[0.5, 16], [1.9, 16], [3.8, 15], [7.6, 15], [400, 15]].map(([r]) => sea.zoom(r, -36.6));
+  out.box = sea.box().map(Math.round);
+  // The tiles a map wants: six at a time, each once, the picture there after
+  const map = { seaOn: true, kick() {} }, keys = ["16/64768/39936", "16/64831/39999"];
+  sea.maps.add(map); sea.want(map, keys); sea.want(map, keys);
+  await new Promise(done => setTimeout(done, 20));
+  out.there = [!!sea.tile(16, 64768, 39936), !!sea.tile(16, 64831, 39999), sea.tile(16, 1, 1), sea.going, map.dirty];
+  pi["/api/maps"] = { ok: true, sea: null };          // removed: nothing any more
+  await sea.read(); out.gone = [sea.info, sea.has(16, 64768, 39936), sea.tile(16, 64768, 39936)];
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class TestSeaFloor(unittest.TestCase):
+    def test_tiles_where_they_belong(self):
+        from test_map_packs import INFO, SEA as FILES, listing
+        import map_packs
+        with tempfile.TemporaryDirectory() as tmp:
+            p = map_packs.Pack(tmp)
+            j = p.start(listing(FILES))
+            for n in j["send"]:
+                p.put(j["id"], n, 0, FILES[n])
+            info, have = p.finish(j["id"], INFO), p.have()
+        pi = {"/api/maps": {"ok": True, "sea": info}, "/maps/sea/%s/have.json" % info["v"]: have}
+        r = subprocess.run(["node", "-e", SEA, "--", PI], capture_output=True, text=True, timeout=60,
+                           env=dict(os.environ, PI=json.dumps(pi)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertLess(out["back"], 0.01)                  # meters
+        for z, off in out["off"].items():                   # a pixel at zoom 10, a fiftieth of one at 16
+            self.assertLess(off, 1.3 * 2 ** (10 - int(z)), z)
+        self.assertEqual(out["asked"], ["/api/maps", "/maps/sea/%s/have.json" % info["v"], "/api/maps"])     # once
+        self.assertEqual((out["v"], out["tiles"], out["has"]), (info["v"], info["tiles"], [True, False, True, False]))
+        self.assertEqual(out["zoom"], [16, 16, 15, 15, 15])
+        x0, y0, x1, y1 = out["box"]
+        self.assertTrue(20000 < x1 - x0 < 40000 and 20000 < y1 - y0 < 40000, out["box"])
+        self.assertEqual(out["src"], ["/maps/sea/%s/%s" % (info["v"], k) for k in ("16/64768/39936", "16/64831/39999")])
+        self.assertEqual(out["there"], [True, True, None, 0, True])
+        self.assertEqual(out["gone"], [None, False, None])
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")

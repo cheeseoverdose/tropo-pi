@@ -52,7 +52,8 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   GitHub and installed from the Pi's page over the USB programming cable (no
   keys to hold); the codeplug backed up by itself and edited on the phone.
 - **Maps**: the radio's GPS copy (tracks, waypoints, courses) on the radio's
-  own topographic map of the North Island, offline, as GPX files too; NZART's
+  own topographic map of the North Island, offline, as GPX files too; the
+  T-Deck's sea-floor map over it, loaded from the T-Deck's card; NZART's
   repeater maps and 2 m / 70 cm band plan kept for the field.
 - **Voice memos**: a recording from your phone sent over the radio, as packet
   data for another Tropo Pi or on FM for anyone, with your callsign in Morse

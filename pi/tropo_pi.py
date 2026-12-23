@@ -55,6 +55,7 @@ import mail_filter  # noqa: E402
 import mail_format as mf  # noqa: E402
 import mail_home    # noqa: E402
 import mail_store   # noqa: E402
+import map_packs    # noqa: E402
 import packet_store  # noqa: E402
 import pi_update    # noqa: E402
 import radio_aprs  # noqa: E402
@@ -1571,6 +1572,62 @@ def map_file(name):
     if name not in MAP_FILES:
         abort(404)
     return send_from_directory(MAPS, name, mimetype="application/octet-stream", max_age=0)
+
+
+# The sea floor under both maps: the T-Deck's own map (its card's maps/sea folder, map_packs.py), kept with what the Pi
+# keeps, so an update leaves it alone. The page loads it from a computer with that card in it
+SEA = map_packs.Pack(os.path.join(DATA, "maps", "sea"))
+
+
+def _kept(r, v):
+    """An answer about version v of the sea floor: a browser may keep it for good, when that's the one here"""
+    r.headers["Cache-Control"] = "max-age=31536000, immutable" if v == SEA.version() else "no-store"
+    return r
+
+
+@app.route("/api/maps")
+def api_maps():
+    return ok(sea=SEA.info(), read_only=card_read_only())
+
+
+@app.route("/maps/sea/<v>/have.json")
+def sea_have(v):
+    return _kept(jsonify(SEA.have()), v)
+
+
+@app.route("/maps/sea/<v>/<int:z>/<int:x>/<int:y>")
+def sea_tile(v, z, x, y):
+    t = SEA.tile(z, x, y)
+    if t is None:
+        abort(404)
+    return _kept(Response(t[1], mimetype=t[0]), v)
+
+
+@app.route("/api/maps/sea/start", methods=["POST"])
+def api_sea_start():
+    if card_read_only():
+        raise ValueError("The Pi's SD card is read-only: a map would be gone at the next restart. Undo that first "
+                         "(the README says how)")
+    return ok(**SEA.start((request.get_json(force=True) or {}).get("files")))
+
+
+@app.route("/api/maps/sea/file", methods=["PUT"])
+def api_sea_file():
+    """A piece of one of its files, as it is: ?id= start()'s, &name= the file, &at= the byte it goes on from"""
+    a = request.args
+    return ok(**SEA.put(a.get("id", ""), a.get("name", ""), int(a.get("at") or 0), request.get_data(cache=False)))
+
+
+@app.route("/api/maps/sea/finish", methods=["POST"])
+def api_sea_finish():
+    j = request.get_json(force=True) or {}
+    return ok(sea=SEA.finish(str(j.get("id") or ""), j.get("info")))
+
+
+@app.route("/api/maps/sea", methods=["DELETE"])
+def api_sea_remove():
+    SEA.remove()
+    return ok(sea=None)
 
 
 @app.route("/manifest.json")

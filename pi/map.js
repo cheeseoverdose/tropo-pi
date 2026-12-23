@@ -3,7 +3,8 @@
 // peaks and spot heights) and the height map its contour lines come from. The Pi keeps both in maps/ and only serves
 // them; the phone draws the map, and fetches and reads the files once for both pages. On top: the radio's tracks,
 // waypoints and position; on the APRS page the stations heard, their trails, a tap picking one. Drag to pan, pinch or
-// scroll to zoom, double-tap to zoom in.
+// scroll to zoom, double-tap to zoom in. With the T-Deck's sea-floor map on the Pi (map_packs.py), a button lays it
+// over the map.
 //
 // The files' formats are the firmware's (cheeseoverdose/tropo, docs/spec/navigate.md 7 and 9): the
 // readers here do what its basemap.c and topo.c do, and tests/test_map_js.py checks them against what the radio's
@@ -49,6 +50,17 @@ function grid(latDeg, lonDeg) {
   const n = m + nu * s * c * w2 / 2 * (1 + w2 * c2 / 12 * (4 * p2 + psi - t2) +
     w2 * w2 * c2 * c2 / 360 * (8 * p2 * p2 * (11 - 24 * t2) - 28 * p3 * (1 - 6 * t2) + p2 * (1 - 32 * t2) - 2 * psi * t2 + t2 * t2));
   return [FE + K0 * e - OX, FN + K0 * n - OY];
+}
+// And back: the latitude and longitude of a point of the map, to a centimeter all over New Zealand (guess, see where
+// that is, correct)
+function ungrid(x, y) {
+  let lat = -39, lon = 175.5;
+  for (let i = 0; i < 9; i++) {
+    const g = grid(lat, lon);
+    lat += (y - g[1]) / 110950;
+    lon += (x - g[0]) / (111320 * Math.cos(lat * Math.PI / 180));
+  }
+  return [lat, lon];
 }
 
 // --- The basemap (navigate.md 7.2): its lines, named points and spot heights ---
@@ -163,10 +175,10 @@ function readBasemap(buf) {
     } else piece = null;
   }, (kind, cls, lat, lon, h, name) => {
     const [x, y] = grid(lat * 1e-7, lon * 1e-7);
-    points.push({ kind, cls, x, y, h, name });
+    points.push({ kind, cls, x, y, h, name, la: lat * 1e-7, lo: lon * 1e-7 });
   }, (cls, lat, lon, h) => {
     const [x, y] = grid(lat * 1e-7, lon * 1e-7);
-    spots.push({ cls, x, y, h });
+    spots.push({ cls, x, y, h, la: lat * 1e-7, lo: lon * 1e-7 });
   });
   end();
   return { lines, rings: stitch(pieces), points, spots };
@@ -410,6 +422,93 @@ function contours(h, side, x0, y0, cell, step, every, skip) {
   return { lines: Float32Array.from(lines), index: Float32Array.from(index) };
 }
 
+// --- The sea floor: the T-Deck's own map (map_packs.py), one for every map on the page. Web Mercator tiles of 256
+// pixels, only where there are depths, with the land in them as the topo map has it ---
+const MERC = 40075016.686 / 256;       // meters a pixel at zoom 0, on the equator
+const TILES_KEPT = 140, FETCHES = 6;
+const SEA_CREDIT = "Not for navigation<br>LINZ, DOC CC BY 4.0; NIWA ⓘ";       // as on the T-Deck; info.txt has the rest
+const tileX = (lon, z) => (lon + 180) / 360 * Math.pow(2, z);
+const tileY = (lat, z) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * Math.pow(2, z);
+const tileLon = (x, z) => x / Math.pow(2, z) * 360 - 180;
+const tileLat = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / Math.pow(2, z)))) * 180 / Math.PI;
+
+class SeaFloor {
+  constructor() { this.maps = new Set(); this.clear(); }
+  clear() {
+    this.info = null; this.blocks = new Map(); this.tiles = new Map(); this.queue = [];
+    this.going = 0; this.turn = (this.turn || 0) + 1;
+  }
+  // What the Pi has now (null: none), and which tiles: asked again after one is loaded or removed
+  async read() {
+    const j = await (await fetch("/api/maps", { cache: "no-store" })).json(), info = j.sea && j.sea.v ? j.sea : null;
+    if (info && this.info && info.v === this.info.v) { this.info = info; return; }
+    const have = info ? await (await fetch("/maps/sea/" + info.v + "/have.json")).json() : {};
+    this.clear();
+    for (const k in have) this.blocks.set(k, Uint8Array.from(atob(have[k]), c => c.charCodeAt(0)));
+    this.info = info;
+  }
+  // The Pi has this tile
+  has(z, x, y) {
+    const b = this.blocks.get(z + "/" + (x >> 6) + "_" + (y >> 6)), i = (y & 63) * 64 + (x & 63);
+    return !!b && ((b[i >> 3] >> (i & 7)) & 1) === 1;
+  }
+  // The zoom to show at r meters a pixel here: a tile's pixel at least about the screen's own, up to twice that (its
+  // depths' numbers are five pixels wide)
+  zoom(r, lat) {
+    const z = Math.floor(Math.log2(MERC * Math.cos(lat * Math.PI / 180) / r) + 0.15);
+    return Math.max(this.info.zmin, Math.min(this.info.zmax, z));
+  }
+  // Where a tile lies on the map: its north-west, north-east and south-west corners. It is laid by those three: turned
+  // a degree or two against the grid, and at these zooms its fourth is within a pixel of where that puts it
+  corners(z, x, y) {
+    const n = tileLat(y, z), s = tileLat(y + 1, z), w = tileLon(x, z), e = tileLon(x + 1, z);
+    return [grid(n, w), grid(n, e), grid(s, w)];
+  }
+  // Its box on the map's grid, all of it
+  box() {
+    const [w, s, e, n] = this.info.box, p = [grid(n, w), grid(n, e), grid(s, w), grid(s, e)];
+    const xs = p.map(q => q[0]), ys = p.map(q => q[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+  tile(z, x, y) {
+    const t = this.tiles.get(z + "/" + x + "/" + y);
+    if (t) t.used = performance.now();
+    return t && t.img ? t : null;
+  }
+  // The tiles a map wants, the ones to fetch first at the front: they take the place of what it wanted before
+  want(map, keys) {
+    this.queue = this.queue.filter(q => q.map !== map);
+    const now = performance.now();
+    for (const key of keys) {
+      const t = this.tiles.get(key);
+      if (!t || (t.failed && now - t.failed > 4000)) this.queue.push({ map, key });
+    }
+    this.fetch();
+  }
+  fetch() {
+    while (this.going < FETCHES && this.queue.length) {
+      const { key } = this.queue.shift(), had = this.tiles.get(key), turn = this.turn;
+      if (had && !had.failed) continue;
+      const t = { img: null, used: performance.now(), failed: 0 }, im = new Image();
+      this.tiles.set(key, t); this.going++;
+      const end = good => {
+        if (turn !== this.turn) return;                 // another map has been loaded since
+        this.going--;
+        if (good) t.img = im; else { t.failed = performance.now(); setTimeout(() => this.show(), 4100); }
+        this.show(); this.fetch();
+      };
+      im.onload = () => end(true); im.onerror = () => end(false);
+      im.src = "/maps/sea/" + this.info.v + "/" + key;
+    }
+    if (this.tiles.size > TILES_KEPT) {
+      const old = [...this.tiles.entries()].filter(e => e[1].img).sort((a, b) => a[1].used - b[1].used);
+      for (const [k] of old.slice(0, this.tiles.size - TILES_KEPT + 20)) this.tiles.delete(k);
+    }
+  }
+  show() { for (const m of this.maps) if (m.seaOn) { m.dirty = true; m.kick(); } }
+}
+const SEA = new SeaFloor();
+
 // --- The map ---
 const COL = {
   nodata: "#0b0f12", land: "#151b18", water: "#10304a", shore: "#2d6e9c", river: "#3d8fd1", highway: "#d7d2c4",
@@ -417,6 +516,13 @@ const COL = {
   halo: "rgba(10,14,12,0.85)", peak: "#d8d3c6", hut: "#ffb454", town: "#ffffff", trk: "#ff5c8a", wpt: "#ffd23f",
   fix: "#4da3ff",
 };
+// The same under the sea floor: the topo map's own light colours, so its tiles don't end in a dark sea
+const LIGHT = Object.assign({}, COL, {
+  nodata: "#dbe6ea", land: "#ecefdc", water: "#cee4f2", shore: "#6fa3c4", river: "#6fa9d8", highway: "#b0624f",
+  road: "#8d877a", track: "#7d6243", contour: "#dcbf98", index: "#c79a63", text: "#17211d", dim: "#51605a",
+  halo: "rgba(255,255,255,0.92)", peak: "#4d3f2c", hut: "#a24f00", town: "#10161a", trk: "#e0245e", wpt: "#8a5d00",
+  fix: "#1c78d8",
+});
 const TILE = 256, RES0 = 0.5, ZMAX = 13;     // a tile's side in CSS pixels; meters a pixel at zoom 0
 const NORTH_ISLAND = [-300000, -500000, 450000, 450000];  // where the view may go (its middle), on the map's grid
 // The two files, fetched and read once for every map on the page (the height map is 6 MB)
@@ -439,9 +545,13 @@ class TropoMap {
     el.classList.add("tmap");
     el.innerHTML = '<canvas></canvas><div class="tm-btns"><button data-a="in" aria-label="Zoom in">+</button>' +
       '<button data-a="out" aria-label="Zoom out">−</button><button data-a="me" aria-label="The radio">◎</button>' +
-      '<button data-a="full" aria-label="Full screen">⤢</button></div><div class="tm-note"></div>' +
+      '<button data-a="full" aria-label="Full screen">⤢</button>' +
+      '<button data-a="sea" aria-label="The sea floor" aria-pressed="false" hidden><svg viewBox="0 0 24 24">' +
+      '<path d="M3 7c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 12.5c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>' +
+      '</svg></button></div><div class="tm-note"></div>' +
       '<button class="tm-credit" aria-label="Where the map comes from">' + CREDIT + '</button>' +
-      '<div class="tm-about" hidden><button class="tm-x" aria-label="Close">✕</button>' + CREDITS + '</div>';
+      '<div class="tm-about" hidden><button class="tm-x" aria-label="Close">✕</button><div class="tm-sea" hidden></div>' +
+      CREDITS + '</div>';
     this.cv = el.querySelector("canvas"); this.ctx = this.cv.getContext("2d");
     this.credit = el.querySelector(".tm-credit"); this.about = el.querySelector(".tm-about");
     this.credit.addEventListener("click", () => { this.about.hidden = !this.about.hidden; });
@@ -463,6 +573,8 @@ class TropoMap {
 
   // The two files: the basemap first (the map is there at once), then the height map's 6 MB (the contour lines)
   async load(baseUrl, topoUrl) {
+    SEA.maps.add(this);
+    TropoMap.sea().catch(() => { /* a map without its button */ });
     this.say("Loading the map…");
     try {
       this.base = await once("base " + baseUrl, async () => readBasemap(await (await this.fetchOk(baseUrl)).arrayBuffer()));
@@ -486,6 +598,85 @@ class TropoMap {
     return r;
   }
   say(t) { this.note.textContent = t; this.note.hidden = !t; }
+
+  // --- The sea floor ---
+  // What the Pi has (again: after one is loaded or removed): each map gets its button, and shows it if it did last
+  // time it was on this device
+  static async sea() {
+    await SEA.read();
+    let on = false;
+    try { on = localStorage.getItem("tmap.sea") === "1"; } catch (e) { /* no storage here */ }
+    for (const m of SEA.maps) m.setSea(on && !!SEA.info);
+    return SEA.info;
+  }
+  setSea(on) {
+    const b = this.el.querySelector("[data-a=sea]"), about = this.el.querySelector(".tm-sea"), I = SEA.info;
+    b.hidden = !I; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    this.el.classList.toggle("tm-light", on);
+    this.credit.innerHTML = on ? SEA_CREDIT : CREDIT;
+    about.hidden = !on; about.textContent = "";
+    if (on) for (const [i, t] of ["The sea floor"].concat(I.lines).entries()) {
+      const p = document.createElement("p"), q = p.appendChild(document.createElement(i ? "span" : "b"));
+      q.textContent = t;
+      about.appendChild(p);
+    }
+    this.seaOn = on; this.c = on ? LIGHT : COL;
+    this.flush();
+  }
+  // The button: on, off. On with none of it in view, or it a speck on the whole island, the map goes to it
+  toggleSea() {
+    const on = !this.seaOn;
+    try { localStorage.setItem("tmap.sea", on ? "1" : "0"); } catch (e) { /* no storage here */ }
+    for (const m of SEA.maps) m.setSea(on);
+    if (!on) return;
+    const b = SEA.box(), r = this.view.r, big = (b[2] - b[0]) / r > this.w / 3 || (b[3] - b[1]) / r > this.h / 3;
+    if (!big || !this.seaWanted().want.length) this.fitBox(...b, 400);
+  }
+  // Its tiles in view, the middle ones first: {z, want: [[x, y], ...]}
+  seaWanted() {
+    const v = this.view, W = this.w, H = this.h;
+    const at = [[0, 0], [W, 0], [0, H], [W, H]].map(p => ungrid(this.mx(p[0]), this.my(p[1])));
+    const mid = ungrid(v.x, v.y), z = SEA.zoom(v.r, mid[0]), want = [];
+    const xs = at.map(p => tileX(p[1], z)), ys = at.map(p => tileY(p[0], z));
+    const cx = tileX(mid[1], z) - 0.5, cy = tileY(mid[0], z) - 0.5;
+    for (let y = Math.floor(Math.min(...ys)); y <= Math.floor(Math.max(...ys)); y++)
+      for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) if (SEA.has(z, x, y)) want.push([x, y]);
+    want.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+    return { z, want };
+  }
+  drawSea() {
+    const { z, want } = this.seaWanted();
+    this.seaZ = z;
+    for (const [x, y] of want) {
+      let t = SEA.tile(z, x, y);
+      if (t) { this.lay(t.img, 0, 0, 256, z, x, y); continue; }
+      // Not here yet: its part of a tile further out stands in
+      for (let d = 1; d <= 5 && z - d >= SEA.info.zmin; d++) {
+        t = SEA.tile(z - d, x >> d, y >> d);
+        if (!t) continue;
+        const n = 1 << d;
+        this.lay(t.img, (x % n) * 256 / n, (y % n) * 256 / n, 256 / n, z, x, y);
+        break;
+      }
+    }
+    SEA.want(this, want.map(([x, y]) => z + "/" + x + "/" + y));
+  }
+  // A square of a picture on a tile's place: by its corners, and half a pixel over on each side, so no line shows
+  // between two
+  lay(img, sx, sy, side, z, x, y) {
+    const v = this.view, k = this.dpr / v.r, ox = this.w / 2 * this.dpr, oy = this.h / 2 * this.dpr;
+    const [nw, ne, sw] = SEA.corners(z, x, y).map(p => [(p[0] - v.x) * k + ox, (v.y - p[1]) * k + oy]);
+    const a = (ne[0] - nw[0]) / 256, b = (ne[1] - nw[1]) / 256, c = (sw[0] - nw[0]) / 256, d = (sw[1] - nw[1]) / 256;
+    const o = 0.5 / Math.hypot(a, b);
+    this.ctx.setTransform(a, b, c, d, nw[0], nw[1]);
+    this.ctx.imageSmoothingQuality = "high";
+    this.ctx.drawImage(img, sx, sy, side, side, -o, -o, 256 + 2 * o, 256 + 2 * o);
+  }
+  // The sea floor covers this place of the map's own (a town, a peak): its tile has the name already
+  underSea(p) {
+    const z = this.seaZ;
+    return this.seaOn && SEA.has(z, Math.floor(tileX(p.lo, z)), Math.floor(tileY(p.la, z)));
+  }
 
   // What goes on top: tracks as lists of [lat, lon, new segment] (1e-7 degree), waypoints {lat, lon, name} (1e-7
   // degree), the radio's fix {lat, lon} (degrees) or null; APRS stations {id, name, lat, lon (degrees), icon (a
@@ -584,7 +775,7 @@ class TropoMap {
     if (!this.w) return;
     const ctx = this.ctx, v = this.view, d = this.dpr;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = COL.nodata; ctx.fillRect(0, 0, this.cv.width, this.cv.height);
+    ctx.fillStyle = this.c.nodata; ctx.fillRect(0, 0, this.cv.width, this.cv.height);
     if (this.base) {
       const z = Math.max(0, Math.min(ZMAX, Math.round(Math.log2(v.r / RES0)))), tr = RES0 * Math.pow(2, z), T = TILE * tr;
       const x0 = this.mx(0), x1 = this.mx(this.w), y0 = this.my(this.h), y1 = this.my(0);
@@ -606,6 +797,7 @@ class TropoMap {
       }
       this.work(z, want);
     }
+    if (this.seaOn) this.drawSea();
     // The radio's tracks and the stations' trails, then the map's marks and names over them (the stations' and the
     // waypoints' first), then the waypoints, the stations and the radio's position on top
     ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -665,7 +857,7 @@ class TropoMap {
     const ctx = cv.getContext("2d"), k = d / r, X0 = t.tx * T, Y1 = (t.ty + 1) * T;
     const box = [X0, Y1 - T, X0 + T, Y1], pad = 30 * r;
     const near = b => b[2] >= box[0] - pad && b[0] <= box[2] + pad && b[3] >= box[1] - pad && b[1] <= box[3] + pad;
-    ctx.fillStyle = COL.nodata; ctx.fillRect(0, 0, px, px);
+    ctx.fillStyle = this.c.nodata; ctx.fillRect(0, 0, px, px);
     ctx.setTransform(k, 0, 0, -k, -X0 * k, Y1 * k);
     const lc = lineClass(r), B = this.base;
     // The water: the region's outline is land, then the sea, the lakes and the wide rivers inside an odd number of
@@ -681,8 +873,8 @@ class TropoMap {
       return p;
     };
     const outline = rings.filter(g => g.outline);
-    if (outline.length) { ctx.fillStyle = COL.land; ctx.fill(ringPath(outline), "nonzero"); }
-    if (rings.length) { ctx.fillStyle = COL.water; ctx.fill(ringPath(rings), "evenodd"); }
+    if (outline.length) { ctx.fillStyle = this.c.land; ctx.fill(ringPath(outline), "nonzero"); }
+    if (rings.length) { ctx.fillStyle = this.c.water; ctx.fill(ringPath(rings), "evenodd"); }
     // The contour lines, over the land and under everything else
     const every = this.topo ? contourEvery(r) : 0;
     if (every) this.contourTile(ctx, box, r, every);
@@ -704,13 +896,13 @@ class TropoMap {
       ctx.lineCap = cap || "round"; ctx.lineJoin = "round";
       ctx.stroke(p);
     };
-    stroke([BM.COAST, BM.LAKE], lc, COL.shore, 0.8);
-    stroke([BM.RIVER], Math.min(lc, 1), COL.river, r < 100 ? 1.6 : 1.1);
-    if (lc >= 2) stroke([BM.RIVER], 3, COL.river, r < 20 ? 1.1 : 0.8);
-    stroke([BM.ROAD], lc, COL.road, 1.2, [4, 3], "butt");
-    stroke([BM.HIGHWAY], lc, COL.highway, r < 200 ? 1.8 : 1.2);
-    stroke([BM.TRACK], Math.min(lc, 2), COL.track, r < 50 ? 1.8 : 1.3, [3, 2.5], "butt");
-    if (lc >= 3) stroke([BM.TRACK], 3, COL.track, 1.2, [2, 2.5], "butt");
+    stroke([BM.COAST, BM.LAKE], lc, this.c.shore, 0.8);
+    stroke([BM.RIVER], Math.min(lc, 1), this.c.river, r < 100 ? 1.6 : 1.1);
+    if (lc >= 2) stroke([BM.RIVER], 3, this.c.river, r < 20 ? 1.1 : 0.8);
+    stroke([BM.ROAD], lc, this.c.road, 1.2, [4, 3], "butt");
+    stroke([BM.HIGHWAY], lc, this.c.highway, r < 200 ? 1.8 : 1.2);
+    stroke([BM.TRACK], Math.min(lc, 2), this.c.track, r < 50 ? 1.8 : 1.3, [3, 2.5], "butt");
+    if (lc >= 3) stroke([BM.TRACK], 3, this.c.track, 1.2, [2, 2.5], "butt");
     ctx.setLineDash([]);
     t.done = true;
     this.dirty = true;
@@ -729,8 +921,8 @@ class TropoMap {
       }
     }
     ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.setLineDash([]);
-    ctx.strokeStyle = COL.contour; ctx.lineWidth = (r <= 4 ? 1.1 : 0.9) * r; ctx.stroke(lines);
-    ctx.strokeStyle = COL.index; ctx.lineWidth = (r <= 4 ? 1.6 : 1.3) * r; ctx.stroke(index);
+    ctx.strokeStyle = this.c.contour; ctx.lineWidth = (r <= 4 ? 1.1 : 0.9) * r; ctx.stroke(lines);
+    ctx.strokeStyle = this.c.index; ctx.lineWidth = (r <= 4 ? 1.6 : 1.3) * r; ctx.stroke(index);
   }
   // A block's contour lines at an interval: the fine tiles' where it has them (and fine is wanted), the base tile's
   // elsewhere; kept for the next tile that needs them
@@ -762,7 +954,7 @@ class TropoMap {
     const ctx = this.ctx, v = this.view, B = this.base, lc = lineClass(v.r), mc = markClass(v.r), W = this.w, H = this.h;
     const x0 = this.mx(-40), x1 = this.mx(W + 40), y0 = this.my(H + 20), y1 = this.my(-20);
     const cw = this.credit.offsetWidth + 12, ch = this.credit.offsetHeight + 8;
-    const placed = [[W - 64, 0, W, 250], [0, H - 36, 230, H], [W - cw, H - ch, W, H]];
+    const placed = [[W - 64, 0, W, SEA.info ? 300 : 250], [0, H - 36, 230, H], [W - cw, H - ch, W, H]];
     const free = (a, b, c, d) => {
       if (a < 2 || b < 2 || c > W - 2 || d > H - 2) return false;
       for (const p of placed) if (a < p[2] && c > p[0] && b < p[3] && d > p[1]) return false;
@@ -793,7 +985,7 @@ class TropoMap {
           if (!free(x - 2, y - 10, x + w + 2, y + 3)) continue;
           placed.push([x - 2, y - 10, x + w + 2, y + 3]);
           if (now && n.key !== undefined) now.set(n.key, { i, k: now.size });
-          ctx.font = n.font; ctx.lineWidth = 3; ctx.strokeStyle = COL.halo; ctx.strokeText(n.text, x, y);
+          ctx.font = n.font; ctx.lineWidth = 3; ctx.strokeStyle = this.c.halo; ctx.strokeText(n.text, x, y);
           ctx.fillStyle = n.color; ctx.fillText(n.text, x, y);
           break;
         }
@@ -802,7 +994,8 @@ class TropoMap {
     };
     // The map's own marks in view. With stations on it their places are kept first, so no station's name goes over
     // one (the GPS page's waypoint names may: they come first there)
-    const pts = B ? B.points.filter(p => (p.kind === BM.TOWN ? p.cls <= lc : p.cls <= mc) && inView(p)) : [];
+    const shows = p => (p.kind === BM.TOWN ? p.cls <= lc : p.cls <= mc) && inView(p) && !this.underSea(p);
+    const pts = B ? B.points.filter(shows) : [];
     const box = p => [this.sx(p.x) - 5, this.sy(p.y) - 5, this.sx(p.x) + 5, this.sy(p.y) + 5];
     if (this.over.stations.length) for (const p of pts) placed.push(box(p));
     // The stations' names first, each beside its picture, none over another's. Where two want the same room, which
@@ -817,7 +1010,7 @@ class TropoMap {
     const last = this.named || new Map(), named = new Map(), turn = s => (last.get(s.id) || { k: Infinity }).k;
     st.sort((a, b) => (b.id === this.over.sel) - (a.id === this.over.sel) || (a.faded ? 1 : 0) - (b.faded ? 1 : 0) ||
       turn(a) - turn(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const s of st) name(s.name, this.sx(s.x), this.sy(s.y), "600 12px system-ui, sans-serif", s.faded ? COL.dim : COL.text, "station", s.id);
+    for (const s of st) name(s.name, this.sx(s.x), this.sy(s.y), "600 12px system-ui, sans-serif", s.faded ? this.c.dim : this.c.text, "station", s.id);
     place(last, named);
     this.named = named;
     if (!B) return;
@@ -825,7 +1018,7 @@ class TropoMap {
     for (const w of this.over.waypoints) {
       if (!inView(w)) continue;
       placed.push([this.sx(w.x) - 6, this.sy(w.y) - 6, this.sx(w.x) + 6, this.sy(w.y) + 6]);
-      if (w.name) name(w.name, this.sx(w.x), this.sy(w.y), "600 12px system-ui, sans-serif", COL.wpt, "side");
+      if (w.name) name(w.name, this.sx(w.x), this.sy(w.y), "600 12px system-ui, sans-serif", this.c.wpt, "side");
     }
     place();
     ctx.lineWidth = 1.4;
@@ -833,16 +1026,16 @@ class TropoMap {
       const px = this.sx(p.x), py = this.sy(p.y);
       if (!this.over.stations.length) placed.push(box(p));
       if (p.kind === BM.TOWN) {
-        ctx.strokeStyle = COL.town; ctx.beginPath(); ctx.arc(px, py, p.cls === 0 ? 4 : 3, 0, 7); ctx.stroke();
-        name(p.name, px, py, (p.cls <= 1 ? "600 13px" : "12px") + " system-ui, sans-serif", COL.town, "above");
+        ctx.strokeStyle = this.c.town; ctx.beginPath(); ctx.arc(px, py, p.cls === 0 ? 4 : 3, 0, 7); ctx.stroke();
+        name(p.name, px, py, (p.cls <= 1 ? "600 13px" : "12px") + " system-ui, sans-serif", this.c.town, "above");
       } else if (p.kind === BM.PEAK) {
-        ctx.fillStyle = COL.peak; ctx.beginPath(); ctx.moveTo(px, py - 4); ctx.lineTo(px + 4, py + 3); ctx.lineTo(px - 4, py + 3); ctx.fill();
-        name(p.name ? p.name + " " + p.h : String(p.h), px, py, "11px system-ui, sans-serif", COL.peak, "above");
+        ctx.fillStyle = this.c.peak; ctx.beginPath(); ctx.moveTo(px, py - 4); ctx.lineTo(px + 4, py + 3); ctx.lineTo(px - 4, py + 3); ctx.fill();
+        name(p.name ? p.name + " " + p.h : String(p.h), px, py, "11px system-ui, sans-serif", this.c.peak, "above");
       } else if (p.kind === BM.HUT) {
-        ctx.fillStyle = COL.hut; ctx.beginPath();
+        ctx.fillStyle = this.c.hut; ctx.beginPath();
         ctx.moveTo(px - 4, py + 3); ctx.lineTo(px - 4, py - 1); ctx.lineTo(px, py - 5); ctx.lineTo(px + 4, py - 1); ctx.lineTo(px + 4, py + 3);
         ctx.closePath(); ctx.fill();
-        name(p.name, px, py, "11px system-ui, sans-serif", COL.hut, "below");
+        name(p.name, px, py, "11px system-ui, sans-serif", this.c.hut, "below");
       }
     }
     place();
@@ -851,12 +1044,12 @@ class TropoMap {
       const font = "10px system-ui, sans-serif";
       ctx.font = font;
       for (const sp of B.spots) {
-        if (sp.cls > mc || !inView(sp)) continue;
+        if (sp.cls > mc || !inView(sp) || this.underSea(sp)) continue;
         const px = this.sx(sp.x), py = this.sy(sp.y), t = String(sp.h), w = width(t, font);
         if (!free(px - 2, py - 8, px + 6 + w, py + 5)) continue;
         placed.push([px - 2, py - 8, px + 6 + w, py + 5]);
-        ctx.fillStyle = COL.dim; ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
-        ctx.lineWidth = 3; ctx.strokeStyle = COL.halo; ctx.strokeText(t, px + 4, py + 4); ctx.fillText(t, px + 4, py + 4);
+        ctx.fillStyle = this.c.dim; ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+        ctx.lineWidth = 3; ctx.strokeStyle = this.c.halo; ctx.strokeText(t, px + 4, py + 4); ctx.fillText(t, px + 4, py + 4);
       }
     }
   }
@@ -871,7 +1064,7 @@ class TropoMap {
       }
       ctx.lineCap = "round"; ctx.lineJoin = "round";
       ctx.strokeStyle = "rgba(0,0,0,0.55)"; ctx.lineWidth = 5.5; ctx.stroke();
-      ctx.strokeStyle = COL.trk; ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = this.c.trk; ctx.lineWidth = 3; ctx.stroke();
       if (t.xy.length >= 2) {
         const end = t.xy.length - 2;
         for (const [i, c] of [[0, "#5cd65c"], [end, "#ff3b3b"]]) {
@@ -937,7 +1130,7 @@ class TropoMap {
     const ctx = this.ctx;
     for (const w of this.over.waypoints) {
       ctx.beginPath(); ctx.arc(this.sx(w.x), this.sy(w.y), 4.5, 0, 7);
-      ctx.fillStyle = COL.wpt; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0b0f12"; ctx.stroke();
+      ctx.fillStyle = this.c.wpt; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0b0f12"; ctx.stroke();
     }
     const sel = this.over.sel;
     for (const s of this.over.stations) if (s.id !== sel) this.station(s);
@@ -945,7 +1138,7 @@ class TropoMap {
     if (this.over.fix) {
       const [x, y] = this.over.fix, px = this.sx(x), py = this.sy(y);
       ctx.beginPath(); ctx.arc(px, py, 11, 0, 7); ctx.fillStyle = "rgba(77,163,255,0.22)"; ctx.fill();
-      ctx.beginPath(); ctx.arc(px, py, 6, 0, 7); ctx.fillStyle = COL.fix; ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, 6, 0, 7); ctx.fillStyle = this.c.fix; ctx.fill();
       ctx.lineWidth = 2.5; ctx.strokeStyle = "#fff"; ctx.stroke();
     }
   }
@@ -953,16 +1146,17 @@ class TropoMap {
     const ctx = this.ctx, r = this.view.r;
     const nice = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000];
     const m = nice.find(n => n / r >= 60) || 200000, px = m / r, x = 12, y = this.h - 14;
-    ctx.lineWidth = 4; ctx.strokeStyle = COL.halo; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + px, y); ctx.stroke();
-    ctx.lineWidth = 2; ctx.strokeStyle = COL.text; ctx.stroke();
-    ctx.font = "600 11px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = COL.halo;
+    ctx.lineWidth = 4; ctx.strokeStyle = this.c.halo; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + px, y); ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = this.c.text; ctx.stroke();
+    ctx.font = "600 11px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = this.c.halo;
     const txt = m >= 1000 ? m / 1000 + " km" : m + " m";
-    ctx.strokeText(txt, x, y - 6); ctx.fillStyle = COL.text; ctx.fillText(txt, x, y - 6);
+    ctx.strokeText(txt, x, y - 6); ctx.fillStyle = this.c.text; ctx.fillText(txt, x, y - 6);
     const every = this.topo ? contourEvery(Math.pow(2, Math.round(Math.log2(r / RES0))) * RES0) : 0;
-    if (every) {
-      const c = "contours every " + every + " m", at = x + ctx.measureText(txt).width + 8;
+    if (every || this.seaOn) {
+      const c = this.seaOn ? "depths in metres" : "contours every " + every + " m";
+      const at = x + ctx.measureText(txt).width + 8;
       ctx.font = "11px system-ui, sans-serif";
-      ctx.strokeText(c, at, y - 6); ctx.fillStyle = COL.dim; ctx.fillText(c, at, y - 6);
+      ctx.strokeText(c, at, y - 6); ctx.fillStyle = this.c.dim; ctx.fillText(c, at, y - 6);
     }
   }
 
@@ -1045,7 +1239,7 @@ class TropoMap {
         a.textContent = on ? "✕" : "⤢";
         document.body.classList.toggle("tm-noscroll", on);
         this.resize();
-      }
+      } else if (a.dataset.a === "sea") this.toggleSea();
     });
   }
   zoomAt(px, py, k) {
@@ -1056,7 +1250,9 @@ class TropoMap {
   }
 }
 
-TropoMap.lib = { grid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY };
+TropoMap.prototype.c = COL; TropoMap.prototype.seaOn = false;      // a map's colours, and its sea floor off: until setSea()
+TropoMap.lib = { grid, ungrid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY, SeaFloor, tileX, tileY,
+  tileLon, tileLat };
 root.TropoMap = TropoMap;
 if (typeof module !== "undefined") module.exports = TropoMap;
 })(typeof window !== "undefined" ? window : globalThis);

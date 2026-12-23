@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+# map_packs.py - the sea-floor map on the Pi: the very files the T-Deck reads from its card (the maps/sea folder Tropo
+# Deck's map builder makes), kept in /var/lib/tropo-pi/maps/sea and given to the panel's maps as pictures (tropo_pi.py
+# serves them, map.js draws them). An update of the Pi leaves them alone.
+#
+# A pack is a folder: <z>/<cx>_<cy>.tdp, a file for each block of 64 x 64 Web Mercator tiles (cx = x // 64), and
+# info.txt: what it is and whose depths. A file (cheeseoverdose/tropo-deck, main/tiles.c), little endian:
+#
+#   0    "TDPK", u16 version (1), u8 zoom, u8 the tiles' format, u32 cx, u32 cy
+#   16   8 bytes: the builder's mark of what the block was made from
+#   24   u32 the CRC-32 of everything after these 32 bytes, u32 how many tiles
+#   32   4096 x (u32 offset, u32 length), by y then x; length 0: no tile there
+#   then the tiles. Format 0: a palette (u8 count, RGB565 colours) and the zlib-packed 256 x 256 palette indices.
+#   Format 1 (the T-Deck's aerial photos): a JPEG
+#
+# It comes from a computer's browser, with the T-Deck's card in the computer, a piece at a time, so a dropped Wi-Fi
+# costs one piece: start() says which of its files the Pi hasn't got, put() takes them and keeps a file only when its
+# CRC is right, finish() drops the files the new map hasn't and writes info.txt. A load that was cut short carries on
+# when the same folder is picked again. Copying the folder there by hand does as well.
+
+import base64
+import json
+import math
+import os
+import re
+import secrets
+import shutil
+import struct
+import threading
+import time
+import zlib
+
+import numpy as np
+
+BLOCK = 64
+HDR = 32
+INDEX = BLOCK * BLOCK * 8
+SIDE = 256
+PIECE_MAX = 8 << 20         # the most put() takes at once (the page sends 2 MB)
+FILES_MAX = 3000
+KEEP_FREE = 300 << 20       # room left on the Pi's card for everything else
+NAME = re.compile(r"^(\d{1,2})/(\d{1,7})_(\d{1,7})\.tdp$")
+LOADING = "loading.json"
+
+
+def head(b):
+    """A block file's first 32 bytes: {z, cx, cy, fmt, crc, tiles}. ValueError when they aren't one's"""
+    if len(b) < HDR or b[:4] != b"TDPK":
+        raise ValueError("That isn't one of the T-Deck's map files")
+    ver, z, fmt, cx, cy = struct.unpack_from("<HBBII", b, 4)
+    crc, tiles = struct.unpack_from("<II", b, 24)
+    if ver != 1 or fmt not in (0, 1) or z > 22 or tiles > BLOCK * BLOCK:
+        raise ValueError("That map file is of a kind this doesn't know: update the Pi")
+    return {"z": z, "cx": cx, "cy": cy, "fmt": fmt, "crc": crc, "tiles": tiles}
+
+
+def _chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def png(data):
+    """A palette tile as a PNG: the same colours and the same pixels. ValueError for a damaged one"""
+    n = (data[0] or 256) if data else 0
+    if not n or len(data) < 1 + 2 * n:
+        raise ValueError("A damaged tile")
+    try:
+        px = zlib.decompressobj().decompress(data[1 + 2 * n:], SIDE * SIDE)
+    except zlib.error:
+        raise ValueError("A damaged tile")
+    if len(px) != SIDE * SIDE:
+        raise ValueError("A damaged tile")
+    pal = bytearray()
+    for c in struct.unpack_from("<%dH" % n, data, 1):
+        r, g, b = c >> 11, (c >> 5) & 63, c & 31
+        pal += bytes((r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2))
+    rows = b"".join(b"\0" + px[i:i + SIDE] for i in range(0, SIDE * SIDE, SIDE))      # each row unfiltered
+    return (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", SIDE, SIDE, 8, 3, 0, 0, 0)) +
+            _chunk(b"PLTE", bytes(pal)) + _chunk(b"IDAT", zlib.compress(rows, 6)) + _chunk(b"IEND", b""))
+
+
+def _lon(x, z):
+    return x / (1 << z) * 360.0 - 180.0
+
+
+def _lat(y, z):
+    return math.degrees(math.atan(math.sinh(math.pi * (1.0 - 2.0 * y / (1 << z)))))
+
+
+def _mb(n):
+    return "%d MB" % math.ceil(n / 1e6)
+
+
+class Pack:
+    """One map pack's folder"""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.lock = threading.RLock()       # one hand at a time on the files (tiles are read without it)
+        self._known = (None, None)          # the files as they were, and what they came to
+        self._looked = None                 # when they were last looked at
+
+    def _files(self):
+        """Every block here: {name: (path, size, when it was written)}"""
+        out = {}
+        try:
+            zooms = [d for d in os.scandir(self.folder) if d.is_dir() and d.name.isdigit()]
+        except OSError:
+            return out
+        for d in zooms:
+            for f in os.scandir(d.path):
+                name = d.name + "/" + f.name
+                if NAME.match(name) and f.is_file():
+                    st = f.stat()
+                    out[name] = (f.path, st.st_size, st.st_mtime_ns)
+        return out
+
+    def _read(self, now=True):
+        """What the files come to: {files, bytes, tiles, zmin, zmax, box, v, have}; None with none. Worked out again
+        only when they change; now=False: as they were up to 2 s ago will do (a map asks for its tiles by the dozen)"""
+        if not now and self._looked is not None and time.monotonic() - self._looked < 2:
+            return self._known[1]
+        self._looked = time.monotonic()
+        files = self._files()
+        mark = tuple(sorted((n, s, t) for n, (_, s, t) in files.items()))
+        with self.lock:
+            if self._known[0] == mark:
+                return self._known[1]
+        have, spans, tiles, crc = {}, {}, 0, 0
+        for name, (path, _, _) in sorted(files.items()):
+            try:
+                with open(path, "rb") as f:
+                    b = f.read(HDR + INDEX)
+                h = head(b)
+            except (OSError, ValueError):
+                continue
+            z, cx, cy = (int(v) for v in NAME.match(name).groups())
+            if len(b) != HDR + INDEX or (h["z"], h["cx"], h["cy"]) != (z, cx, cy):
+                continue
+            here = np.frombuffer(b, "<u4", offset=HDR)[1::2] != 0
+            if not here.any():
+                continue
+            at = np.flatnonzero(here)
+            xs, ys = cx * BLOCK + at % BLOCK, cy * BLOCK + at // BLOCK
+            s = spans.get(z, (1 << 30, 1 << 30, -1, -1))
+            spans[z] = (min(s[0], int(xs.min())), min(s[1], int(ys.min())), max(s[2], int(xs.max())),
+                        max(s[3], int(ys.max())))
+            have["%d/%d_%d" % (z, cx, cy)] = base64.b64encode(np.packbits(here, bitorder="little").tobytes()).decode()
+            tiles += len(at)
+            crc = zlib.crc32(b[:HDR] + name.encode(), crc)
+        out = None
+        if have:
+            z = max(spans)
+            x0, y0, x1, y1 = spans[z]
+            out = {"files": len(have), "bytes": sum(s for _, s, _ in files.values()), "tiles": tiles,
+                   "zmin": min(spans), "zmax": z, "v": "%08x" % crc, "have": have,
+                   "box": [_lon(x0, z), _lat(y1 + 1, z), _lon(x1 + 1, z), _lat(y0, z)]}
+        with self.lock:
+            self._known = (mark, out)
+        return out
+
+    def lines(self):
+        """info.txt's lines for people: what it is, how far it goes, whose depths, the areas closed to fishing"""
+        try:
+            with open(os.path.join(self.folder, "info.txt"), encoding="utf-8", errors="replace") as f:
+                text = f.read(4000)
+        except OSError:
+            return []
+        rows = ["".join(c for c in line if c.isprintable()).strip() for line in text.split("\n")]
+        return [t for t in rows if t and not t.startswith("zoom ")][:12]
+
+    def _loading(self):
+        try:
+            with open(os.path.join(self.folder, LOADING)) as f:
+                j = json.load(f)
+            return j if isinstance(j, dict) and isinstance(j.get("files"), dict) else None
+        except (OSError, ValueError):
+            return None
+
+    def info(self):
+        """For the panel: what is here, less the list of tiles (have()); None with nothing here. unfinished: a load
+        that was started and hasn't ended, {files, here}"""
+        got, plan = self._read(), self._loading()
+        if not got and not plan:
+            return None
+        out = {k: v for k, v in (got or {}).items() if k != "have"}
+        out["lines"] = self.lines() if got else []
+        if plan:
+            out["unfinished"] = {"files": len(plan["files"]), "here": len(plan["files"]) - len(self._wanting(plan))}
+        return out
+
+    def have(self):
+        """Which tiles there are: {"z/cx_cy": 512 bytes, a bit for each of the block's tiles by y then x (the lowest
+        first), in base64}"""
+        got = self._read()
+        return got["have"] if got else {}
+
+    def version(self):
+        got = self._read(now=False)
+        return got["v"] if got else None
+
+    def tile(self, z, x, y):
+        """A tile as a picture: (its type, its bytes), or None where there isn't one"""
+        if not (0 <= z <= 22 and 0 <= x < 1 << z and 0 <= y < 1 << z):
+            return None
+        try:
+            with open(os.path.join(self.folder, str(z), "%d_%d.tdp" % (x // BLOCK, y // BLOCK)), "rb") as f:
+                fmt = head(f.read(HDR))["fmt"]
+                f.seek(HDR + ((y % BLOCK) * BLOCK + x % BLOCK) * 8)
+                at, n = struct.unpack("<II", f.read(8))
+                if not n or n > 4 << 20:
+                    return None
+                f.seek(at)
+                data = f.read(n)
+            if len(data) != n:
+                return None
+            return ("image/jpeg", data) if fmt == 1 else ("image/png", png(data))
+        except (OSError, ValueError, struct.error):
+            return None
+
+    # --- Loading one ---
+    def _path(self, name):
+        return os.path.join(self.folder, *name.split("/"))
+
+    def _same(self, name, size, first):
+        """The Pi has this file already: as long, and the same first 32 bytes (the CRC of the rest is among them)"""
+        try:
+            path = self._path(name)
+            if os.path.getsize(path) != size:
+                return False
+            with open(path, "rb") as f:
+                return f.read(HDR).hex() == first
+        except OSError:
+            return False
+
+    def _wanting(self, plan):
+        return [n for n, (size, first) in plan["files"].items() if not self._same(n, size, first)]
+
+    def start(self, files):
+        """A map about to come: files, [{name ("16/1010_622.tdp"), size, head (its first 32 bytes in hex)}, ...].
+        -> {id (put()'s and finish()'s), send: [the names the Pi hasn't got], bytes: how much that is}"""
+        if not isinstance(files, list) or not files:
+            raise ValueError("There's no sea-floor map in that folder")
+        if len(files) > FILES_MAX:
+            raise ValueError("That's more files than a sea-floor map has")
+        plan = {}
+        for f in files:
+            name, size, first = str(f.get("name")), f.get("size"), str(f.get("head")).lower()
+            m = NAME.match(name)
+            if not m or not isinstance(size, int) or isinstance(size, bool) or not re.match(r"^[0-9a-f]{64}$", first):
+                raise ValueError("That isn't one of the T-Deck's map files: %s" % name[:60])
+            h = head(bytes.fromhex(first))
+            if [h["z"], h["cx"], h["cy"]] != [int(v) for v in m.groups()] or size < HDR + INDEX:
+                raise ValueError("%s isn't the map file its name says" % name)
+            plan[name] = [size, first]
+        with self.lock:
+            j = {"id": secrets.token_hex(8), "files": plan}
+            send = self._wanting(j)
+            need = sum(plan[n][0] for n in send)
+            os.makedirs(self.folder, exist_ok=True)
+            room = shutil.disk_usage(self.folder).free - KEEP_FREE
+            if need > room:
+                raise ValueError("Not enough room on the Pi: the map needs %s, and there's %s to spare"
+                                 % (_mb(need), _mb(max(0, room))))
+            for path in self._parts():
+                os.remove(path)
+            self._write(LOADING, json.dumps(j))
+        return {"id": j["id"], "send": send, "bytes": need}
+
+    def _parts(self):
+        out = []
+        for d, _, names in os.walk(self.folder):
+            out += [os.path.join(d, n) for n in names if n.endswith(".part")]
+        return out
+
+    def _write(self, name, text):
+        path = os.path.join(self.folder, name)
+        with open(path + ".part", "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(path + ".part", path)
+
+    def _plan(self, load):
+        plan = self._loading()
+        if not plan or plan.get("id") != load:
+            raise ValueError("Another load has started since, or this one is over: pick the folder again")
+        return plan
+
+    def put(self, load, name, at, data):
+        """The next piece of a file, from byte at. -> {at: how much of it is here now, done}. A piece from anywhere
+        but the end of what's here is left out, and the answer says where to go on from: so one whose answer was lost
+        does no harm when it's sent again"""
+        with self.lock:
+            plan = self._plan(load)
+            if name not in plan["files"]:
+                raise ValueError("That file isn't in the map being loaded")
+            size, first = plan["files"][name]
+            path = self._path(name)
+            part = path + ".part"
+            if self._same(name, size, first):
+                return {"at": size, "done": True}
+            here = os.path.getsize(part) if os.path.exists(part) else 0
+            if at != here:
+                return {"at": here, "done": False}
+            if not data or len(data) > PIECE_MAX or here + len(data) > size:
+                raise ValueError("That piece doesn't fit its file")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(part, "ab") as f:
+                f.write(data)
+                here += len(data)
+                if here == size:
+                    f.flush()
+                    os.fsync(f.fileno())
+            if here < size:
+                return {"at": here, "done": False}
+            if not self._whole(part, first):
+                os.remove(part)
+                raise ValueError("%s came damaged: try again. If it does it again, build the map again" % name)
+            os.replace(part, path)
+            return {"at": size, "done": True}
+
+    @staticmethod
+    def _whole(path, first):
+        """The file is what its header says: its CRC, and every tile inside it"""
+        with open(path, "rb") as f:
+            b = f.read(HDR)
+            if b.hex() != first:
+                return False
+            index = f.read(INDEX)
+            crc = zlib.crc32(index)
+            while True:
+                more = f.read(1 << 20)
+                if not more:
+                    break
+                crc = zlib.crc32(more, crc)
+            end = f.tell()
+        if crc != head(b)["crc"] or len(index) != INDEX:
+            return False
+        t = np.frombuffer(index, "<u4").astype(np.int64)
+        at, n = t[::2], t[1::2]
+        return bool(((n == 0) | ((at >= HDR + INDEX) & (at + n <= end))).all())
+
+    def finish(self, load, info=""):
+        """Every file has come: the old map's others go, and info.txt is the new one's. -> info()"""
+        with self.lock:
+            plan = self._plan(load)
+            missing = self._wanting(plan)
+            if missing:
+                raise ValueError("%d of the map's %d files haven't come yet" % (len(missing), len(plan["files"])))
+            for name, (path, _, _) in self._files().items():
+                if name not in plan["files"]:
+                    os.remove(path)
+            for path in self._parts():
+                os.remove(path)
+            for d in os.listdir(self.folder):
+                if d.isdigit() and not os.listdir(os.path.join(self.folder, d)):
+                    os.rmdir(os.path.join(self.folder, d))
+            self._write("info.txt", str(info or "")[:4000])
+            os.remove(os.path.join(self.folder, LOADING))
+        return self.info()
+
+    def remove(self):
+        with self.lock:
+            shutil.rmtree(self.folder, ignore_errors=True)
+            if os.path.exists(self.folder):
+                raise ValueError("The Pi couldn't remove it: is its card read-only?")
