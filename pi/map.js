@@ -3,8 +3,8 @@
 // peaks and spot heights) and the height map its contour lines come from. The Pi keeps both in maps/ and only serves
 // them; the phone draws the map, and fetches and reads the files once for both pages. On top: the radio's tracks,
 // waypoints and position; on the APRS page the stations heard, their trails, a tap picking one. Drag to pan, pinch or
-// scroll to zoom, double-tap to zoom in. With the T-Deck's sea-floor map on the Pi (map_packs.py), a button lays it
-// over the map.
+// scroll to zoom, double-tap to zoom in. The button at the top left picks the layer: the topo map, or the sea floor
+// over it (the T-Deck's own map, once it's on the Pi: map_packs.py).
 //
 // The files' formats are the firmware's (cheeseoverdose/tropo, docs/spec/navigate.md 7 and 9): the
 // readers here do what its basemap.c and topo.c do, and tests/test_map_js.py checks them against what the radio's
@@ -538,6 +538,7 @@ const contourEvery = r => r <= 8 ? 20 : r <= 16 ? 50 : r <= 32 ? 100 : r <= 64 ?
 
 class TropoMap {
   // opts: onNoFix() (the ◎ button with nothing to show), onPick(id or null) (a tap on a station, or off them),
+  // onNoSea() (the sea floor picked with none on the Pi),
   // key (where the view is kept between visits), bounds ([x0, y0, x1, y1]: where its middle may go)
   constructor(el, opts = {}) {
     this.el = el; this.opts = opts;
@@ -545,10 +546,10 @@ class TropoMap {
     el.classList.add("tmap");
     el.innerHTML = '<canvas></canvas><div class="tm-btns"><button data-a="in" aria-label="Zoom in">+</button>' +
       '<button data-a="out" aria-label="Zoom out">−</button><button data-a="me" aria-label="The radio">◎</button>' +
-      '<button data-a="full" aria-label="Full screen">⤢</button>' +
-      '<button data-a="sea" aria-label="The sea floor" aria-pressed="false" hidden><svg viewBox="0 0 24 24">' +
-      '<path d="M3 7c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 12.5c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>' +
-      '</svg></button></div><div class="tm-note"></div>' +
+      '<button data-a="full" aria-label="Full screen">⤢</button></div>' +
+      '<div class="tm-layers"><button class="tm-layer" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24">' +
+      '<path d="M12 3l9 5-9 5-9-5zM3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/></svg><span></span></button>' +
+      '<div class="tm-menu" role="radiogroup" aria-label="Map layer" hidden></div></div><div class="tm-note"></div>' +
       '<button class="tm-credit" aria-label="Where the map comes from">' + CREDIT + '</button>' +
       '<div class="tm-about" hidden><button class="tm-x" aria-label="Close">✕</button><div class="tm-sea" hidden></div>' +
       CREDITS + '</div>';
@@ -557,6 +558,8 @@ class TropoMap {
     this.credit.addEventListener("click", () => { this.about.hidden = !this.about.hidden; });
     el.querySelector(".tm-x").addEventListener("click", () => { this.about.hidden = true; });
     this.note = el.querySelector(".tm-note");
+    this.layer = el.querySelector(".tm-layer"); this.menu = el.querySelector(".tm-menu");
+    this.drawLayers();
     this.base = null; this.topo = null;
     this.tiles = new Map(); this.queue = []; this.cont = new Map();
     this.view = this.restore();
@@ -599,9 +602,27 @@ class TropoMap {
   }
   say(t) { this.note.textContent = t; this.note.hidden = !t; }
 
-  // --- The sea floor ---
-  // What the Pi has (again: after one is loaded or removed): each map gets its button, and shows it if it did last
-  // time it was on this device
+  // --- The layers: the topo map, and the sea floor over it ---
+  // The button says which is showing; its menu has them all, the sea floor too while the Pi has none (picking it then
+  // says how to load one)
+  drawLayers() {
+    const rows = [["topo", "Topo map", "Contours, tracks and huts", !this.seaOn],
+      ["sea", "Sea floor", SEA.info ? "Depths, reefs and bays" : "Not on the Pi yet: tap to load it", this.seaOn]];
+    const name = rows.find(r => r[3])[1];
+    this.layer.querySelector("span").textContent = name;
+    this.layer.setAttribute("aria-label", "Map layer: " + name);
+    this.menu.textContent = "";
+    for (const [id, title, what, on] of rows) {
+      const b = document.createElement("button");
+      b.dataset.layer = id; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", on ? "true" : "false");
+      b.appendChild(document.createElement("b")).textContent = title;
+      b.appendChild(document.createElement("small")).textContent = what;
+      this.menu.appendChild(b);
+    }
+  }
+  openLayers(open) { this.menu.hidden = !open; this.layer.setAttribute("aria-expanded", open ? "true" : "false"); }
+  // What the Pi has of the sea floor (again: after one is loaded or removed): every map on the page shows it if it did
+  // last time on this device
   static async sea() {
     await SEA.read();
     let on = false;
@@ -610,8 +631,7 @@ class TropoMap {
     return SEA.info;
   }
   setSea(on) {
-    const b = this.el.querySelector("[data-a=sea]"), about = this.el.querySelector(".tm-sea"), I = SEA.info;
-    b.hidden = !I; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    const about = this.el.querySelector(".tm-sea"), I = SEA.info;
     this.el.classList.toggle("tm-light", on);
     this.credit.innerHTML = on ? SEA_CREDIT : CREDIT;
     about.hidden = !on; about.textContent = "";
@@ -621,11 +641,15 @@ class TropoMap {
       about.appendChild(p);
     }
     this.seaOn = on; this.c = on ? LIGHT : COL;
+    this.drawLayers();
     this.flush();
   }
-  // The button: on, off. On with none of it in view, or it a speck on the whole island, the map goes to it
-  toggleSea() {
-    const on = !this.seaOn;
+  // A layer picked, for every map on the page. The sea floor with none of it in view, or it a speck on the whole
+  // island: the map goes to it
+  pickLayer(id) {
+    const on = id === "sea";
+    this.openLayers(false);
+    if (on && !SEA.info) { if (this.opts.onNoSea) this.opts.onNoSea(); return; }
     try { localStorage.setItem("tmap.sea", on ? "1" : "0"); } catch (e) { /* no storage here */ }
     for (const m of SEA.maps) m.setSea(on);
     if (!on) return;
@@ -723,8 +747,8 @@ class TropoMap {
     if (st.length) {                    // stations: at least 3 km across, so one alone isn't the whole screen
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hx = Math.max((x1 - x0) / 2, 1500), hy = Math.max((y1 - y0) / 2, 1500);
       x0 = cx - hx; x1 = cx + hx; y0 = cy - hy; y1 = cy + hy;
-      this.fitBox(x0, y0, x1, y1, 4000, [44, 40, 96, 56]);     // their pictures and names clear of the buttons
-    } else this.fitBox(x0, y0, x1, y1, 400, [30, 30, 80, 44]);  // a track clear of the buttons and the scale
+      this.fitBox(x0, y0, x1, y1, 4000, [44, 76, 96, 56]);     // their pictures and names clear of the buttons
+    } else this.fitBox(x0, y0, x1, y1, 400, [30, 66, 80, 44]);  // a track clear of the buttons and the scale
     return true;
   }
   // The view on a box of the grid, the box within the screen less pad ([left, top, right, bottom] pixels)
@@ -954,7 +978,8 @@ class TropoMap {
     const ctx = this.ctx, v = this.view, B = this.base, lc = lineClass(v.r), mc = markClass(v.r), W = this.w, H = this.h;
     const x0 = this.mx(-40), x1 = this.mx(W + 40), y0 = this.my(H + 20), y1 = this.my(-20);
     const cw = this.credit.offsetWidth + 12, ch = this.credit.offsetHeight + 8;
-    const placed = [[W - 64, 0, W, SEA.info ? 300 : 250], [0, H - 36, 230, H], [W - cw, H - ch, W, H]];
+    const lw = this.layer ? this.layer.offsetWidth + 18 : 0;
+    const placed = [[W - 64, 0, W, 250], [0, 0, lw, 62], [0, H - 36, 230, H], [W - cw, H - ch, W, H]];
     const free = (a, b, c, d) => {
       if (a < 2 || b < 2 || c > W - 2 || d > H - 2) return false;
       for (const p of placed) if (a < p[2] && c > p[0] && b < p[3] && d > p[1]) return false;
@@ -1226,6 +1251,13 @@ class TropoMap {
       const [px, py] = pos(e);
       this.zoomAt(px, py, Math.exp(e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025)));
     }, { passive: false });
+    this.layer.addEventListener("click", () => this.openLayers(this.menu.hidden));
+    this.menu.addEventListener("click", e => { const b = e.target.closest("[data-layer]"); if (b) this.pickLayer(b.dataset.layer); });
+    // The menu closes at a touch anywhere else, and at Esc (which then closes nothing more)
+    document.addEventListener("pointerdown", e => { if (!this.menu.hidden && !e.target.closest(".tm-layers")) this.openLayers(false); });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && !this.menu.hidden) { this.openLayers(false); e.stopImmediatePropagation(); }
+    }, true);
     this.el.querySelector(".tm-btns").addEventListener("click", e => {
       const a = e.target.closest("button");
       if (!a) return;
@@ -1239,7 +1271,7 @@ class TropoMap {
         a.textContent = on ? "✕" : "⤢";
         document.body.classList.toggle("tm-noscroll", on);
         this.resize();
-      } else if (a.dataset.a === "sea") this.toggleSea();
+      }
     });
   }
   zoomAt(px, py, k) {

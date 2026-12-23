@@ -393,7 +393,9 @@ shows what the radio shows, and it needs no internet. Drag to move it, pinch
 or use **+** and **−** to zoom (or the scroll wheel on a laptop), and
 double-tap to zoom in. **◎** goes close in to where the radio is (with no
 position yet, to the day's walk); **⤢** fills the screen with the map, and
-**✕** brings it back.
+**✕** brings it back. The button at the top left says which layer is showing:
+tap it to pick **Topo map** or **Sea floor** (below). The APRS map has the same
+button and shows the same layer, and each phone or computer keeps its own.
 
 Contour lines come in as you zoom in: every 200 m, then 100, 50 and 20 m,
 with every fifth line darker; the scale in the corner says which. Close in,
@@ -420,8 +422,9 @@ maps. It's the same files, so there's nothing to build again:
    pick the **sea** folder. The browser asks if you want to upload its files:
    they only go to the Pi. (Picking **maps** itself works too: only the sea
    floor's files are sent, not the topo maps or the photos.)
-3. The map goes to it when it's done. The **waves** button on the map takes it
-   away and brings it back, and each phone or computer remembers which.
+3. The map goes to it when it's done. From then on it's the **Sea floor** layer
+   of the button at the map's top left, on every phone and computer that opens
+   the panel. (Picked before there's one on the Pi, it opens this card.)
 
 If the Wi-Fi drops, the load waits and goes on. If the page is closed halfway,
 pick the same folder again: only the files that are missing are sent. The same

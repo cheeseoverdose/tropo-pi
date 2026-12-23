@@ -260,9 +260,21 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .tm-btns { position:absolute; right:10px; top:10px; display:flex; flex-direction:column; gap:8px; }
 .tm-btns button { width:44px; height:44px; min-height:44px; padding:0; border-radius:12px; background:rgba(16,22,26,.88);
   border:1px solid rgba(255,255,255,.09); color:var(--fg); font-size:21px; font-weight:500; }
-.tm-btns button svg { width:24px; height:24px; flex:none; stroke:currentColor; fill:none; stroke-width:2; stroke-linecap:round; }
-.tm-btns button.on { background:#1d5f94; color:#fff; } .tm-btns button[hidden] { display:none; }
-.tm-note { position:absolute; left:10px; top:10px; max-width:calc(100% - 80px); padding:5px 10px; border-radius:10px;
+/* Which layer the map shows, and the menu to pick another */
+.tm-layers { position:absolute; left:10px; top:10px; width:264px; max-width:calc(100% - 74px); pointer-events:none; }
+.tm-layers > * { pointer-events:auto; }
+.tm-layer { height:44px; min-height:44px; padding:0 13px 0 11px; gap:8px; border-radius:12px; background:rgba(16,22,26,.88);
+  border:1px solid rgba(255,255,255,.09); font-size:15px; }
+.tm-layer svg { width:21px; height:21px; flex:none; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
+.tm-layer::after { content:""; width:7px; height:7px; margin:-4px 1px 0 2px; border:solid var(--dim); border-width:0 2px 2px 0; transform:rotate(45deg); }
+.tm-menu { margin-top:6px; padding:5px; border-radius:14px; background:rgba(16,22,26,.97); border:1px solid rgba(255,255,255,.12);
+  box-shadow:0 8px 24px rgba(0,0,0,.5); }
+.tm-menu button { display:grid; grid-template-columns:20px 1fr; gap:1px 11px; align-items:center; width:100%; min-height:56px; padding:8px 10px;
+  text-align:left; background:none; border-radius:10px; }
+.tm-menu button::before { content:""; grid-row:1 / 3; box-sizing:border-box; width:20px; height:20px; border-radius:50%; border:2px solid var(--dim); }
+.tm-menu button[aria-checked=true]::before { border:6px solid var(--accent); }
+.tm-menu small { grid-column:2; color:var(--dim); font-weight:400; font-size:13px; line-height:1.3; }
+.tm-note { position:absolute; left:10px; top:62px; max-width:calc(100% - 80px); padding:5px 10px; border-radius:10px;
   background:rgba(16,22,26,.88); color:var(--dim2); font-size:13px; }
 .tm-credit { position:absolute; right:4px; bottom:1px; min-height:0; padding:4px; background:none; border:0;
   font-size:10px; font-weight:400; color:#8a9a92; text-shadow:0 0 3px #000, 0 0 3px #000; }
@@ -276,7 +288,8 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
   background:none; border:0; color:var(--fg); font-size:17px; }
 .tmap.tm-full { position:fixed; inset:0; z-index:60; height:auto; min-height:0; border-radius:0; }
 .tmap.tm-full .tm-btns { top:calc(10px + env(safe-area-inset-top)); right:calc(10px + env(safe-area-inset-right)); }
-.tmap.tm-full .tm-note { top:calc(10px + env(safe-area-inset-top)); }
+.tmap.tm-full .tm-layers { top:calc(10px + env(safe-area-inset-top)); left:calc(10px + env(safe-area-inset-left)); }
+.tmap.tm-full .tm-note { top:calc(62px + env(safe-area-inset-top)); }
 .tmap.tm-full .tm-credit { bottom:calc(1px + env(safe-area-inset-bottom)); }
 .tmap.tm-full .tm-about { bottom:calc(26px + env(safe-area-inset-bottom)); }
 body.tm-noscroll { overflow:hidden; }
@@ -409,6 +422,8 @@ body.pc #ap-list button { min-height:50px; padding:7px 10px; }
 body.pc .ce-mv button { min-height:28px; width:30px; font-size:14px; }
 body.pc .att button.x { width:32px; min-height:32px; }
 body.pc .tm-btns button { width:34px; height:34px; min-height:34px; font-size:17px; border-radius:9px; }
+body.pc .tm-layer { height:34px; min-height:34px; font-size:14px; border-radius:9px; } body.pc .tm-note { top:52px; }
+body.pc .tm-menu button { min-height:48px; padding:6px 10px; }
 body.pc .tmap canvas { cursor:grab; }
 body.pc #ask p, body.pc .msgbody { font-size:15px; }
 body.pc #toast { left:auto; right:32px; width:400px; bottom:28px; }
@@ -2091,7 +2106,7 @@ $("g-all").addEventListener("toggle", () => {
 let gmap = null, gmapDay = null, gfix = null;
 function gpsMap() {
   if (!gmap && window.TropoMap) {
-    gmap = new TropoMap($("g-mapbox"), { onNoFix: () => toast("No position from the radio yet, and no day picked") });
+    gmap = new TropoMap($("g-mapbox"), { onNoFix: () => toast("No position from the radio yet, and no day picked"), onNoSea: seaHow });
     if (gfix) gmap.setOverlay({ fix: gfix });
     gmap.load("/maps/basemap.bin", "/maps/north-island.topo");
   }
@@ -2106,7 +2121,7 @@ const mb = n => n < 1e6 ? "under 1 MB" : Math.round(n / 1e6) + " MB";
 async function seaCard() {
   const j = await api("/api/maps"), s = j.sea, half = s && s.unfinished, here = s && s.v;
   txt($("g-sea-st"), seaJob ? "Loading" : half ? "Not finished" : here ? "On the Pi" : "Not on the Pi");
-  txt($("g-sea-what"), here ? "The waves button on the map shows it, and takes it away again. " + mb(s.bytes) + " on the Pi." :
+  txt($("g-sea-what"), here ? "On the map, tap the layer's name (top left) and pick Sea floor. " + mb(s.bytes) + " on the Pi." :
     "The map you made for the T-Deck: depth contours, reefs, bays and the areas closed to fishing, on the GPS and APRS maps here too.");
   const box = $("g-sea-lines"); box.textContent = "";
   for (const t of here ? s.lines : []) { const p = document.createElement("p"); p.className = "note" + (/^WARNING/.test(t) ? " warn" : ""); p.textContent = t; box.appendChild(p); }
@@ -2161,7 +2176,7 @@ $("g-sea-files").onchange = async () => {
     now(""); toast("The sea floor is on the Pi");
     try { localStorage.setItem("tmap.sea", "0"); } catch (e) { /* no storage here */ }
     await TropoMap.sea();
-    if (gmap && cur === "s-gps") { gmap.toggleSea(); scrollToEl($("g-mapcard")); }
+    if (gmap && cur === "s-gps") { gmap.pickLayer("sea"); scrollToEl($("g-mapcard")); }
   } catch (e) { now(e.message); }
   finally {
     seaJob = null; removeEventListener("beforeunload", stay); hid(bar, true); hid($("g-sea-stop"), true);
@@ -2182,6 +2197,12 @@ $("g-sea-del").onclick = async () => {
   try { await api("/api/maps/sea", { method: "DELETE" }); await TropoMap.sea(); toast("Removed"); } catch (e) { toast(e.message); }
   seaCard().catch(() => {});
 };
+// The sea floor picked on a map with none on the Pi: its card on the GPS page, which says how to load one
+function seaHow() {
+  const full = document.querySelector(".tmap.tm-full .tm-btns [data-a=full]"); if (full) full.click();
+  if (cur !== "s-gps") go("s-gps");
+  $("g-sea").open = true; scrollToEl($("g-seacard"));
+}
 // A day's track and the waypoints near it, on the map: zoomed to them when the day is new to it
 function drawMap(j, day) {
   if (!gpsMap()) return;
@@ -2829,7 +2850,8 @@ try { apHours = Number(localStorage.getItem("aprs.hours")) || 3; } catch (e) { /
 function aprsMap() {
   if (!amap && window.TropoMap) {
     amap = new TropoMap($("ap-mapbox"), { key: "tmap.aprs", bounds: [-800000, -1150000, 450000, 450000],
-      onPick: id => apPick(id), onNoFix: () => toast("No position from the radio yet, and no stations") });
+      onPick: id => apPick(id), onNoFix: () => toast("No position from the radio yet, and no stations"),
+      onNoSea: seaHow });
     if (gfix) amap.setOverlay({ fix: gfix });
     amap.load("/maps/basemap.bin", "/maps/north-island.topo");
     apFitted = amap.restored;        // where you left it, if you've been here before; else the stations, once heard
