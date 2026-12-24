@@ -155,7 +155,8 @@ const drawn = [];
 const ctx = { measureText: t => ({ width: 7 * t.length }), strokeText() {}, fillText: (t, x, y) => drawn.push([t, Math.round(x), Math.round(y)]) };
 const m = Object.create(TM.prototype);
 Object.assign(m, { ctx, w: 390, h: 500, view: { x: 1800000, y: 5800000, r: 12 }, base: null, widths: new Map(),
-  credit: { offsetWidth: 100, offsetHeight: 20 }, over: { stations: [], sel: null, fix: null, waypoints: [], tracks: [] } });
+  credit: { offsetWidth: 100, offsetHeight: 20 }, over: { stations: [], sel: null, fix: null, waypoints: [], tracks: [],
+    places: [], place: null } });
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const at = (dx, dy) => ({ x: m.view.x + dx * m.view.r, y: m.view.y - dy * m.view.r });

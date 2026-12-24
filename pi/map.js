@@ -2,7 +2,8 @@
 // two files the radio has: the firmware's built-in basemap (coast, water, rivers, roads, DOC's tracks and huts, towns,
 // peaks and spot heights) and the height map its contour lines come from. The Pi keeps both in maps/ and only serves
 // them; the phone draws the map, and fetches and reads the files once for both pages. On top: the radio's tracks,
-// waypoints and position; on the APRS page the stations heard, their trails, a tap picking one. Drag to pan, pinch or
+// waypoints and position; on the APRS page the stations heard, their trails, a tap picking one; and on both the places
+// you have put on the map yourself (hold a spot, or the pin button; a tap on one opens it). Drag to pan, pinch or
 // scroll to zoom, double-tap to zoom in. The button at the top left picks the layer: the topo map, or the sea floor
 // over it (the T-Deck's own map, once it's on the Pi: map_packs.py).
 //
@@ -563,6 +564,13 @@ const LIGHT = Object.assign({}, COL, {
   fix: "#1c78d8",
 });
 const TILE = 256, RES0 = 0.5, ZMAX = 13;     // a tile's side in CSS pixels; meters a pixel at zoom 0
+// The places put on the map by hand (the Pi's places_store.py): each kind's colour. A disc of it, ringed in white, with a
+// white picture in it (placeMark()): seen on the dark map, the light one and both of the sea floor's
+const PLACE = { spot: "#8e44d6", fish: "#0a8f6a", dive: "#f4f6f7", rock: "#6b4f35", anchor: "#1f55d0", camp: "#d96f00",
+  hazard: "#15191c" };
+const PLACE_R = 10, PLACE_HIT = 22, HOLD_MS = 550;      // a pin's size; how near a tap is one; how long a hold is
+const PIN = '<svg viewBox="0 0 24 24"><path d="M12 21.5s-6.5-6.6-6.5-11.6a6.5 6.5 0 1113 0c0 5-6.5 11.6-6.5 11.6z"/>' +
+  '<path d="M12 7v6M9 10h6"/></svg>';
 const NORTH_ISLAND = [-300000, -500000, 450000, 450000];  // where the view may go (its middle), on the map's grid
 // The two files, fetched and read once for every map on the page (the height map is 6 MB)
 const FILES = new Map();
@@ -577,7 +585,8 @@ const contourEvery = r => r <= 8 ? 20 : r <= 16 ? 50 : r <= 32 ? 100 : r <= 64 ?
 
 class TropoMap {
   // opts: onNoFix() (the ◎ button with nothing to show), onPick(id or null) (a tap on a station, or off them),
-  // onNoSea() (the sea floor picked with none on the Pi),
+  // onNoSea() (the sea floor picked with none on the Pi), onPlace(id) (a tap on a place of your own), onHold({lat, lon})
+  // (a spot held, or clicked with the other mouse button), onAim() (the pin button: with it the map has that button),
   // key (where the view is kept between visits), bounds ([x0, y0, x1, y1]: where its middle may go)
   constructor(el, opts = {}) {
     this.el = el; this.opts = opts;
@@ -585,7 +594,10 @@ class TropoMap {
     el.classList.add("tmap");
     el.innerHTML = '<canvas></canvas><div class="tm-btns"><button data-a="in" aria-label="Zoom in">+</button>' +
       '<button data-a="out" aria-label="Zoom out">−</button><button data-a="me" aria-label="The radio">◎</button>' +
-      '<button data-a="full" aria-label="Full screen">⤢</button></div>' +
+      '<button data-a="full" aria-label="Full screen">⤢</button>' +
+      (opts.onAim ? '<button data-a="aim" aria-label="Add a point of interest">' + PIN + '</button>' : '') + '</div>' +
+      '<div class="tm-aim" hidden><span></span><div><button data-a="aim-no">Cancel</button>' +
+      '<button class="primary" data-a="aim-ok"></button></div></div>' +
       '<div class="tm-layers"><button class="tm-layer" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24">' +
       '<path d="M12 3l9 5-9 5-9-5zM3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5"/></svg><span></span></button>' +
       '<div class="tm-menu" role="radiogroup" aria-label="Map layer" hidden></div></div><div class="tm-note"></div>' +
@@ -604,7 +616,8 @@ class TropoMap {
     this.view = this.restore();
     this.restored = !!this.view;
     if (!this.view) this.view = { x: 60000, y: -50000, r: 900 };      // the North Island, near enough
-    this.over = { tracks: [], waypoints: [], fix: null, stations: [], sel: null };
+    this.over = { tracks: [], waypoints: [], fix: null, stations: [], sel: null, places: [], place: null };
+    this.aim = null;                    // while a spot is picked under the cross: what ends it
     this.ptrs = new Map(); this.widths = new Map();
     this.dirty = true; this.frame = 0;
     this.bind();
@@ -793,6 +806,49 @@ class TropoMap {
     if ("sel" in o) this.over.sel = o.sel;
     this.dirty = true; this.kick();
   }
+  // The places put on the map by hand: [{id, lat, lon (1e-7 degree), name, kind}], and the one that is open (its id)
+  setPlaces(list, open) {
+    if (list) this.over.places = list.map(p => { const g = grid(p.lat * 1e-7, p.lon * 1e-7);
+      return { id: p.id, x: g[0], y: g[1], name: p.name, kind: p.kind }; });
+    if (open !== undefined) this.over.place = open;
+    this.dirty = true; this.kick();
+  }
+  // The place at a point of the screen: the nearest whose pin is under a finger there, or null
+  placeAt(px, py) {
+    let best = null, near = PLACE_HIT;
+    for (const p of this.over.places) {
+      const d = Math.hypot(this.sx(p.x) - px, this.sy(p.y) - py);
+      if (d < near) { near = d; best = p; }
+    }
+    return best;
+  }
+  // Where a point of the screen is: {lat, lon} in degrees
+  whereAt(px, py) { const g = ungrid(this.mx(px), this.my(py)); return { lat: g[0], lon: g[1] }; }
+  // A spot picked with the map itself: a cross stays in its middle while the map is dragged and zoomed under it, and a
+  // bar says what for (text) with Cancel and a button (ok). Resolves {lat, lon} of the cross, or null for Cancel; at
+  // (a place's [x, y] on the grid, or nothing) is where the map goes first. A finger is as wide as a reef: this isn't
+  aimFor(text, ok, at) {
+    if (this.aim) this.aim(null);
+    const bar = this.el.querySelector(".tm-aim");
+    bar.firstChild.textContent = text; bar.querySelector('[data-a="aim-ok"]').textContent = ok;
+    bar.hidden = false;
+    if (at) this.center(at[0], at[1], Math.min(this.view.r, 4));
+    this.dirty = true; this.kick();
+    return new Promise(done => {
+      this.aim = yes => { this.aim = null; bar.hidden = true; this.dirty = true; this.kick();
+        done(yes ? this.whereAt(this.w / 2, this.h / 2) : null); };
+    });
+  }
+  cross() {
+    const ctx = this.ctx, x = Math.round(this.w / 2) + 0.5, y = Math.round(this.h / 2) + 0.5;
+    for (const [w, c] of [[5, "rgba(0,0,0,0.55)"], [2, "#fff"]]) {
+      ctx.lineWidth = w; ctx.strokeStyle = c; ctx.lineCap = "round"; ctx.beginPath();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * 7, y + dy * 7); ctx.lineTo(x + dx * 26, y + dy * 26); }
+      ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x, y, 2, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = "#000"; ctx.stroke();
+    ctx.lineCap = "butt";
+  }
   // Zoom to the tracks (and waypoints), or to the fix
   fit() {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -889,6 +945,7 @@ class TropoMap {
     this.trails();
     if (this.base || this.over.stations.length || this.seaOn) this.marks();
     this.pins();
+    if (this.aim) this.cross();
     this.scale();
     this.dirty = false;
   }
@@ -1057,7 +1114,13 @@ class TropoMap {
     // Each name in turn where it fits: beside its mark (a waypoint's to the right or left, a town's and a peak's
     // above or below, a hut's below or above)
     const tries = { side: [[8, 4, 0], [-8, 4, 1]], above: [[0, -7, 0.5], [0, 15, 0.5]], below: [[0, 15, 0.5], [0, -7, 0.5]],
-      station: [[17, 4, 0], [-17, 4, 1], [0, -19, 0.5], [0, 28, 0.5]] };
+      station: [[17, 4, 0], [-17, 4, 1], [0, -19, 0.5], [0, 28, 0.5]], pin: [[14, 4, 0], [-14, 4, 1], [0, -15, 0.5], [0, 25, 0.5]] };
+    // Your own places: their pins are kept clear, and their names come before the map's own
+    const mine = () => {
+      const R = PLACE_R + 2, here = this.over.places.filter(inView);
+      for (const p of here) placed.push([this.sx(p.x) - R, this.sy(p.y) - R, this.sx(p.x) + R, this.sy(p.y) + R]);
+      for (const p of here) if (p.name) name(p.name, this.sx(p.x), this.sy(p.y), "700 12px system-ui, sans-serif", this.c.text, "pin");
+    };
     // A name with a key tries where it was on the last frame first (last: key -> {i: which try, k: its turn}), and
     // where it goes now is kept (in now)
     const place = (last, now) => {
@@ -1098,13 +1161,14 @@ class TropoMap {
     for (const s of st) name(s.name, this.sx(s.x), this.sy(s.y), "600 12px system-ui, sans-serif", s.faded ? this.c.dim : this.c.text, "station", s.id);
     place(last, named);
     this.named = named;
-    if (!B) { if (this.seaOn) this.seaNames(placed, width); return; }
-    // The radio's waypoints' names next: they may cover the map's own marks
+    if (!B) { mine(); place(); if (this.seaOn) this.seaNames(placed, width); return; }
+    // The radio's waypoints' names next, and your own places': they may cover the map's own marks
     for (const w of this.over.waypoints) {
       if (!inView(w)) continue;
       placed.push([this.sx(w.x) - 6, this.sy(w.y) - 6, this.sx(w.x) + 6, this.sy(w.y) + 6]);
       if (w.name) name(w.name, this.sx(w.x), this.sy(w.y), "600 12px system-ui, sans-serif", this.c.wpt, "side");
     }
+    mine();
     place();
     if (this.seaOn) this.seaNames(placed, width);
     ctx.lineWidth = 1.4;
@@ -1327,13 +1391,65 @@ class TropoMap {
     }
     return best;
   }
-  // The radio's waypoints, the stations (the one picked on top) and the radio's position
+  // A place's pin: a disc in its kind's colour, ringed in white with a dark edge, a white picture of the kind in it;
+  // the one that is open has a ring round it
+  placeMark(px, py, kind, open) {
+    const ctx = this.ctx, R = PLACE_R;
+    if (open) { ctx.beginPath(); ctx.arc(px, py, R + 5, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.stroke();
+      ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,0.7)"; ctx.beginPath(); ctx.arc(px, py, R + 7, 0, 7); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(px, py, R + 1.5, 0, 7); ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, R, 0, 7); ctx.fillStyle = PLACE[kind] || PLACE.spot; ctx.fill();
+    ctx.lineWidth = 1.6; ctx.strokeStyle = "#fff"; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath();
+    if (kind === "fish") {              // a fish, swimming left
+      ctx.ellipse(px - 1.5, py, 4.6, 2.7, 0, 0, 7); ctx.moveTo(px + 2.2, py); ctx.lineTo(px + 6.2, py - 3.2); ctx.lineTo(px + 6.2, py + 3.2);
+      ctx.closePath(); ctx.fill();
+    } else if (kind === "dive") {       // the diver's flag on white: red, a white band from its top corner
+      const fw = 6.4, fh = 4.6;
+      ctx.fillStyle = "#d92b2b"; ctx.fillRect(px - fw, py - fh, 2 * fw, 2 * fh);
+      ctx.save(); ctx.beginPath(); ctx.rect(px - fw, py - fh, 2 * fw, 2 * fh); ctx.clip();
+      ctx.beginPath(); ctx.moveTo(px - fw - 1.4, py - fh + 1.4); ctx.lineTo(px - fw + 1.4, py - fh - 1.4);
+      ctx.lineTo(px + fw + 1.4, py + fh - 1.4); ctx.lineTo(px + fw - 1.4, py + fh + 1.4);
+      ctx.closePath(); ctx.fillStyle = "#fff"; ctx.fill(); ctx.restore();
+    } else if (kind === "rock") {       // a rock standing out of the water
+      ctx.moveTo(px - 5.6, py + 3.8); ctx.lineTo(px - 1.6, py - 4.6); ctx.lineTo(px + 1, py - 0.6); ctx.lineTo(px + 2.6, py - 2.4); ctx.lineTo(px + 5.6, py + 3.8);
+      ctx.closePath(); ctx.fill();
+    } else if (kind === "anchor") {
+      ctx.moveTo(px, py - 3.4); ctx.lineTo(px, py + 5); ctx.moveTo(px - 2.6, py - 1.4); ctx.lineTo(px + 2.6, py - 1.4);
+      ctx.moveTo(px - 5, py + 1.4); ctx.quadraticCurveTo(px - 4.4, py + 5.2, px, py + 5.2); ctx.quadraticCurveTo(px + 4.4, py + 5.2, px + 5, py + 1.4);
+      ctx.stroke(); ctx.beginPath(); ctx.arc(px, py - 4.8, 1.5, 0, 7); ctx.lineWidth = 1.3; ctx.stroke();
+    } else if (kind === "camp") {       // a tent
+      ctx.moveTo(px - 6, py + 4.4); ctx.lineTo(px, py - 5); ctx.lineTo(px + 6, py + 4.4); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(px - 1.8, py + 4.6); ctx.lineTo(px, py + 0.6); ctx.lineTo(px + 1.8, py + 4.6); ctx.closePath();
+      ctx.fillStyle = PLACE.camp; ctx.fill();
+    } else if (kind === "hazard") {     // !
+      ctx.fillStyle = "#ffd23f"; ctx.moveTo(px - 1.5, py - 5.6); ctx.lineTo(px + 1.5, py - 5.6); ctx.lineTo(px + 0.9, py + 1.6); ctx.lineTo(px - 0.9, py + 1.6);
+      ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.arc(px, py + 4.4, 1.4, 0, 7); ctx.fill();
+    } else { ctx.arc(px, py, 3, 0, 7); ctx.fill(); }
+    ctx.lineCap = "butt"; ctx.lineJoin = "miter";
+  }
+  // The same pin as a picture for the page (its list of places, the kinds to pick from)
+  static placeIcon(kind) {
+    const c = document.createElement("canvas"), d = Math.min(window.devicePixelRatio || 1, 3), S = 2 * PLACE_R + 6;
+    c.width = c.height = Math.round(S * d); c.style.width = c.style.height = S + "px"; c.className = "tm-pin";
+    const ctx = c.getContext("2d");
+    ctx.scale(d, d);
+    TropoMap.prototype.placeMark.call({ ctx }, S / 2, S / 2, kind, false);
+    return c;
+  }
+  // The radio's waypoints, your own places (the one that is open on top), the stations (the one picked on top) and the
+  // radio's position
   pins() {
     const ctx = this.ctx;
     for (const w of this.over.waypoints) {
       ctx.beginPath(); ctx.arc(this.sx(w.x), this.sy(w.y), 4.5, 0, 7);
       ctx.fillStyle = this.c.wpt; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = "#0b0f12"; ctx.stroke();
     }
+    const open = this.over.place, seen = p => { const px = this.sx(p.x), py = this.sy(p.y);
+      return px > -30 && py > -30 && px < this.w + 30 && py < this.h + 30; };
+    for (const p of this.over.places) if (p.id !== open && seen(p)) this.placeMark(this.sx(p.x), this.sy(p.y), p.kind, false);
+    for (const p of this.over.places) if (p.id === open && seen(p)) this.placeMark(this.sx(p.x), this.sy(p.y), p.kind, true);
     const sel = this.over.sel;
     for (const s of this.over.stations) if (s.id !== sel) this.station(s);
     for (const s of this.over.stations) if (s.id === sel) this.station(s);
@@ -1368,7 +1484,17 @@ class TropoMap {
     cv.style.touchAction = "none";
     for (const ev of ["gesturestart", "gesturechange"]) this.el.addEventListener(ev, e => e.preventDefault());
     const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
-    let last = null, tap = null, press = null;
+    let last = null, tap = null, press = null, hold = 0, other = null;
+    // A finger held still on the map is a place to be (onHold), or on a place of your own that place (onPlace): told
+    // once, and that press is then no tap and no drag. A mouse's other button does the same (a mouse's own button
+    // held is the start of a drag, and nothing else)
+    const holdAt = (px, py) => {
+      clearTimeout(hold); hold = 0; press = null; tap = null; last = null; this.ptrs.clear();
+      const mine = this.opts.onPlace && this.placeAt(px, py);
+      if (mine) this.opts.onPlace(mine.id);
+      else if (this.opts.onHold) this.opts.onHold(this.whereAt(px, py));
+    };
+    const held = () => { hold = 0; if (press && this.ptrs.size === 1 && !this.aim) holdAt(press.x, press.y); };
     const pinch = () => {
       const p = [...this.ptrs.values()];
       if (p.length < 2) return null;
@@ -1380,22 +1506,36 @@ class TropoMap {
       this.ptrs.set(e.pointerId, pos(e));
       last = pinch() || { x: pos(e)[0], y: pos(e)[1], d: 0 };
       const now = performance.now(), [px, py] = pos(e);
-      press = this.ptrs.size === 1 ? { id: e.pointerId, t: now, x: px, y: py } : null;
-      if (this.ptrs.size === 1 && tap && now - tap.t < 320 && Math.hypot(px - tap.x, py - tap.y) < 30) {
+      other = e.button === 2 ? { x: px, y: py } : null;
+      press = this.ptrs.size === 1 ? { id: e.pointerId, t: now, x: px, y: py, other: !!other } : null;
+      if (this.ptrs.size === 1 && !other && tap && now - tap.t < 320 && Math.hypot(px - tap.x, py - tap.y) < 30) {
         this.zoomAt(px, py, 0.5); tap = null; press = null;
-      } else if (this.ptrs.size === 1) tap = { t: now, x: px, y: py };
+      } else if (this.ptrs.size === 1 && !other) tap = { t: now, x: px, y: py };
+      clearTimeout(hold); hold = 0;
+      if (press && !other && e.pointerType !== "mouse" && (this.opts.onHold || this.opts.onPlace)) hold = setTimeout(held, HOLD_MS);
+    });
+    // The browser's own menu: a mouse's other button (where it comes as the button goes down, and where it comes as it
+    // is let go: not after a drag with it), or a finger held where the phone has a menu for that (it is still: a
+    // finger that moved is no press any more)
+    cv.addEventListener("contextmenu", e => {
+      if (!this.opts.onHold && !this.opts.onPlace) return;
+      e.preventDefault();
+      const [px, py] = pos(e), still = other ? Math.hypot(px - other.x, py - other.y) <= 8 : !!press;
+      other = null;
+      if (still && !this.aim) holdAt(px, py);
     });
     cv.addEventListener("pointermove", e => {
       if (!this.ptrs.has(e.pointerId)) {
         // A mouse over the map: a hand over a station that can be picked
-        if (e.pointerType === "mouse" && this.opts.onPick) {
+        if (e.pointerType === "mouse" && (this.opts.onPick || this.opts.onPlace)) {
           const [px, py] = pos(e);
-          cv.style.cursor = this.stationAt(px, py) ? "pointer" : "";
+          cv.style.cursor = (this.opts.onPlace && this.placeAt(px, py)) || (this.opts.onPick && this.stationAt(px, py)) ? "pointer" : "";
         }
         return;
       }
       this.ptrs.set(e.pointerId, pos(e));
       if (press && Math.hypot(pos(e)[0] - press.x, pos(e)[1] - press.y) > 8) press = null;
+      if (!press) { clearTimeout(hold); hold = 0; }
       const now = pinch() || { x: pos(e)[0], y: pos(e)[1], d: 0 };
       if (last) {
         const v = this.view;
@@ -1412,9 +1552,12 @@ class TropoMap {
       last = now;
     });
     const up = e => {
-      if (e.type === "pointerup" && press && press.id === e.pointerId && performance.now() - press.t < 500 && this.opts.onPick) {
-        const s = this.stationAt(press.x, press.y);
-        this.opts.onPick(s ? s.id : null);
+      clearTimeout(hold); hold = 0;
+      if (e.type === "pointerup" && press && press.id === e.pointerId && !press.other && performance.now() - press.t < 500 && !this.aim) {
+        // a tap: on a place of your own first (it opens), then on a station
+        const mine = this.opts.onPlace && this.placeAt(press.x, press.y);
+        if (mine) { tap = null; this.opts.onPlace(mine.id); }
+        else if (this.opts.onPick) { const s = this.stationAt(press.x, press.y); this.opts.onPick(s ? s.id : null); }
       }
       press = null;
       this.ptrs.delete(e.pointerId);
@@ -1448,7 +1591,11 @@ class TropoMap {
         a.textContent = on ? "✕" : "⤢";
         document.body.classList.toggle("tm-noscroll", on);
         this.resize();
-      }
+      } else if (a.dataset.a === "aim" && this.opts.onAim) this.opts.onAim();
+    });
+    this.el.querySelector(".tm-aim").addEventListener("click", e => {
+      const a = e.target.closest("button");
+      if (a && this.aim) this.aim(a.dataset.a === "aim-ok");
     });
   }
   zoomAt(px, py, k) {
@@ -1461,7 +1608,7 @@ class TropoMap {
 
 TropoMap.prototype.c = COL; TropoMap.prototype.seaOn = false;      // a map's colours, and its sea floor off: until setSea()
 TropoMap.lib = { grid, ungrid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY, SeaFloor, SEA, tileX, tileY,
-  tileLon, tileLat };
+  tileLon, tileLat, PLACE };
 root.TropoMap = TropoMap;
 if (typeof module !== "undefined") module.exports = TropoMap;
 })(typeof window !== "undefined" ? window : globalThis);

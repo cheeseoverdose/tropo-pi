@@ -456,6 +456,37 @@ The files are kept in `/var/lib/tropo-pi/maps/sea`, laid out as on the card
 (`map_packs.py` has the format), so copying the card's `maps/sea` folder there
 by hand does the same.
 
+### Points of interest
+
+Your own marks on the map: a fishing spot, a dive site, a rock, an anchorage, a
+camp, a hazard, or just a spot. They show on the GPS map and the APRS map, over
+the topo map and both sea floors, each with its name beside it.
+
+- **Add one:** hold a finger still on the spot for a moment (on a computer,
+  click it with the other mouse button). Give it a name, pick what it is, add
+  a note if you like, and press **Add**. With no name it is Spot 1, Spot 2…
+- **Add one exactly:** a finger is wider than a rock. Press the **pin button**
+  on the map: a cross stays in the map's middle while you drag and zoom the map
+  under it. Press **Add here** when the cross is on the spot.
+- **Change one:** tap its pin. **Save** keeps a new name, kind or note;
+  **Move** brings the cross back, starting on the pin; **Delete** asks first.
+- **Where the radio is:** with the radio on its cable and a position, the GPS
+  page's **Points of interest** card has **Add where the radio is**.
+
+That card lists them all, by name. Tap a line to see that one on the map, or its
+**Edit**. Open, each says where it is and, with a position from the radio, how
+far from the radio and which way (true).
+
+**Save as GPX** gives a file of them all that maps apps and chartplotters
+open. **Add from a GPX file** takes the waypoints of a file from one of those:
+ones that are here already (the same name, within 10 m) are passed over, so the
+same file twice adds nothing twice.
+
+They are kept on the Pi (`/var/lib/tropo-pi/places/places.db`), so every phone
+and computer that opens the panel has the same ones, and an update of the Pi or
+a new map leaves them alone. The Pi keeps 2,000. They are the Pi's own: nothing
+copies them to the radio or the T-Deck, whose own waypoints are separate.
+
 ## APRS
 
 More > **APRS**: every APRS station the radio hears, on the map and in a

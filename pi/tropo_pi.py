@@ -10,7 +10,8 @@
 #   Pictures  every SSTV picture sent (SENT) and heard on the radio (HEARD, sstv_rx.py), in colour, live while one
 #             comes in; Send a picture: a photo or a test pattern as an SSTV picture with your callsign
 #   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
-#             (radio_link.py, gps_store.py): each day's walk, GPX files to download
+#             (radio_link.py, gps_store.py): each day's walk, GPX files to download; the sea floor under its map
+#             (map_packs.py), and the points of interest you put on it yourself (places_store.py)
 #   More      NZART's repeater maps and band plan; packet radio (a terminal for BBSs, nodes and other stations, your
 #             own mailbox others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS
 #             TNC); the weather station (the Kestrel bridge: what the DROP reads, start and stop it); the radio's
@@ -58,6 +59,7 @@ import mail_store   # noqa: E402
 import map_packs    # noqa: E402
 import packet_store  # noqa: E402
 import pi_update    # noqa: E402
+import places_store  # noqa: E402
 import radio_aprs  # noqa: E402
 import radio_panel  # noqa: E402
 import tlink        # noqa: E402
@@ -76,6 +78,7 @@ SSTV_SPOOL = os.environ.get("SSTV_SPOOL", "/run/tropo-bridge/sstv")        # rad
 RADIO_RX_RUN = os.environ.get("SSTV_RADIO_RUN", "/run/tropo-bridge/tropo-sstv")  # the radio's pictures, coming in
 SENDING_FLAG = os.path.join(RUN, "sending")      # sstv_rx.py doesn't take our own picture for one heard
 GPS_DB = os.environ.get("TROPO_GPS_DB", os.path.join(DATA, "gps", "gps.db"))
+PLACES_DB = os.environ.get("TROPO_PLACES_DB", os.path.join(DATA, "places", "places.db"))   # the places put on the map by hand
 PACKET_DB = os.environ.get("TROPO_PACKET_DB", os.path.join(DATA, "packet", "packet.db"))
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 RATE = 22050            # SSTV audio samples a second
@@ -1916,6 +1919,97 @@ def gps_gpx(name):
         db.close()
     return Response(text, mimetype="application/gpx+xml",
                     headers={"Content-Disposition": 'attachment; filename="tropo-%s.gpx"' % name})
+
+
+# --- Places: what you put on the map yourself (places_store.py) --------------------------------------------------
+def places_db():
+    return places_store.Store(PLACES_DB)
+
+
+def _places(db, **more):
+    """What every answer about them carries: all of them, and the mark that changes when any of them does"""
+    return dict(places=db.all(), v=db.version(), **more)
+
+
+@app.route("/api/places")
+def api_places():
+    """Every place (positions in 10^-7 degree), the kinds one can be, and v: with ?v= of what the page has, nothing but
+    the v while they are still the same (the maps ask now and then, for a place added on another phone)"""
+    db = places_db()
+    try:
+        v = db.version()
+        if request.args.get("v") == v:
+            return jsonify(v=v)
+        return jsonify(kinds=[[k, title] for k, title, _ in places_store.KINDS], most=places_store.MOST,
+                       name_max=places_store.NAME_MAX, note_max=places_store.NOTE_MAX, **_places(db))
+    finally:
+        db.close()
+
+
+@app.route("/api/places", methods=["POST"])
+def api_places_add():
+    """A new place: {"lat", "lon" (10^-7 degree), "name", "note", "kind"}; with no name it is Spot 1, Spot 2..."""
+    j = request.get_json(silent=True)
+    if not isinstance(j, dict):
+        raise ValueError("Where?")
+    db = places_db()
+    try:
+        p = db.add(j.get("lat"), j.get("lon"), j.get("name", ""), j.get("note", ""), j.get("kind", "spot"))
+        return ok(place=p, **_places(db))
+    finally:
+        db.close()
+
+
+@app.route("/api/places/<int:pid>", methods=["POST"])
+def api_places_change(pid):
+    """A place changed: whichever of "name", "note", "kind" and ("lat", "lon") are given; the rest stays"""
+    j = request.get_json(silent=True)
+    if not isinstance(j, dict):
+        raise ValueError("What of it?")
+    db = places_db()
+    try:
+        p = db.change(pid, **{k: j[k] for k in ("name", "note", "kind", "lat", "lon") if k in j})
+        if p is None:
+            raise ValueError("That point isn't on the Pi any more")
+        return ok(place=p, **_places(db))
+    finally:
+        db.close()
+
+
+@app.route("/api/places/<int:pid>", methods=["DELETE"])
+def api_places_delete(pid):
+    db = places_db()
+    try:
+        if not db.delete(pid):
+            raise ValueError("That point isn't on the Pi any more")
+        return ok(**_places(db))
+    finally:
+        db.close()
+
+
+@app.route("/api/places/gpx", methods=["POST"])
+def api_places_gpx():
+    """A GPX file's waypoints as places (a plotter's, a map app's, or the Pi's own back again): those not here yet"""
+    f = request.files.get("file")
+    if f is None:
+        raise ValueError("No file came")
+    data = f.read(places_store.FILE_MAX + 1)
+    db = places_db()
+    try:
+        return ok(**_places(db, **db.add_gpx(data)))
+    finally:
+        db.close()
+
+
+@app.route("/places.gpx")
+def places_gpx():
+    db = places_db()
+    try:
+        text = db.gpx()
+    finally:
+        db.close()
+    return Response(text, mimetype="application/gpx+xml",
+                    headers={"Content-Disposition": 'attachment; filename="tropo-places.gpx"'})
 
 
 @app.route("/api/packet")

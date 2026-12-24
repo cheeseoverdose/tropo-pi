@@ -203,7 +203,7 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
   padding:16px; box-shadow:0 10px 40px rgba(0,0,0,.5); }
 #ask p { margin:0 0 14px; white-space:pre-line; font-size:17px; }
 @media (min-width: 1000px) { #ask { align-items:center; } }
-#toast { position:fixed; left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom) + 70px); z-index:9; background:#333c45;
+#toast { position:fixed; left:14px; right:14px; bottom:calc(env(safe-area-inset-bottom) + 70px); z-index:80; background:#333c45;
   color:var(--fg); padding:12px 14px; border-radius:12px; display:none; } #toast.on { display:block; }
 .thumbs { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
 .thumbs a { position:relative; display:block; color:var(--fg); text-decoration:none; }
@@ -293,6 +293,40 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .tmap.tm-full .tm-credit { bottom:calc(1px + env(safe-area-inset-bottom)); }
 .tmap.tm-full .tm-about { bottom:calc(26px + env(safe-area-inset-bottom)); }
 body.tm-noscroll { overflow:hidden; }
+.tm-btns svg { flex:none; width:22px; height:22px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+/* A spot picked under the map's cross (its pin button, or a place being moved): what for, Cancel, and the answer */
+.tm-aim { position:absolute; left:10px; right:10px; bottom:40px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
+  padding:10px 12px; border-radius:14px; background:rgba(16,22,26,.96); border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 8px 24px rgba(0,0,0,.5); color:var(--fg); }
+.tm-aim span { flex:1 1 170px; font-size:15px; line-height:1.3; }
+.tm-aim div { display:flex; gap:8px; flex:1 1 210px; } .tm-aim div button { flex:1; min-height:44px; }
+.tmap.tm-full .tm-aim { bottom:calc(40px + env(safe-area-inset-bottom)); }
+/* A place of your own, open: its name, what it is, a note; over the map, full screen too (and under a question) */
+#place { position:fixed; left:0; right:0; top:0; height:100%; z-index:65; background:rgba(0,0,0,.45); display:flex;
+  align-items:flex-end; justify-content:center; padding:14px 14px calc(env(safe-area-inset-bottom) + 14px); }
+#place .pl-box { width:100%; max-width:460px; max-height:100%; overflow:auto; background:var(--card); border:1px solid var(--line);
+  border-radius:var(--radius); padding:14px 16px 16px; box-shadow:0 10px 40px rgba(0,0,0,.5); }
+.pl-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; } .pl-head b { flex:1; font-size:17px; }
+.pl-head button { width:40px; height:40px; min-height:40px; padding:0; background:none; font-size:18px; }
+#place label { display:block; color:var(--dim); font-size:14px; margin:10px 0 5px; }
+#pl-note { resize:vertical; min-height:64px; }
+.pl-kinds { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.pl-kinds button { min-height:38px; padding:4px 11px 4px 5px; gap:6px; font-size:14px; font-weight:500; background:#222a31; border-radius:19px; }
+.pl-kinds button[aria-checked=true] { background:#2f4a31; outline:2px solid var(--accent); }
+canvas.tm-pin { flex:none; display:block; }
+#pl-where { margin-top:10px; font-variant-numeric:tabular-nums; }
+@media (min-width: 1000px) { #place { align-items:center; } }
+/* The list of them on the GPS page */
+.pl-list > div { display:flex; align-items:center; gap:4px; border-top:1px solid var(--line); }
+.pl-list > div:first-child { border-top:0; }
+.pl-list .pl-go { flex:1; min-width:0; justify-content:flex-start; gap:10px; padding:8px 4px 8px 0; background:none; text-align:left;
+  font-weight:400; border-radius:8px; }
+.pl-list .pl-go span { min-width:0; } .pl-list .pl-go b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pl-list .pl-go small { display:block; color:var(--dim); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-variant-numeric:tabular-nums; }
+.pl-list .pl-go small + small { color:var(--dim2); }
+#g-pl-add { text-align:center; }
+.pl-list .pl-ed { flex:none; min-height:36px; padding:6px 12px; font-size:14px; }
 #g-mapcard { padding:0; }
 @media (max-width:999px) { #s-gps.on { display:flex; flex-direction:column; } #s-gps .col:last-child { order:-1; } }
 svg.prof { width:100%; display:block; margin-top:8px; } svg.prof path { fill:rgba(102,187,106,.25); stroke:var(--accent); stroke-width:1.5; }
@@ -421,7 +455,8 @@ body.pc .ap-hours button { min-height:32px; font-size:13px; }
 body.pc #ap-list button { min-height:50px; padding:7px 10px; }
 body.pc .ce-mv button { min-height:28px; width:30px; font-size:14px; }
 body.pc .att button.x { width:32px; min-height:32px; }
-body.pc .tm-btns button { width:34px; height:34px; min-height:34px; font-size:17px; border-radius:9px; }
+body.pc .tm-btns button { width:34px; height:34px; min-height:34px; padding:0; font-size:17px; border-radius:9px; }
+body.pc .tm-btns svg { width:18px; height:18px; }
 body.pc .tm-layer { height:34px; min-height:34px; font-size:14px; border-radius:9px; } body.pc .tm-note { top:52px; }
 body.pc .tm-menu button { min-height:48px; padding:6px 10px; }
 body.pc .tmap canvas { cursor:grab; }
@@ -466,10 +501,11 @@ body.pc #s-sum .rows .grow { color:var(--dim); font-size:12.5px; font-weight:600
 body.pc #s-sum .rows .val { grid-column:1 / -1; grid-row:2; text-align:left; font-size:19px; font-weight:600; color:var(--fg); }
 body.pc #s-sum .rows .val.good { color:var(--accent); } body.pc #s-sum .rows .val.warn { color:var(--warn); }
 body.pc #s-sum .rows > a:hover, body.pc #s-sum .rows > label:hover { box-shadow:none; background:#20282f; }
-/* GPS: the day shown, every day, the radio's state and the sea floor down the left; beside them the map, the window's height, which
-   stays where it is while a long list of days scrolls */
-body.pc #s-gps.on { grid-template-columns:400px minmax(0, 1fr); grid-template-rows:auto auto auto 1fr;
-  grid-template-areas:"day map" "all map" "link map" "sea map"; }
+/* GPS: the day shown, every day, your own points, the radio's state and the sea floor down the left; beside them the map, the
+   window's height, which stays where it is while a long list of days scrolls */
+body.pc #s-gps.on { grid-template-columns:400px minmax(0, 1fr); grid-template-rows:auto auto auto auto 1fr;
+  grid-template-areas:"day map" "all map" "pl map" "link map" "sea map"; }
+body.pc #g-plcard { grid-area:pl; }
 body.pc #s-gps .col { display:contents; }
 body.pc #g-daycard { grid-area:day; } body.pc #g-allcard { grid-area:all; } body.pc #g-linkcard { grid-area:link; }
 body.pc #g-seacard { grid-area:sea; }
@@ -737,6 +773,19 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
           <a class="btn wide" href="/gps/all.gpx" style="margin-top:14px">Save every day as GPX</a>
           <p class="note">GPX opens in maps apps (Gaia GPS, OsmAnd, Topo GPS), or keep it in Files. The Pi keeps a day until you delete it here.</p>
         </div>
+      </details>
+    </div>
+    <div class="card" id="g-plcard">
+      <details class="fold" id="g-pl">
+        <summary><span class="h">Points of interest</span><span class="v" id="g-pl-n">–</span></summary>
+        <p class="note" id="g-pl-how" style="margin:0">Your own marks on the map: a fishing spot, a dive site, a rock, a camp. <b>Hold a spot on the map</b> to add one there (on a computer, the other mouse button). For an exact spot, press the pin button on the map and put its cross on it. Tap a mark to change it, move it or delete it.</p>
+        <div class="pl-list" id="g-pl-list" style="margin-top:10px"></div>
+        <div class="btns">
+          <button id="g-pl-here" hidden>Add where the radio is</button>
+          <a class="btn" id="g-pl-gpx" href="/places.gpx" hidden>Save as GPX</a>
+          <label class="btn" id="g-pl-add">Add from a GPX file<input id="g-pl-file" type="file" hidden></label>
+        </div>
+        <p class="note">They are kept on the Pi, and show on this map and the APRS page's. GPX opens in maps apps and chartplotters; a GPX file of waypoints from one of those adds them here.</p>
       </details>
     </div>
     <div class="card" id="g-linkcard">
@@ -1474,6 +1523,16 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
 <div id="toast"></div>
 <div id="ask" hidden role="dialog" aria-modal="true" aria-labelledby="ask-t"><div class="ask-box"><p id="ask-t"></p>
   <div class="row"><button id="ask-no">Cancel</button><button class="primary" id="ask-ok">OK</button></div></div></div>
+<div id="place" hidden role="dialog" aria-modal="true" aria-labelledby="pl-t"><div class="pl-box">
+  <div class="pl-head"><b id="pl-t"></b><button id="pl-x" aria-label="Close">✕</button></div>
+  <label for="pl-name" style="margin-top:0">Name</label>
+  <input type="text" id="pl-name" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+  <div class="pl-kinds" id="pl-kinds" role="radiogroup" aria-label="What it is"></div>
+  <label for="pl-note">Note</label>
+  <textarea id="pl-note" rows="3" maxlength="500" placeholder="Depth, tide, what bites, how to get in…"></textarea>
+  <p class="note" id="pl-where"></p>
+  <div class="btns"><button class="primary" id="pl-save">Save</button><button id="pl-move">Move</button><button class="danger" id="pl-del">Delete</button></div>
+</div></div>
 <div id="view">
   <div class="vbar"><button id="v-out" aria-label="Zoom out">−</button><button id="v-in" aria-label="Zoom in">+</button>
     <span id="v-title"></span><a class="btn" id="v-open" target="_blank" rel="noopener">Open</a><button id="v-close">Close</button></div>
@@ -1583,6 +1642,7 @@ function go(id, quiet) {
   if (!quiet) window.scrollTo(0, 0);
   if (id === "s-wx" && !$("log").hidden) loadLog();
   if (id === "s-gps") { gpsMap(); loadGps(true).catch(e => toast(e.message)); seaCard().catch(() => {}); }
+  if (id === "s-gps" || id === "s-aprs") plLoad(true).catch(() => {});
   if (id === "s-pics" || (side && tab === "s-pics")) loadReceived().catch(e => toast(e.message));
   if (id === "s-pkt") pkPoll();
   if (id === "s-dmr") { dmRev = null; dmPoll(); }
@@ -1918,6 +1978,7 @@ function drawGpsLink(L) {
     drawGpsLink.fix = fix; gfix = f ? { lat: f.lat, lon: f.lon } : null;
     if (gmap) gmap.setOverlay({ fix: gfix });
     if (amap && !(AP && AP.me)) amap.setOverlay({ fix: gfix });
+    hid($("g-pl-here"), !gfix); plWhere();
   }
   txt($("g-pos"), f ? f.lat.toFixed(5) + ", " + f.lon.toFixed(5) + (info.flags.includes("fix") ? "" : " (last fix)") : "–");
   txt($("g-alt"), f && f.alt !== null ? f.alt + " m" : "–");
@@ -2106,12 +2167,198 @@ $("g-all").addEventListener("toggle", () => {
 let gmap = null, gmapDay = null, gfix = null;
 function gpsMap() {
   if (!gmap && window.TropoMap) {
-    gmap = new TropoMap($("g-mapbox"), { onNoFix: () => toast("No position from the radio yet, and no day picked"), onNoSea: seaHow });
+    gmap = new TropoMap($("g-mapbox"), Object.assign({ onNoFix: () => toast("No position from the radio yet, and no day picked"),
+      onNoSea: seaHow }, plHands(() => gmap)));
     if (gfix) gmap.setOverlay({ fix: gfix });
+    gmap.setPlaces(PL.list);
     gmap.load("/maps/basemap.bin", "/maps/north-island.topo");
   }
   return gmap;
 }
+// --- Points of interest: the places you put on the map yourself (the Pi's places_store.py) ---
+// The Pi keeps them; both maps show them (the GPS page's and the APRS page's), and the GPS page lists them. One is added
+// by holding a spot on a map (a mouse's other button), or with a map's pin button, which puts a cross in the map's middle
+// to be dragged onto the spot (a finger is wider than a rock). A tap on one opens it: its name, what it is, a note; Move
+// (the cross again) and Delete
+const PL = { v: null, list: [], kinds: [], nameMax: 40, most: 2000, t: 0,
+  cur: null,                  // the one open: {id (null while it is new), lat, lon (1e-7 degree), map, was (its fields as opened)}
+  busy: false };
+const plKind = k => (PL.kinds.find(x => x[0] === k) || [k, "Spot"])[1];
+const plPos = p => (p.lat * 1e-7).toFixed(5) + ", " + (p.lon * 1e-7).toFixed(5);
+// What a map is told to call: a place tapped, a spot held, its pin button
+function plHands(map) {
+  return { onPlace: id => plOpen(id, map()), onHold: at => plNew(at, map()), onAim: () => plAim(map()) };
+}
+// Both maps' pins: the list, the one being made too (where it will go), and which is open
+function plMaps() {
+  const c = PL.cur, list = c && c.id === null ? PL.list.concat([{ id: "new", lat: c.lat, lon: c.lon, name: "", kind: plFields().kind }]) : PL.list;
+  for (const m of [gmap, amap]) if (m) m.setPlaces(list, c ? (c.id === null ? "new" : c.id) : null);
+}
+function plTake(j) {
+  if (!j.places) { if (j.v) PL.v = j.v; return; }
+  PL.v = j.v; PL.list = j.places;
+  if (j.kinds) { PL.kinds = j.kinds; PL.nameMax = j.name_max; PL.most = j.most; $("pl-name").maxLength = j.name_max; $("pl-note").maxLength = j.note_max; }
+  plDraw(); plMaps();
+}
+async function plLoad(force) {
+  if (!force && Date.now() - PL.t < 10000) return;
+  PL.t = Date.now();
+  plTake(await api("/api/places" + (PL.v && PL.kinds.length ? "?v=" + encodeURIComponent(PL.v) : "")));
+}
+function plDraw() {
+  const box = $("g-pl-list"), n = PL.list.length;
+  txt($("g-pl-n"), n ? n + (n === 1 ? " point" : " points") : "None");
+  hid($("g-pl-gpx"), !n); hid($("g-pl-here"), !gfix);
+  const by = PL.list.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  box.textContent = "";
+  for (const p of by) {
+    const row = document.createElement("div"), go = document.createElement("button"), words = document.createElement("span"),
+      b = document.createElement("b"), sm = document.createElement("small"), ed = document.createElement("button");
+    go.className = "pl-go"; ed.className = "pl-ed"; ed.textContent = "Edit";
+    b.textContent = p.name; sm.textContent = plKind(p.kind) + " · " + plPos(p);
+    words.append(b, sm);
+    if (p.note) { const n = document.createElement("small"); n.textContent = p.note.split("\n")[0]; words.append(n); }
+    go.append(TropoMap.placeIcon(p.kind), words); row.append(go, ed);
+    go.setAttribute("aria-label", "Show " + p.name + " on the map"); ed.setAttribute("aria-label", "Edit " + p.name);
+    go.onclick = () => plShow(p.id); ed.onclick = () => { plShow(p.id); plOpen(p.id, gpsMap()); };
+    box.append(row);
+  }
+}
+// One of them in the middle of the GPS page's map, near enough to see what is round it
+function plShow(id) {
+  const p = PL.list.find(x => x.id === id), m = gpsMap();
+  if (!p || !m) return;
+  const g = TropoMap.lib.grid(p.lat * 1e-7, p.lon * 1e-7);
+  m.center(g[0], g[1], Math.min(m.view.r, 8)); m.setPlaces(null, id);
+  if (cur === "s-gps" && !document.querySelector(".tmap.tm-full")) scrollToEl($("g-mapcard"));
+}
+// The sheet. Its fields as they are, and whether they have been changed since it opened
+function plFields() {
+  const on = $("pl-kinds").querySelector('[aria-checked="true"]');
+  return { name: $("pl-name").value.trim(), note: $("pl-note").value.trim(), kind: on ? on.dataset.k : "spot" };
+}
+const plChanged = () => !!PL.cur && JSON.stringify(plFields()) !== JSON.stringify(PL.cur.was);
+function plKinds(kind) {
+  const box = $("pl-kinds"); box.textContent = "";
+  for (const [k, title] of PL.kinds) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.k = k; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", k === kind ? "true" : "false");
+    b.append(TropoMap.placeIcon(k), title);
+    b.onclick = () => { for (const x of box.children) x.setAttribute("aria-checked", x === b ? "true" : "false"); plMaps(); };
+    box.append(b);
+  }
+}
+function plWhere() {
+  const c = PL.cur; if (!c) return;
+  let t = plPos(c);
+  if (gfix) {                           // how far from the radio, and which way (true)
+    const R = Math.PI / 180, la1 = gfix.lat * R, la2 = c.lat * 1e-7 * R, dl = (c.lon * 1e-7 - gfix.lon) * R;
+    const h = Math.sin((la2 - la1) / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dl / 2) ** 2;
+    const d = 2 * 6371008.8 * Math.asin(Math.sqrt(h));
+    const brg = (Math.atan2(Math.sin(dl) * Math.cos(la2), Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl)) / R + 360) % 360;
+    t += " · " + km(d) + (d >= 20 ? " at " + String(Math.round(brg) % 360).padStart(3, "0") + "° from the radio" : " from the radio");
+  }
+  txt($("pl-where"), t);
+}
+// Open: for a new one (id null) at a spot, or one that is there; fields: what the sheet had when it made way for the cross
+function plSheet(c, fields) {
+  const p = c.id === null ? { name: "", note: "", kind: "spot" } : PL.list.find(x => x.id === c.id);
+  if (!p) { toast("That point isn't on the Pi any more"); plClose(); return; }
+  PL.cur = c;
+  const f = fields || { name: p.name, note: p.note, kind: p.kind };
+  c.was = c.was || { name: p.name, note: p.note, kind: p.kind };
+  txt($("pl-t"), c.id === null ? "New point of interest" : "Point of interest");
+  $("pl-name").value = f.name; $("pl-note").value = f.note; plKinds(f.kind);
+  $("pl-name").placeholder = c.id === null ? "A name, or leave it: Spot " + (PL.list.length + 1) : "";
+  txt($("pl-save"), c.id === null ? "Add" : "Save"); hid($("pl-del"), c.id === null);
+  plWhere(); plFit(); hid($("place"), false); plMaps();
+  if (c.id === null && pc()) $("pl-name").focus();
+}
+async function plReady() { if (!PL.kinds.length) await plLoad(true); }
+async function plNew(at, map) {
+  try {
+    await plReady();
+    if (PL.list.length >= PL.most) { toast("The Pi keeps " + PL.most + " points of interest, and has them: delete one first"); return; }
+    plSheet({ id: null, lat: Math.round(at.lat * 1e7), lon: Math.round(at.lon * 1e7), map });
+  } catch (e) { toast(e.message); }
+}
+async function plOpen(id, map) {
+  try {
+    await plReady();
+    if (!PL.list.some(x => x.id === id)) { await plLoad(true); if (!PL.list.some(x => x.id === id)) return; }
+    plSheet({ id, lat: PL.list.find(x => x.id === id).lat, lon: PL.list.find(x => x.id === id).lon, map });
+  } catch (e) { toast(e.message); }
+}
+function plClose() { PL.cur = null; hid($("place"), true); plMaps(); }
+// A map's pin button: the cross, and where it is when Add here is pressed
+async function plAim(map) {
+  if (!map) return;
+  const at = await map.aimFor("Drag the map until the cross is on the spot. Zoom in to be exact.", "Add here");
+  if (at) plNew(at, map);
+}
+async function plSave() {
+  const c = PL.cur; if (!c || PL.busy) return;
+  PL.busy = true;
+  try {
+    const f = plFields();
+    const j = c.id === null ? await api("/api/places", { body: Object.assign({ lat: c.lat, lon: c.lon }, f) })
+      : await api("/api/places/" + c.id, { body: f });
+    plClose(); plTake(j);
+    toast(c.id === null ? "“" + j.place.name + "” is on the map" : "Saved");
+  } catch (e) { toast(e.message); if (/any more/.test(e.message)) { plClose(); plLoad(true).catch(() => {}); } }
+  finally { PL.busy = false; }
+}
+async function plDelete() {
+  const c = PL.cur; if (!c || c.id === null || PL.busy) return;
+  const p = PL.list.find(x => x.id === c.id);
+  if (!await ask("Delete “" + (p ? p.name : "this point") + "”?", "Delete", true)) return;
+  PL.busy = true;
+  try { const j = await api("/api/places/" + c.id, { method: "DELETE" }); plClose(); plTake(j); toast("Deleted"); }
+  catch (e) { toast(e.message); plClose(); plLoad(true).catch(() => {}); }
+  finally { PL.busy = false; }
+}
+// Move: the sheet makes way for the map's cross, which starts on the place. One that is there is moved (and whatever
+// the sheet had changed is saved with it); a new one comes back to its sheet, at the new spot
+async function plMove() {
+  const c = PL.cur; if (!c || PL.busy) return;
+  const f = plFields(), map = c.map || gpsMap();
+  PL.cur = null; hid($("place"), true); plMaps();
+  if (c.id !== null) map.setPlaces(null, c.id);        // the one being moved keeps its ring, where it is now
+  if (!document.querySelector(".tmap.tm-full")) scrollToEl(map.el);
+  const at = await map.aimFor("Drag the map until the cross is on the new spot. Zoom in to be exact.", c.id === null ? "Put it here" : "Move here",
+    TropoMap.lib.grid(c.lat * 1e-7, c.lon * 1e-7));
+  if (at) { c.lat = Math.round(at.lat * 1e7); c.lon = Math.round(at.lon * 1e7); }
+  map.setPlaces(null, null);
+  if (!at || c.id === null) { plSheet(c, f); return; }
+  try {
+    plTake(await api("/api/places/" + c.id, { body: Object.assign({ lat: c.lat, lon: c.lon }, f) }));
+    map.setPlaces(null, c.id); toast("Moved");
+  } catch (e) { toast(e.message); plLoad(true).catch(() => {}); }
+}
+// The sheet stays above the phone's keyboard: as tall as what can be seen
+function plFit() {
+  const v = window.visualViewport, s = $("place");
+  s.style.top = v ? v.offsetTop + "px" : ""; s.style.height = v ? v.height + "px" : "";
+}
+if (window.visualViewport) for (const ev of ["resize", "scroll"]) visualViewport.addEventListener(ev, () => { if (!$("place").hidden) plFit(); });
+$("pl-save").onclick = plSave; $("pl-del").onclick = plDelete; $("pl-move").onclick = plMove; $("pl-x").onclick = plClose;
+$("place").addEventListener("pointerdown", e => { if (e.target === $("place") && !plChanged()) plClose(); });   // beside it: closed, unless typed in
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("place").hidden && $("ask").hidden) plClose(); });
+$("g-pl-here").onclick = () => { if (gfix) plNew(gfix, gpsMap()); };
+$("g-pl-file").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  try {
+    const fd = new FormData(); fd.append("file", f, f.name);
+    const r = await fetch("/api/places/gpx", { method: "POST", headers: { "X-Tropo": "1" }, body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.ok === false) throw new Error(j.error || "It didn't go to the Pi");
+    plTake(j);
+    toast(j.added ? j.added + (j.added === 1 ? " point added" : " points added") + (j.same ? ", " + j.same + " already here" : "")
+      : "Nothing new in it: all " + j.same + " are here already");
+  } catch (err) { toast(err.message); }
+};
+
 // The sea floor: the T-Deck's own map (its card's maps/sea folder), put on the Pi from a computer's browser with that
 // card in it. Its files go a piece at a time (map_packs.py): only those the Pi hasn't got, and a piece that doesn't get
 // through is sent again
@@ -2851,10 +3098,11 @@ let AP = null, apHours = 3, apSel = null, apSeg = "st", apLoaded = 0, apFitted =
 try { apHours = Number(localStorage.getItem("aprs.hours")) || 3; } catch (e) { /* no storage here */ }
 function aprsMap() {
   if (!amap && window.TropoMap) {
-    amap = new TropoMap($("ap-mapbox"), { key: "tmap.aprs", bounds: [-800000, -1150000, 450000, 450000],
+    amap = new TropoMap($("ap-mapbox"), Object.assign({ key: "tmap.aprs", bounds: [-800000, -1150000, 450000, 450000],
       onPick: id => apPick(id), onNoFix: () => toast("No position from the radio yet, and no stations"),
-      onNoSea: seaHow });
+      onNoSea: seaHow }, plHands(() => amap)));
     if (gfix) amap.setOverlay({ fix: gfix });
+    amap.setPlaces(PL.list);
     amap.load("/maps/basemap.bin", "/maps/north-island.topo");
     apFitted = amap.restored;        // where you left it, if you've been here before; else the stations, once heard
   }
@@ -5038,6 +5286,7 @@ async function poll() {
     else if (rSub === "ce" && cur === "s-ce" && CE.j) ceHead();       // the write's job: its buttons
     if (j.bridge.gps) drawGpsLink(j.bridge.gps);
     if (cur === "s-gps") loadGps().catch(() => {});
+    if ((cur === "s-gps" || cur === "s-aprs") && !PL.cur) plLoad().catch(() => {});
     if (cur === "s-sum" && Date.now() - sumT > 4000) sumLoad();
     if (cur === "s-sat") stTrackDraw();
   } catch (e) {
