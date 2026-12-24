@@ -42,7 +42,7 @@ round them the land is a rough shape, and the sea between them is an estimate fr
 | `t/<level>_<column>_<row>.png` | The surface, in squares of 512 x 512 cells. Level 0 has cells of 1 m (Mayor Island and its shore), level 1 of 2 m (the sonar, as the ships measured it, and Great Mercury's laser), then 4, 8 and 16 m; level 5, of 32 m, and the four coarser ones (64 to 512 m) have everything, the rough land too |
 | `tiles.json` | Each square: level, column, row (from the south-west), its lowest and highest, in metres |
 | `about.json` | What the map is called; `world`: its south-west corner, its side, how many levels, the middle that positions on the page are counted from, and each level's step and offset; `places`: where to go to (name, second name, east, north, how far off, facing, tilt); `surveys`: which survey's depths lie where (west, south, east, north, what to say of them) |
-| `names.json` | Names, rocks, heights: name, second name, east, north, kind, how important, and for a name of the rough map how far off it still shows |
+| `names.json` | Names, rocks, heights: name, second name (or a few words on it, as a dive map's depth), east, north, kind, how important, and for a name of the rough map how far off it still shows |
 | `pinnacles.json` | Tops that stand 6 m or more over the ground round them: name (none for most of the Coromandel survey's), 1 if it is a published name, east, north, depth, how far it stands, how important |
 | `spots.json` | Spot depths, each the shallowest of its patch, rounded down to 0.1 m: east, north, depth, 0 for the widest patches to 4 for the closest; in that order |
 | `reserve.json` | The corners of the Tūhua (Mayor Island) Marine Reserve |
@@ -83,6 +83,7 @@ Coromandel coast (the tide is Tauranga's everywhere, which is wrong off Coromand
 | The marine reserve | Department of Conservation Te Papa Atawhai | CC BY 4.0 |
 | The tide | Worked out from LINZ's tide table for Tauranga, 2027 | CC BY 4.0 |
 | The positions of a few reefs and dive sites | Wikivoyage: Mayor Island | CC BY-SA 4.0 |
+| The Aldermen's reefs and dive spots | Names, places and a few depths read by hand off a hand-drawn dive sites map; Stingray Rock's depth from dive guides | Facts only: the map itself isn't here |
 
 Sourced from the LINZ Data Service and licensed by Toitū Te Whenua Land Information New Zealand for re-use under the
 Creative Commons Attribution 4.0 International licence. Crown Copyright: Department of Conservation Te Papa Atawhai.
@@ -109,5 +110,16 @@ Aldermen's laser heights are lifted 1.2 m to chart datum, and the flat sheet the
 The 2020 and 2024 surveys' depths are as LINZ gives them, to the centimetre; 0.84 km² of small holes and notches in them are closed
 from their edges and marked, and 0.65 km² between them and a shore is a guess, marked as one. The rough land is the 8 m model lifted 1.2 m to chart datum, never under high water.
 
-Only Tūhua Reef and Two Fathom Reef are published names among the pinnacles. Round Mayor Island the others are called after the nearest
-named place; the 289 tops of the 2020 and 2024 surveys have no names here, only their depths.
+Only Tūhua Reef, Two Fathom Reef and Len's Reef are published names among the pinnacles. Round Mayor Island the others are called after the
+nearest named place; the other 291 tops of the 2020 and 2024 surveys have no names here, only their depths. The highest top
+of each piece of the 2020 survey was missing before 25 December 2026: a top was put on the list where the ground joins it to a
+higher one, and nothing is higher than those. They are Len's Reef (9.3 m), one of 17.4 m among the Aldermen and one of
+27.4 m, 6.6 km east of Slipper Island.
+
+**The Aldermen's reefs and dive spots** (45 names) come from a hand-drawn dive sites map, "not to scale", laid over LINZ's
+outlines of the islands and rocks by 18 places that are on both. Left out of the sum one at a time, those 18 come within 20 m
+of where they are half the time, and 59 m at worst. Close round the islands only a name marks the spot on the dive map, so
+those are rougher. Four are put on LINZ's own rock (Pretty Point, The Sieve, Crucifix, The Seahorse), and two are second names
+of places LINZ has (Piglet is Little Hump, Mooring Bay is Severn Cove). No ship has surveyed any of these spots but Len's Reef:
+a depth that says "dive map" is that map's, and the squares' own depths under it are NIWA's estimate, which can be far from it
+(Rogers Reef: 18 m on the dive map, 3 m in the estimate).
