@@ -1,11 +1,11 @@
-{"title": "Coromandel to Tauranga", "place": "Mayor Island, the Aldermen, Great Mercury, Tauranga, Coromandel Harbour", "repo": "cheeseoverdose/tropo-pi", "commit": "6091fe141f18c9c577557a6a903cbe5e35fed962", "folder": "coromandel-to-tauranga", "files": {
+{"title": "Coromandel to Tauranga", "place": "Mayor Island, the Aldermen, Great Mercury, Tauranga, Coromandel Harbour", "repo": "cheeseoverdose/tropo-pi", "commit": "9cb47cd36476fc34fe4ea6d1931ce8b24a696b30", "folder": "coromandel-to-tauranga", "files": {
   "about.json": [1655, "8f1d8c31221781c15009e207eb46fa54ebb07e39812e098b9c438b4900e43f9b"],
-  "names.json": [14569, "9b07029f79663ad00894d5ea099e71c5387dcb7578cf574678917fbe28078990"],
-  "pinnacles.json": [12316, "df9e87e1b2863f499f57e995b5e26c8832cffbe32a3870f3ab26a71963d021d1"],
+  "names.json": [16606, "a2e6423e45199ce4ca9336cd93c27f0c65ba80017b122dc5363375a6901c83ea"],
+  "pinnacles.json": [12430, "9b0729594b2a28b628d83c3ffb279cfe0995cee15ca67b1d27e79f96bf8abf2a"],
   "reserve.json": [185, "b88ff57570dd3ab334fe8980f058b90a5781c985e70992b34a9048109d06285b"],
   "shore.json": [1190709, "f16c3eddc10020e29607c07da1a4ee5b1fc3453f115dcb87a3fd63ea7bed44cc"],
-  "sources.json": [3625, "a7c823024d83ecdc04dceed38332a2f7bff203572af13bf72243b13b6d2a2538"],
-  "spots.json": [6273250, "a0881177cce6248a464a251b2e0c3d33cc9ee13513e34bf19ca1673f30530dd6"],
+  "sources.json": [3996, "5a7afc99e63d4861b547e6233138ab726d840eaba6f73dbde368ce3e23b02592"],
+  "spots.json": [6273032, "6e64a5ec1589251b6296eaaad3674b36602f5f0d1bff1ffc80454ddfa2d08157"],
   "t/0_299_204.png": [204143, "efef2b0f96b65ebb8bac7b79354d20023d1e156f7bda721f6b9c18cc208908ef"],
   "t/0_299_205.png": [176152, "6a4b7d5a5fa1d3f250ae91a2e7d30b7c8f1ef393c9f1d80b44637b73a1d3bbb1"],
   "t/0_299_206.png": [195957, "1c8cd83ebd9b5f549fc3de77be7d0bf4fcde2b3e4cb429f82a52b3291cb3c948"],

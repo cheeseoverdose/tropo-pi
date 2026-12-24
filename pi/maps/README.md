@@ -49,9 +49,10 @@ in (on the `map-3d` branch, which holds nothing else), and every file's length a
 the Pi fetches it once (`sea3d_store.py`), keeps it in `/var/lib/tropo-pi/maps/3d` and takes nothing that isn't on the
 list to the byte. What its files are, where they come from and their licenses are in that branch's own `README.md`:
 surveyed depths, heights, names and tides from Toitū Te Whenua LINZ and the marine reserve from the Department of
-Conservation (CC BY 4.0), the positions of a few reefs and dive sites from Wikivoyage (CC BY-SA 4.0), and the sea between
-the surveys, as an estimate, from NIWA's Bay of Plenty and Hauraki Gulf grids. Those are not CC BY: not for navigation,
-not for commercial use, and passed on only under NIWA's own licence (BY-NN-NC-SA 1.0).
+Conservation (CC BY 4.0), the positions of a few reefs and dive sites from Wikivoyage (CC BY-SA 4.0), the names and places
+of the Aldermen's reefs and dive spots off a hand-drawn dive map, and the sea between the surveys, as an estimate, from
+NIWA's Bay of Plenty and Hauraki Gulf grids. Those are not CC BY: not for navigation, not for commercial use, and passed on
+only under NIWA's own licence (BY-NN-NC-SA 1.0).
 
 For a new map: commit its folder on that branch, then write the list from the folder and that commit, and check it:
 

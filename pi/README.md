@@ -576,6 +576,13 @@ of the Mercury Islands, past the 2008 survey, neither grid has depths and the
 sea is left empty. **Go to**, at the top of **Layers**, flies to each place,
 and the button that shows the whole view comes back to the one picked.
 
+**The Aldermen's reefs and dive spots** (McGregor's Reef, Jim's Pin, Stingray
+Rock and 42 more) are names read off a hand-drawn dive map: good to 30 m or so,
+60 m at worst, and rougher close round the islands. A depth beside a name that
+says "dive map" is that map's. No ship has surveyed there, so the sea floor drawn
+under it is an estimate and can be far from it. Len's Reef (9.3 m) is different:
+the 2020 survey has it.
+
 NIWA's grids are free to use but not open the way LINZ's data is: not for
 navigation, not for commercial use, and passed on only under NIWA's own licence
 (the map branch's `README.md` has the terms).
@@ -647,9 +654,10 @@ moves and sharpens when it stops.
 
 It is **not for navigation**. The ship's depths are good to about 0.2 m, but a
 strip along the shore (0.48 km²) was never measured: the map draws a guess there,
-with broken lines, and says so. Among the pinnacles only Tūhua Reef and Two
-Fathom Reef are published names; the others are called after the nearest named
-place. Where it all comes from is in [maps/README.md](maps/README.md).
+with broken lines, and says so. Among the pinnacles only Tūhua Reef, Two Fathom
+Reef and Len's Reef are published names; round Mayor Island the others are
+called after the nearest named place, and elsewhere they have only their depths.
+Where it all comes from is in [maps/README.md](maps/README.md).
 
 ## APRS
 
