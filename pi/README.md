@@ -22,7 +22,8 @@ the shack does it all beside your station's other programs: see
   sets the Pi's clock. The sea-floor map and the aerial photos made for the
   T-Deck go over the same map, once they're loaded from the T-Deck's card.
   And the sea floor in 3D from Coromandel to Tauranga (Mayor Island, the
-  Aldermen, off Coromandel Harbour), on a page of its own, with you on the
+  Aldermen, the Tauranga coast, off Coromandel Harbour, and an estimate of
+  the sea between them), on a page of its own, with you on the
   water and how far down the bottom is with the tide now.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable. The radio shows it on
@@ -538,8 +539,8 @@ copies them to the radio or the T-Deck, whose own waypoints are separate.
 ### The 3D sea floor
 
 Under the GPS page's map, **3D sea floor** opens a page of its own (it is also
-at the bottom of the map's layer list). It is one map from Cape Colville to
-Tauranga, with three places surveyed in it:
+at the bottom of the map's layer list). It is one map from the Hauraki Gulf to
+the Bay of Plenty. These parts of it are surveyed:
 
 - **Mayor Island (Tūhua)** and the sea floor round it, out to where LINZ's 2012
   ship survey ends: a depth every 2 m, and the island itself by laser.
@@ -549,19 +550,36 @@ Tauranga, with three places surveyed in it:
   them).
 - **Off Coromandel Harbour:** the fourth piece of that survey, on the other
   side of the peninsula.
+- **The Aldermen themselves:** the islands and their rocks by laser (LINZ's 1 m
+  model), as they are. The laser file has no tree heights, so no bush is drawn
+  on them.
+- **The Bay of Plenty coast** from Waihi Beach past Tauranga to Maketū: LINZ's
+  survey of 2024-25, a depth every 2 m, 2 to 63 m deep.
+- **North-east of the Mercury Islands:** LINZ's Auckland Explosives Dumping
+  Ground survey of 2008, 60 to 1413 m deep, at 32 m here.
 
-Round them the land is a rough shape only (LINZ's 8 m height model), with the
-coast and the towns, so you can see where you are; the sea between the surveys
-is empty, because the map has no depths there. **Go to**, at the top of
-**Layers**, flies to each place, and the button that shows the whole view comes
-back to the one picked.
+Round them the land is a rough shape only, with the coast and the towns, so you
+can see where you are. **The sea between the surveys is an estimate**, from
+NIWA's Bay of Plenty and Hauraki Gulf grids (a depth every 25 m and 20 m, made
+from older soundings): its depth lines are broken, and its cards say "About"
+and "an estimate, not a survey". Where the surveys of 2020 and 2024 later went
+it had been within 2 m half the time and within 6 m nine times in ten, and at
+worst 51 m out: it misses rocks and pinnacles nobody sounded. With the radio's
+GPS over it, your card warns that the depth under you is an estimate. North-east
+of the Mercury Islands, past the 2008 survey, neither grid has depths and the
+sea is left empty. **Go to**, at the top of **Layers**, flies to each place,
+and the button that shows the whole view comes back to the one picked.
+
+NIWA's grids are free to use but not open the way LINZ's data is: not for
+navigation, not for commercial use, and passed on only under NIWA's own licence
+(the map branch's `README.md` has the terms).
 
 Not in it yet: the high protection areas of 2025 round the Aldermen and Slipper
 Island (only Mayor Island's marine reserve is drawn: check DOC's maps before you
 fish there), and a tide of its own for the Coromandel coast (it is Tauranga's
 everywhere, which is an hour and more out off Coromandel Harbour).
 
-The map is 128 MB, so it doesn't come with an update of the Pi: the Pi fetches
+The map is 223 MB, so it doesn't come with an update of the Pi: the Pi fetches
 it by itself the first time it has the internet after one (Ethernet at home),
 and keeps it. After that the page needs no internet. Until then it says how far
 the fetch has got, and **Get it now** starts it. `journalctl -u tropo-fetch`

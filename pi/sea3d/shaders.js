@@ -1,6 +1,7 @@
 // shaders.js - how the 3D sea floor is drawn, on the phone's graphics chip (view.js runs these): the sea-floor map's
 // Dark colours, black water, bright blue depth lines, blue shallows, dark land; or the island as it is, green bush and
-// bare rock. A line every 10 m, then 5 m and 1 m as you get closer, each as wide on the screen near and far. With the
+// bare rock. A line every 10 m, then 5 m and 1 m as you get closer, and every 50 m and 250 m from far off, each as wide
+// on the screen near and far. Where the sea floor is only an estimate from a coarse grid its lines are broken. With the
 // seabed's surface off, the lines alone.
 "use strict";
 // The colours it can be shown in. Dark: the sea-floor map's own dark set, for the shade and the night. Bright: the flat
@@ -97,6 +98,7 @@ uniform vec4 uMe, uPick;                // a ring on the ground: x, y, its radiu
 uniform vec2 uR[7]; uniform vec3 uTint[8]; uniform float uEdge[7]; uniform vec3 uInk, uLand, uClosed;
 #define KIND(x,y) texelFetch(uK, ivec2(vT + 0.5) + ivec2(x, y), 0).r
 #define BUSH(x,y) texture(uL, uv + vec2(x, y) / ${SIDE}.0).a
+float gDash = 1.0;                      // 0 in the gaps of an estimate's broken lines (main sets it)
 float line(float v, float every, float w, float half_) {
   float e = abs(fract(v / every + 0.5) - 0.5) * every;
   return 1.0 - smoothstep(half_ - 0.55, half_ + 0.55, e / w);
@@ -129,12 +131,15 @@ float height(ivec2 i, vec2 f, vec4 c) {
 }
 // the lines at a height: how strongly to ink this dot, w metres of height across
 float lines(float h, float w, float guess, float coarse) {
-  float broken = guess > 0.5 ? step(0.45, fract((vP.x + vP.y * 0.6) / 9.0)) : 1.0;
+  float broken = (guess > 0.5 ? step(0.45, fract((vP.x + vP.y * 0.6) / 9.0)) : 1.0) * gDash;
+  // (an estimate's lines give way to the next sort twice as soon: broken lines crowd the picture sooner than whole ones)
+  float t = mix(1.0, 0.5, coarse);
   float m1 = line(h, 1.0, w, 0.45 * uLw) * smoothstep(0.17, 0.085, w) * uShow.z * (1.0 - coarse) * 0.50;
-  float m5 = line(h, 5.0, w, 0.52 * uLw) * smoothstep(0.95, 0.5, w) * 0.78 * mix(1.0, 0.6, coarse);
-  float m10 = line(h, 10.0, w, 0.62 * uLw) * smoothstep(2.9, 1.5, w) * mix(1.0, 0.75, coarse);
-  float m50 = line(h, 50.0, w, 0.95 * uLw) * smoothstep(17.0, 9.0, w);
-  return max(max(m1, m5), max(m10, m50)) * broken;
+  float m5 = line(h, 5.0, w, 0.52 * uLw) * smoothstep(0.95 * t, 0.5 * t, w) * 0.78 * mix(1.0, 0.6, coarse);
+  float m10 = line(h, 10.0, w, 0.62 * uLw) * smoothstep(2.9 * t, 1.5 * t, w) * mix(1.0, 0.75, coarse);
+  float m50 = line(h, 50.0, w, 0.95 * uLw) * smoothstep(17.0 * t, 9.0 * t, w);
+  float m250 = line(h, 250.0, w, 1.05 * uLw) * smoothstep(85.0 * t, 45.0 * t, w);       // the deep water, from far off
+  return max(max(max(m1, m5), max(m10, m50)), m250) * broken;
 }
 // the marine reserve: how red this dot is, for its edge (y) and for the bars across it (x)
 vec2 closed(float clean) {
@@ -164,9 +169,12 @@ void main() {
   uint kind = KIND(0,0);
   float far = distance(uEye, vP), fog = far / uFar, dim = far / uDim;
   fog = max(1.0 - exp(-fog * fog), min(0.35, 1.0 - exp(-dim * dim)));
-  float graze = max(length(dFdx(vP.xy)), length(dFdy(vP.xy))) / (far * uPx);
+  float wide = max(length(dFdx(vP.xy)), length(dFdy(vP.xy))), graze = wide / (far * uPx);       // wide: metres to a dot
   float clean = vS > 0.0005 ? 0.0 : smoothstep(16.0, 8.0, graze);       // no lines on a face seen edge on
   float guess = kind == 5u || kind == 7u ? 1.0 : 0.0, coarse = kind == 6u ? 1.0 : 0.0;
+  // an estimate's lines are broken, in pieces about as long on the screen from near and far: twice as long on the
+  // ground each time the ground is twice as far
+  if (coarse > 0.5) gDash = step(0.36, fract((vP.x + vP.y * 0.6) / (8.0 * exp2(clamp(ceil(log2(wide * uDpr * 1.6)), 0.0, 14.0)))));
   float ringed = max(ring(uMe), ring(uPick));
   float rim = 1.0 - uShow.w * smoothstep(${MID()[2]}, ${MID()[3]}, max(abs(vP.x - ${MID()[0]}), abs(vP.y - ${MID()[1]})));
   if (uPart == 1) {                     // the seabed's shape, to know what is behind it; and nothing of it to see

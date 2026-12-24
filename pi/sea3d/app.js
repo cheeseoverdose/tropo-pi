@@ -185,18 +185,19 @@
   // --- What is where ----------------------------------------------------------------------------------------------
   const FROM = { 1: "Ship sonar, 2012: good to about 0.2 m", 2: "Laser from a plane, 2024: good to about 0.35 m",
     3: "Laser from a plane", 4: "A small gap in the survey, closed from its edges",
-    5: "No survey here: a guess between the ship and the shore", 6: "NIWA's 25 m grid: an estimate",
+    5: "No survey here: a guess between the ship and the shore", 6: "A coarse grid: an estimate, not a survey",
     7: "No height measured here: the outline is LINZ's, the height a guess", 8: "Lake",
-    9: "A rough shape only: LINZ's 8 m height model, from the topo map's contour lines" };
-  // A map with more surveys than one says what each is and where (about.json: surveys, [west, south, east, north, words])
+    9: "A rough shape only, from a coarse height model" };
+  // A map with more surveys than one says what each is and where (about.json: surveys, [west, south, east, north, words,
+  // kind]): a box speaks for one kind of depth, a ship's unless it says another (6: which coarse grid an estimate is from)
   let surveys = [];
   const whence = (x, y, kind) => {
-    if (kind === KIND.SHIP) {
-      const s = surveys.find(q => x + SCENE.cx >= q[0] && y + SCENE.cy >= q[1] && x + SCENE.cx <= q[2] && y + SCENE.cy <= q[3]);
-      if (s) return s[4];
-    }
-    return FROM[kind];
+    const s = surveys.find(q => (q[5] || KIND.SHIP) === kind &&
+      x + SCENE.cx >= q[0] && y + SCENE.cy >= q[1] && x + SCENE.cx <= q[2] && y + SCENE.cy <= q[3]);
+    return s ? s[4] : FROM[kind];
   };
+  // An estimate isn't told to the decimetre
+  const est = (r, v) => r.kind === KIND.GRID ? "About " + Math.round(v) : m1(v);
   const inside = (x, y) => { // the marine reserve
     const r = view.reserve;
     let c = false;
@@ -246,10 +247,10 @@
     if (r.kind === KIND.LAKE) parts.push(big(m1(r.h - Tide.MEAN) + " m", "lake level, above the sea"));
     else if (r.h > HIGH_WATER) parts.push(big(m1(r.h - Tide.MEAN) + " m", "above the sea"));
     else if (r.h > 0) {
-      parts.push(big(m1(r.h) + " m", "dries at low tide"),
-        el("p", now > 0 ? "Under " + m1(now) + " m of water now." : "Dry now."));
-    } else parts.push(big(m1(-r.h) + " m", "deep on the chart"));
-    parts.push(rows({ now: r.h <= 0 ? m1(now) + " m of water now, with " + tideWords(w) : "", ...more,
+      parts.push(big(est(r, r.h) + " m", r.kind === KIND.GRID ? "dries at low tide: an estimate" : "dries at low tide"),
+        el("p", now > 0 ? "Under " + est(r, now).toLowerCase() + " m of water now." : "Dry now."));
+    } else parts.push(big(est(r, -r.h) + " m", r.kind === KIND.GRID ? "deep: an estimate, not a survey" : "deep on the chart"));
+    parts.push(rows({ now: r.h <= 0 ? est(r, now) + " m of water now, with " + tideWords(w) : "", ...more,
       away: fromYou(x, y), at: here(x, y), from: whence(x, y, r.kind) }));
     if (r.h <= HIGH_WATER && inside(x, y)) parts.push(el("p", "Marine reserve: no fishing", "no"));
     return parts;
@@ -491,18 +492,25 @@
       }
     }
     if (me.ashore) {
-      lines.how = me.kind === KIND.ISLET ? "This islet's height is a guess" : "Standing on the laser-measured ground";
+      lines.how = me.kind === KIND.ISLET ? "This islet's height is a guess" :
+        me.kind === KIND.ROUGH ? "The land here is a rough shape only" : "Standing on the laser-measured ground";
       return { big: m1(me.z - Tide.MEAN) + " m", what: "above the sea: you're ashore", lines };
     }
     if (me.floor === null) {
-      lines.how = "You're outside the areas the ships surveyed";
+      lines.how = "You're outside what this map has depths for";
       return { big: "No depth", what: "nobody has measured here in these surveys", lines };
     }
-    const guess = me.kind === KIND.GUESS;
+    const guess = me.kind === KIND.GUESS, rough = me.kind === KIND.GRID, m = v => rough ? "about " + Math.round(v) : m1(v);
     if (guess && !lines.warn) lines.warn = "No survey here: a guess between the ship and the shore";
-    lines.how = (me.floor > 0 ? "Dries " + m1(me.floor) + " m at low tide; " : m1(-me.floor) + " m on the chart + ") +
+    // (over an estimate that is said even when the radio's position is rough too: it is the depth that can't be trusted)
+    if (rough) {
+      lines.warn = (lines.warn ? lines.warn + " " : "") +
+        "The depth here is an estimate from a coarse grid, not a survey: the real depth can be metres out.";
+    }
+    lines.how = (me.floor > 0 ? "Dries " + m(me.floor) + " m at low tide; " : m(-me.floor) + " m on the chart + ") +
       tideWords(me.tide);
-    return { big: (guess ? "About " : "") + m1(me.z - me.floor) + " m", what: "from you to the sea floor", lines,
+    return { big: (rough ? "About " + Math.round(me.z - me.floor) : (guess ? "About " : "") + m1(me.z - me.floor)) + " m",
+      what: "from you to the sea floor", lines,
       no: inside(me.x, me.y) };
   }
   // Your card
