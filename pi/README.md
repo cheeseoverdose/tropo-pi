@@ -435,7 +435,10 @@ A map from Tropo Deck's builder of 24 December 2026 (the afternoon) or later
 has a second set of colours (`colours.txt`, among its files), and then the
 button has a third layer, **Sea floor: dark**: black water, bright blue
 contours, the shallows blue, the land dark and the names white, as on a
-plotter. It is the same map, and nothing more is loaded for it. Zoomed right in
+plotter. It is the same map, and nothing more is loaded for it. With an older
+map on the Pi the button still lists **Sea floor: dark**, marked as not in this
+map, and the **Sea floor map** card says what the map lacks and what to do:
+build it again with the newest builder, then **Load newer**. Zoomed right in
 (a metre a pixel) the map has tiles only where a survey is that fine, and shows
 the zoom before it, magnified, everywhere else.
 

@@ -585,7 +585,8 @@ const contourEvery = r => r <= 8 ? 20 : r <= 16 ? 50 : r <= 32 ? 100 : r <= 64 ?
 
 class TropoMap {
   // opts: onNoFix() (the ◎ button with nothing to show), onPick(id or null) (a tap on a station, or off them),
-  // onNoSea() (the sea floor picked with none on the Pi), onPlace(id) (a tap on a place of your own), onHold({lat, lon})
+  // onNoSea() (the sea floor picked with none on the Pi), onOldSea() (its dark colours picked, and the map on the Pi
+  // is from before it had any), onPlace(id) (a tap on a place of your own), onHold({lat, lon})
   // (a spot held, or clicked with the other mouse button), onAim() (the pin button: with it the map has that button),
   // key (where the view is kept between visits), bounds ([x0, y0, x1, y1]: where its middle may go)
   constructor(el, opts = {}) {
@@ -660,9 +661,11 @@ class TropoMap {
   drawLayers() {
     const rows = [["topo", "Topo map", "Contours, tracks and huts", !this.seaOn],
       ["sea", "Sea floor", SEA.info ? "Depths, reefs and bays" : "Not on the Pi yet: tap to load it", this.seaOn && !SEA.other]];
-    // the same map in its other colours, where it has any
+    // the same map in its other colours, where it has any; a map from before it had them says so (picking it then
+    // says what to do)
     if (SEA.info && SEA.info.dark) rows.push(["dark", "Sea floor: " + SEA.info.dark.title.toLowerCase(),
       "Black water, bright lines", this.seaOn && !!SEA.other]);
+    else if (SEA.info) rows.push(["dark", "Sea floor: dark", "Not in this map: it needs a newer one", false]);
     const name = rows.find(r => r[3])[1];
     this.layer.querySelector("span").textContent = name;
     this.layer.setAttribute("aria-label", "Map layer: " + name);
@@ -706,6 +709,7 @@ class TropoMap {
     const on = id === "sea" || id === "dark";
     this.openLayers(false);
     if (on && !SEA.info) { if (this.opts.onNoSea) this.opts.onNoSea(); return; }
+    if (id === "dark" && !SEA.info.dark) { if (this.opts.onOldSea) this.opts.onOldSea(); return; }
     try {
       localStorage.setItem("tmap.sea", on ? "1" : "0");
       if (on) localStorage.setItem("tmap.dark", id === "dark" ? "1" : "0");

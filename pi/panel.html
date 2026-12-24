@@ -813,6 +813,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
         <p class="note" id="g-sea-what" style="margin:0"></p>
         <div id="g-sea-lines"></div>
         <p class="note warn" id="g-sea-warn" hidden></p>
+        <p class="note warn" id="g-sea-old" hidden></p>
         <div id="g-sea-how">
           <ol class="steps">
             <li>Do this on a computer that has the T-Deck's card in it, on the same network as the Pi.</li>
@@ -2168,7 +2169,7 @@ let gmap = null, gmapDay = null, gfix = null;
 function gpsMap() {
   if (!gmap && window.TropoMap) {
     gmap = new TropoMap($("g-mapbox"), Object.assign({ onNoFix: () => toast("No position from the radio yet, and no day picked"),
-      onNoSea: seaHow }, plHands(() => gmap)));
+      onNoSea: seaHow, onOldSea: seaOld }, plHands(() => gmap)));
     if (gfix) gmap.setOverlay({ fix: gfix });
     gmap.setPlaces(PL.list);
     gmap.load("/maps/basemap.bin", "/maps/north-island.topo");
@@ -2372,6 +2373,11 @@ async function seaCard() {
     "The map you made for the T-Deck: depth contours, reefs, bays and the areas closed to fishing, on the GPS and APRS maps here too.");
   const box = $("g-sea-lines"); box.textContent = "";
   for (const t of here ? s.lines : []) { const p = document.createElement("p"); p.className = "note" + (/^WARNING/.test(t) ? " warn" : ""); p.textContent = t; box.appendChild(p); }
+  // A map from before the builder gave it dark colours, or names of its own: what it lacks, and what to do
+  const old = here && !half && (!s.dark || !s.names);
+  hid($("g-sea-old"), !old);
+  txt($("g-sea-old"), !old ? "" : "This is an older map: it has no dark colours" + (s.names ? "" : ", its names are part of its pictures and blur close in, and lines can show where its tiles meet") +
+    ". Build it again with Tropo Deck's newest map builder, then press Load newer and pick the card's maps\\sea folder again.");
   hid($("g-sea-warn"), !half && !j.read_only);
   txt($("g-sea-warn"), j.read_only ? "The Pi's SD card is read-only: a map can't be kept on it." : half ?
     "A load stopped with " + half.here + " of " + half.files + " files here. Load the same folder again to carry on." : "");
@@ -2451,6 +2457,11 @@ function seaHow() {
   const full = document.querySelector(".tmap.tm-full .tm-btns [data-a=full]"); if (full) full.click();
   if (cur !== "s-gps") go("s-gps");
   $("g-sea").open = true; scrollToEl($("g-seacard"));
+}
+// Its dark colours picked, and the map on the Pi is from before it had any: its card says what to do
+function seaOld() {
+  seaHow(); seaCard().catch(() => {});
+  toast("The map on the Pi has no dark colours: it was built before them. A newer map has them.");
 }
 // A day's track and the waypoints near it, on the map: zoomed to them when the day is new to it
 function drawMap(j, day) {
@@ -3100,7 +3111,7 @@ function aprsMap() {
   if (!amap && window.TropoMap) {
     amap = new TropoMap($("ap-mapbox"), Object.assign({ key: "tmap.aprs", bounds: [-800000, -1150000, 450000, 450000],
       onPick: id => apPick(id), onNoFix: () => toast("No position from the radio yet, and no stations"),
-      onNoSea: seaHow }, plHands(() => amap)));
+      onNoSea: seaHow, onOldSea: seaOld }, plHands(() => amap)));
     if (gfix) amap.setOverlay({ fix: gfix });
     amap.setPlaces(PL.list);
     amap.load("/maps/basemap.bin", "/maps/north-island.topo");

@@ -131,6 +131,45 @@ class TestLayers(unittest.TestCase):
         self.assertIn("Sourced from LINZ", g.inner_text("#ap-mapbox .tm-credit"))
         self.assertEqual(self.errors, [])
 
+    def test_an_older_map(self):
+        # A map built before the builder gave it dark colours and names of its own: the menu still lists the dark sea
+        # floor, saying this map has none; picking it changes nothing and opens the card, which says what to do
+        g = self.page
+        for name in ("colours.txt", "names.txt"):
+            os.remove(os.path.join(self.card, "sea", name))
+        self.open()
+        self.pick("sea")
+        g.set_input_files("#g-sea-files", self.card)
+        g.wait_for_function("gmap.seaOn && document.querySelector('#g-sea-st').textContent === 'On the Pi'")
+        self.assertIsNone(self.pack.info()["dark"])
+        g.click(LAYER)
+        row = g.locator(MENU + ' [data-layer="dark"]')
+        self.assertEqual(row.inner_text().split("\n"), ["Sea floor: dark", "Not in this map: it needs a newer one"])
+        self.assertEqual(row.get_attribute("aria-checked"), "false")
+        g.evaluate("document.querySelector('#g-sea').open = false")
+        row.click()
+        self.assertTrue(g.is_hidden(MENU))
+        self.assertEqual((g.inner_text(LAYER), g.evaluate("gmap.seaOn"), g.evaluate("!!TropoMap.lib.SEA.other")), ("Sea floor", True, False))
+        self.assertTrue(g.evaluate("document.querySelector('#g-sea').open"))
+        g.wait_for_selector("#g-sea-old", state="visible")
+        said = g.inner_text("#g-sea-old")
+        for words in ("no dark colours", "names are part of its pictures", "Load newer", "maps\\sea"):
+            self.assertIn(words, said)
+        self.assertIn("no dark colours", g.inner_text("#toast"))
+        self.assertEqual(g.evaluate("localStorage.getItem('tmap.dark')"), "0")      # and it isn't kept as picked
+
+        # the newer map loaded over it: the note goes, and dark is there to pick
+        for name, data in (("colours.txt", packs.DARK.encode()), ("names.txt", packs.NAMES.encode())):
+            with open(os.path.join(self.card, "sea", name), "wb") as f:
+                f.write(data)
+        g.set_input_files("#g-sea-files", self.card)
+        g.wait_for_function("TropoMap.lib.SEA.info && TropoMap.lib.SEA.info.dark")
+        g.wait_for_selector("#g-sea-old", state="hidden")
+        self.pick("dark")
+        g.wait_for_function("gmap.seaOn && TropoMap.lib.SEA.other")
+        self.assertEqual(g.inner_text(LAYER), "Sea floor: dark")
+        self.assertEqual(self.errors, [])
+
 
 if __name__ == "__main__":
     unittest.main()
