@@ -4,7 +4,9 @@
 # it out. pace.js: how many dots a phone draws while the map moves, for a quick phone, a slow one, and one that isn't held
 # up by dots. radio.js: a boat that moves smoothly between the radio's answers and never far from where it is, a radio
 # that lies still, one that loses its position, the page put away and brought back, the Pi out of reach. reader.js: a
-# square read back as it was packed, with holes in it. Needs node; skipped without it.
+# square read back as it was packed, with holes in it. track.js: where you've been as pieces of line, a day at a time, in
+# New Zealand's days; the days a browser keeps, and the Pi's own (the radio's track, the days of it on this map, a day
+# deleted). Needs node; skipped without it.
 #
 #   python3 -m unittest tests.test_sea3d_js
 
@@ -333,6 +335,129 @@ console.log(JSON.stringify(out));
         self.assertGreater(sum(r["sets"]["bright"]["sky"]), 600)        # a pale sky, for the sun
         self.assertTrue(r["looks"])
         self.assertTrue(r["shader"])
+
+
+def node_nz(script, *args):
+    """... with New Zealand's clock, as the Pi's is set (install.sh)"""
+    r = subprocess.run(["node", "-e", script, PI, *args], capture_output=True, text=True, timeout=120,
+                       env=dict(os.environ, TZ="Pacific/Auckland"))
+    if r.returncode:
+        raise AssertionError(r.stderr[-3000:])
+    return json.loads(r.stdout)
+
+
+@unittest.skipUnless(shutil.which("node"), "node not found")
+class TestTrack(unittest.TestCase):
+    HEAD = HEAD + r"""
+const Track = require(lib("track.js"));
+const mem = () => ({ v: null, getItem() { return this.v; }, setItem(k, v) { this.v = v; } });
+"""
+
+    def test_pieces_and_days(self):
+        """A day's points are one line until ten minutes pass, or a point is marked as a new start, or lies too far
+        off to have been reached; a point by itself is no line. Days are New Zealand's"""
+        r = node_nz(self.HEAD + r"""
+const rows = [[0, 0, 0, 1], [10, 30, 40, 0], [20, 60, 80, 0], [1000, 60, 90, 0], [1010, 60, 190, 0], [1020, 5000, 190, 0],
+  [1030, 5000, 290, 0], [1040, 5000, 390, 1]];
+const p = Track.pieces(rows), at = (y, m, d, h, min) => Date.UTC(y, m - 1, d, h, min) / 1000;
+console.log(JSON.stringify({ p, length: Track.length(p), none: Track.pieces([]), one: Track.pieces([[5, 1, 1, 1]]),
+  // 11:30 UTC on the 24th is half past midnight on the 25th in a New Zealand summer; 12:30 UTC in June is half past midnight too
+  days: [Track.day(at(2026, 12, 24, 10, 59)), Track.day(at(2026, 12, 24, 11, 30)), Track.day(at(2026, 6, 30, 11, 59)), Track.day(at(2026, 6, 30, 12, 30))],
+  names: [Track.name("2026-12-25", new Date(2026, 11, 25, 9)), Track.name("2026-12-24", new Date(2026, 11, 25, 9)),
+    /22/.test(Track.name("2026-12-22", new Date(2026, 11, 25, 9))), /2025/.test(Track.name("2025-12-22", new Date(2026, 11, 25, 9))),
+    /2026/.test(Track.name("2026-12-22", new Date(2026, 11, 25, 9)))],
+  far: [Track.far(0), Track.far(644), Track.far(999), Track.far(12449), Track.far(123456)] }));
+""")
+        self.assertEqual(r["p"], [[0, 0, 30, 40, 60, 80], [60, 90, 60, 190], [5000, 190, 5000, 290]])
+        self.assertEqual(r["length"], 300)
+        self.assertEqual((r["none"], r["one"]), ([], []))
+        self.assertEqual(r["days"], ["2026-12-24", "2026-12-25", "2026-06-30", "2026-07-01"])
+        self.assertEqual(r["names"], ["Today", "Yesterday", True, True, False])
+        self.assertEqual(r["far"], ["0 m", "640 m", "1000 m", "12.4 km", "123 km"])
+
+    def test_kept_in_a_browser(self):
+        """A point is kept once you have moved on; it is all there after the page is opened again; a day deleted is
+        gone and what comes next is a new piece; no more than MOST points are ever kept"""
+        r = node_nz(self.HEAD + r"""
+(async () => {
+  const s = mem(); let t = Date.UTC(2026, 11, 24, 20, 0) / 1000;              // nine in the morning of the 25th
+  const a = new Track.Browser(s, () => t), kept = [];
+  for (let i = 0; i < 400; i++) { t += 1; kept.push(!!a.add(i * 5, 0, false)); }      // 5 m a second for 2 km
+  const n1 = a.count; a.save();
+  const b = new Track.Browser(s, () => t), l1 = await b.list(), again = b.add(1995, 0, false), on = b.add(2100, 0, false);
+  t += 86400; b.add(0, 500, true); b.add(0, 600, false); const l2 = await b.list();
+  const gone = await b.remove([l2[1].day, "2020-01-01"]), l3 = await b.list(), next = b.add(0, 700, false);
+  // a store that can't be read, and one that keeps nothing
+  const odd = mem(); odd.v = "{\"v\":1,\"days\":{\"nonsense\":[[1,2,3]],\"2026-12-25\":[[1,2],[\"a\",2,3],[7,8,9,1]]}}";
+  const c = new Track.Browser(odd), no = new Track.Browser({ getItem() { throw new Error("no"); }, setItem() { throw new Error("no"); } });
+  no.add(1, 1, true);
+  // more than it keeps: one day is thinned, two lose the older
+  const big = new Track.Browser(mem(), () => t); for (let i = 0; i <= Track.MOST + 500; i++) big.add(i * 20, 0, i === 700);
+  const day = Object.keys(big.days)[0], rows = big.days[day], many = big.count;
+  const two = new Track.Browser(mem(), () => t); for (let i = 0; i < 10; i++) two.add(i * 20, 0, false, t - 86400);
+  for (let i = 0; i <= Track.MOST; i++) two.add(i * 20, 0, false, t);
+  console.log(JSON.stringify({ kept: kept.filter(Boolean).length, n1, l1, again, on: !!on, l2: l2.map(d => [d.day, d.points, Math.round(d.dist_m)]),
+    gone, l3: l3.map(d => [d.day, d.points]), next, c: await c.list(), saved: no.save(), noCount: no.count,
+    many, most: Track.MOST, firstFresh: rows[0][3], freshes: rows.filter(q => q[3]).length, twoDays: Object.keys(two.days).length, step: Track.STEP_M }));
+})();
+""")
+        self.assertEqual(r["kept"], 400 * 5 // r["step"] + 1)                       # one each 15 m, and the first
+        self.assertEqual(r["l1"][0]["points"], r["n1"])
+        self.assertEqual((r["l1"][0]["day"], round(r["l1"][0]["dist_m"])), ("2026-12-25", 1995))
+        self.assertEqual((r["again"], r["on"]), (None, True))                       # hardly moved since the page was shut: not kept
+        self.assertEqual([d[0] for d in r["l2"]], ["2026-12-26", "2026-12-25"])     # newest first
+        self.assertEqual(r["l2"][0][1:], [2, 100])
+        self.assertEqual(r["gone"], {"deleted": 1, "said": ""})
+        self.assertEqual(r["l3"], [["2026-12-26", 2]])
+        self.assertEqual(r["next"][3], 1)                                           # a new piece after a delete
+        self.assertEqual([(d["day"], d["points"]) for d in r["c"]], [("2026-12-25", 1)])
+        self.assertEqual((r["saved"], r["noCount"]), (False, 1))
+        self.assertLessEqual(r["many"], r["most"])
+        self.assertGreater(r["many"], r["most"] // 2 - 2)
+        self.assertEqual((r["firstFresh"], r["freshes"]), (1, 2))                   # its pieces still start where they did
+        self.assertEqual(r["twoDays"], 1)
+
+    def test_the_pis_own(self):
+        """The radio's track as the Pi keeps it: only the days that come onto this map, their points put on the map,
+        and a day deleted asked of the Pi as its GPS page asks, with what it says of the radio"""
+        r = node_nz(self.HEAD + r"""
+(async () => {
+  const M = { cx: 433900, cy: 5873000 }, asked = [];
+  const day = (d, lat, lon) => ({ day: d, points: 3, segs: 1, first_t: 100, last_t: 200, dist_m: 1234.5, min_lat: Math.round((lat - 0.01) * 1e7),
+    max_lat: Math.round((lat + 0.01) * 1e7), min_lon: Math.round((lon - 0.01) * 1e7), max_lon: Math.round((lon + 0.01) * 1e7) });
+  let link = { state: "connected", radio: { id: "x", forgets: true } }, forgets = { here: { days: 1, spans: 1 }, away: { days: 0, spans: 0 }, firmware: false };
+  const api = async (url, how) => { asked.push([url, how ? how.body : null]);
+    if (url === "/api/gps") return { link, days: [day("2026-12-25", -37.28, 176.27), day("2026-12-20", -39.3, 175.5), day("2026-12-19", -36.6, 175.8)] };
+    if (url === "/api/gps/day/2026-12-25") return { points: [[100, -372800000, 1762700000, 3, 1], [150, -372810000, 1762700000, 3, 0]] };
+    if (url === "/api/gps/delete") return { ok: true, deleted: how.body.days.length, forgets };
+    throw new Error("what?"); };
+  const toXY = (lat, lon) => { const q = Geo.toXY(lat, lon); return [q[0] - M.cx, q[1] - M.cy]; };
+  // the map from Coromandel to Tauranga, in degrees
+  const p = new Track.Pi(api, toXY, [-38.2, 174.5, -35.85, 177.5]);
+  const list = await p.list(), pts = await p.points("2026-12-25"), back = Geo.toLL(pts[0][1] + M.cx, pts[0][2] + M.cy);
+  const words = [p.goes(true)]; const d1 = await p.remove(["2026-12-25"]);
+  link = { state: "connected", radio: { id: "x", forgets: false } }; await p.list(); words.push(p.goes(false));
+  forgets = { here: { days: 2, spans: 1 }, away: { days: 0, spans: 0 }, firmware: true }; const d2 = await p.remove(["2026-12-25", "2026-12-19"]);
+  link = { state: "no cable" }; await p.list(); words.push(p.goes(true));
+  forgets = { here: { days: 0, spans: 0 }, away: { days: 1, spans: 1 }, firmware: false }; const d3 = await p.remove(["2026-12-19"]);
+  console.log(JSON.stringify({ list, pts, back, south: Math.round(pts[0][2] - pts[1][2]), words, d1, d2, d3, asked: asked.filter(a => a[1]), stays: p.stays }));
+})();
+""")
+        self.assertEqual([d["day"] for d in r["list"]], ["2026-12-25", "2026-12-19"])       # the walk inland isn't this map's
+        self.assertEqual((r["list"][0]["points"], r["list"][0]["dist_m"], r["list"][0]["first_t"]), (3, 1234.5, 100))
+        self.assertEqual([(q[0], q[3]) for q in r["pts"]], [(100, 1), (150, 0)])
+        self.assertAlmostEqual(r["back"][0], -37.28, places=6)
+        self.assertAlmostEqual(r["back"][1], 176.27, places=6)
+        self.assertEqual(r["south"], 111)                                                   # a thousandth of a degree of latitude
+        self.assertEqual(r["words"][0], "the Pi and the radio.")
+        self.assertIn("firmware update", r["words"][1])
+        self.assertIn("they go", r["words"][1])
+        self.assertIn("next time it's on the cable", r["words"][2])
+        self.assertEqual(r["d1"], {"deleted": 1, "said": ". The radio is deleting it too"})
+        self.assertEqual(r["d2"], {"deleted": 2, "said": " from the Pi. Still on the radio until its firmware is updated"})
+        self.assertEqual(r["d3"], {"deleted": 1, "said": " from the Pi. The radio deletes it when it's next on the cable"})
+        self.assertEqual(r["asked"][0], ["/api/gps/delete", {"days": ["2026-12-25"]}])
+        self.assertEqual(r["stays"], " Waypoints and courses stay.")
 
 
 if __name__ == "__main__":

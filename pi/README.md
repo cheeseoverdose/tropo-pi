@@ -601,8 +601,10 @@ says what went wrong if it doesn't come.
   **Save as a point** keeps the spot as one of your points of interest.
 - **You:** with the radio on its cable and a position, the map goes to it and
   follows it, about once a second, and says how far down the sea floor is under
-  you, your speed and heading. Drag the map and it stays where you put it;
-  **Centre** or the button at the bottom right goes back. Turned by hand, or
+  you, your speed and heading. Drag the map, or tap the button at the bottom
+  right a second time, and it stops following and stays where it is;
+  **Centre** or that button goes back. The button is lit while the map follows
+  you. Turned by hand, or
   with north put at the top, it stays that way up; otherwise it turns with your
   course. When the radio loses its position you turn grey and it says since when.
   Away from the island it says how far off you are. A **practice trip** shows it
@@ -612,11 +614,23 @@ says what went wrong if it doesn't come.
   GPS's is often out by more than the depth of a bay.
 - **My points** are the points of interest above: the same ones, on the sea
   floor. Add, change, move and delete them on either map.
+- **My track** is where you've been, as a line on the water's surface (and on
+  the ground where you were ashore). It is the radio's own track, the one the
+  Pi copies over the cable, a day at a time: the same days as on the GPS page,
+  those of them that come onto this map. Behind you the line is carried on from
+  where the radio says you are, until the Pi has copied that stretch. In
+  **Layers**, the **My track** switch shows and hides it, and the line under the
+  switch unfolds to the days, each with how far and from when to when.
+  **Delete** takes a day off the Pi and asks the radio to delete it too, as on
+  the GPS page, after asking; **Delete all days** does that for every day on
+  this map and leaves the days that are somewhere else. Waypoints and courses
+  stay. A practice trip leaves a line only while it lasts.
 - **Layers** turns each part on and off: the seabed's colours and its shading
   (the shading alone is the sea floor's shape in one dark tone between the
   lines; with both off the depth lines, spot depths and names stay, on black),
-  the depth lines, spot depths, names, your points, the marine reserve where no
-  fishing is allowed, the island's real colours and the water's surface.
+  the depth lines, spot depths, names, your points, your track, the marine
+  reserve where no fishing is allowed, the island's real colours and the
+  water's surface.
   **Depth stretch** makes the sea floor look steeper than it is; every number
   stays true.
 - **Colours**, under the switches: **Dark** (black water and bright lines, as

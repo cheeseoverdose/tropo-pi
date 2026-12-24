@@ -14,7 +14,8 @@
 <!-- The 3D sea floor, a page of its own on the Pi (tropo_pi.py, /3d): the sea floor as the ships and the plane measured
      it (Mayor Island, the Aldermen, off Coromandel Harbour, in one map from Coromandel to Tauranga), moved by touch, with you on the water as the radio's GPS says. Its parts: app.js (the page),
      view.js, terrain.js, reader.js and shaders.js (the picture), labels.js, controls.js (fingers), pace.js (how fine a
-     picture the phone keeps up with), radio.js (where you are), geo.js (places and tides), places.js (your points) -->
+     picture the phone keeps up with), radio.js (where you are), geo.js (places and tides), places.js (your points),
+     track.js (where you've been) -->
 <style>
 :root { color-scheme:dark; --bg:#101418; --line:#2a323a; --fg:#e6eee9; --dim:#9aa6ae; --dim2:#b4bec5; --accent:#66bb6a;
   --warn:#ffb74d; --bad:#ff6a6a; --glass:rgba(16,22,26,.9); --edge:rgba(255,255,255,.1); --t:env(safe-area-inset-top, 0px);
@@ -216,6 +217,7 @@ body.light #foot { color:#0e225e; text-shadow:0 0 3px #fff, 0 0 2px #fff; } body
 <script src="/3d/controls.js"></script>
 <script src="/3d/radio.js"></script>
 <script src="/3d/places.js"></script>
+<script src="/3d/track.js"></script>
 <script src="/3d/app.js"></script>
 </body>
 </html>

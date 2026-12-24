@@ -55,8 +55,8 @@
     try { return JSON.parse(localStorage.getItem("sea3d") || "{}") || {}; } catch (e) { return {}; }
   })();
   // (bed: the seabed's colours; shade: the light and shade on it. The shading alone is its shape in one dark tone)
-  const show = Object.assign({ bed: true, shade: true, lines: true, spots: true, names: true, places: true, reserve: true,
-    water: false, real: true }, kept.show);
+  const show = Object.assign({ bed: true, shade: true, lines: true, spots: true, names: true, places: true, track: true,
+    reserve: true, water: false, real: true }, kept.show);
   const keep = () => {
     try {
       const v = { show, stretch: view.stretch, pace: pace.i, visits: kept.visits, site, colours };
@@ -74,6 +74,8 @@
   // how far it has eased in, mine: you have set the view yourself}
   let me = null, mode = null, follow = null;
   let hidden = false; // you had yourself taken off the map: the radio doesn't put you back by itself
+  // Where you've been (track.js): the radio's own track, the days of it that come onto this map, as a line on the water
+  let wake = null;
   let touched = -1e9; // when the map was last touched
   // A map of more than one place (about.json: places, each [name, a second name, east, north, how far off, facing, tilt])
   // and which of them the page is at: kept, so it opens where it was left
@@ -134,6 +136,7 @@
     view.me = me;
     view.pick = pick;
     if (tracks.old && !view.missing) drape();
+    if (wake) wake.lay(view.sea);
     view.draw();
     labels.draw({ names: show.names || show.spots || show.reserve, spots: show.spots, taken, moving });
     $("north").firstChild.style.transform = "rotate(" + (-view.cam.yaw * 180 / Math.PI) + "deg)";
@@ -356,6 +359,7 @@
   function heard(fresh) {
     if (!ready || !view.land.got) return;
     const f = radio.fix;
+    if (fresh && radio.live && wake && mode !== "trip" && onMap(f)) wake.at(f.x, f.y, false);
     if (radio.live && !mode && !hidden && onMap(f)) {
       board(); // (and the map goes there, unless you're busy with it)
       if (performance.now() - touched > 8000 && (!shows || shows === "why")) centre();
@@ -620,16 +624,18 @@
     pick = null;
     const walk = walker(), t = tripping = {};
     let then = 0, told = 0;
+    if (wake) wake.drop(); // (what the radio said so far is in the Pi's copy, or will be)
     mode = "trip";
     me = { ...walk(0), going: true };
     follow = { turn: true, soft: 0 };
     you();
     const step = now => {
       if (tripping !== t) return;
-      const dt = then ? Math.min(0.1, (now - then) / 1000) : 0;
+      const dt = then ? Math.min(0.1, (now - then) / 1000) : 0, first = !then;
       then = now;
       Object.assign(me, walk(dt));
       settle();
+      if (wake) wake.at(me.x, me.y, first);
       chase(dt);
       if (now - told > 250) {
         told = now;
@@ -640,13 +646,17 @@
     };
     requestAnimationFrame(step);
   }
-  function stop() { tripping = null; }
+  function stop() {
+    if (tripping && wake) wake.drop(); // a practice trip's line goes with it
+    tripping = null;
+  }
 
   // --- Buttons ----------------------------------------------------------------------------------------------------
   const panel = on => {
     $("panel").hidden = !on;
     $("open").setAttribute("aria-expanded", String(on));
     if (on) tideText();
+    if (on && wake) wake.load(); // (today's may have grown)
     labels.when = 0;
     dirty();
   };
@@ -710,8 +720,11 @@
       putting = false;
       if (me && !follow) centre();
       else if (me) {
-        if (shows === "you") shut();
-        else you();
+        // A second tap lets the map go: you stay on it, and it stops going after you (your card then has Centre on it again)
+        follow = null;
+        marks();
+        if (shows === "you") you();
+        dirty();
       } else {
         hidden = false;
         why();
@@ -773,6 +786,10 @@
       // (tracks on land that isn't in its real colours: dark on the pale land of the sunlight sets)
       if (view.lines[0]) view.lines[0].colour = show.real || colours === "dark" ? PAL.track : [0.30, 0.20, 0.10, 0.9];
       if (view.lines[1]) view.lines[1].colour = PAL.shore;
+    }
+    if (wake) {
+      wake.hue();
+      wake.list();
     }
     if (labels) labels.recolour();
     dirty();
@@ -868,6 +885,23 @@
     view.lines.push({ data: null, colour: PAL.track, width: 1.5, near: 0.0005, upto: 6500,
       shown: () => show.names }, { data: new Float32Array(edge), colour: PAL.shore, width: 1.7, near: 0.0004,
       upto: 1e9, shown: () => true });
+    if (!wake) {
+      // (the map itself in degrees: the days of the radio's track that come onto it are the ones drawn and listed)
+      const ll = [[0, 0], [1, 0], [0, 1], [1, 1]].map(c => Geo.toLL(SCENE.x + c[0] * SCENE.side, SCENE.y + c[1] * SCENE.side));
+      const box = [Math.min(...ll.map(q => q[0])), Math.min(...ll.map(q => q[1])), Math.max(...ll.map(q => q[0])),
+        Math.max(...ll.map(q => q[1]))];
+      const store = new Track.Pi(api, (lat, lon) => {
+        const q = Geo.toXY(lat, lon);
+        return [q[0] - SCENE.cx, q[1] - SCENE.cy];
+      }, box);
+      wake = new Track.Layer({ store, view, show, keep, dirty, say, panel: $("panel"), after: "s-places", colours: () => colours,
+        middle: SCENE, every: 30,
+        none: "No track on this map yet. With the radio on its cable the Pi copies the radio's own track by itself, and " +
+          "each day you were out here shows as a line on the water.",
+        note: "The radio's own track, a day at a time: the days of it that come onto this map, the same ones as on the " +
+          "Pi's GPS page. Behind you the line is carried on from where the radio says you are, until the Pi has copied " +
+          "that stretch." });
+    }
     hues();
     view.edged = sources.some(q => /NIWA/.test(q[0]));
     $("sources").replaceChildren(...sources.map(([a, b]) => {
@@ -911,6 +945,7 @@
       view = new View($("gl"), folder + "t/", () => {
         labels.stale();
         if (tracks.length) tracks.old = true;
+        if (wake) wake.ground();
         if (view.land.failed > 5 && !view.land.told) say("The Pi isn't answering. Are you still on its Wi-Fi?", 8000);
         view.land.told = view.land.failed > 5;
         dirty();
@@ -988,5 +1023,6 @@
   // For trying it from outside
   window.sea3d = { pace, radio, show, tap, get view() { return view; }, get ctl() { return ctl; }, get labels() { return labels; },
     get me() { return me; }, get mode() { return mode; }, get follow() { return follow; }, get pick() { return pick; },
+    get wake() { return wake; },
     get shows() { return shows; }, get coarse() { return coarse; }, get sailing() { return sailing; }, dirty, trip, put };
 }
