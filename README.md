@@ -1,7 +1,7 @@
 # Tropo Pi's 3D sea floor: the map
 
 This branch holds only a map, no program. The 3D sea floor on Tropo Pi (`pi/sea3d/` on the main branch, `/3d` on the Pi)
-draws it. It is 223 MB, too much to come with every update of the Pi, so the Pi fetches it from here once
+draws it. It is 236 MB, too much to come with every update of the Pi, so the Pi fetches it from here once
 (`pi/sea3d_store.py`) and checks every file against the list that came with its update (`pi/maps/sea3d.json`: this
 branch's commit, and each file's length and SHA-256).
 
@@ -20,18 +20,26 @@ round them the land is a rough shape, and the sea between them is an estimate fr
 - **The Aldermen themselves**: the islands and the rocks round them by laser (LINZ's 1 m model, here every 2 m).
 - **The Bay of Plenty coast from Waihi Beach past Tauranga to Maketū**: LINZ's survey of 2024-25 (HS79), a depth every
   2 m, 2 to 63 m down.
+- **Great Mercury Island (Ahuahu), its north-east side**: LINZ's laser depth trial of May 2013, flown from a plane, a
+  height every 2.5 m: the sea floor out to about 1.5 km and 49 m down, the shore that dries, the north-east half of the
+  island, and Green Island and Atiu (Middle Island). It is put on the 2 m grid: a height where the model's own cell has
+  one, run straight between the cells round it, and each top of the model's own kept as it is, so no rock comes out lower
+  than the laser found it. Kind 2 in the squares where it is under high water and 3 where it is land; the gaps between
+  the laser's spots are closed from their edges (kind 4). It ends in a straight line across the island: beyond that the
+  island is the rough shape still, bent over 200 m to meet the laser's land so there is no step. Good to about 0.5 m up
+  and down and 4 m sideways; LINZ's own review found a laser can miss the very top of a rock.
 - **North-east of the Mercury Islands**: LINZ's Auckland Explosives Dumping Ground survey of 2008, a depth every 5 m, 60
   to 1413 m down, with the strip the ship sounded on her way out past Cuvier Island. It is in at 32 m only (the finer
   squares count no deeper than 600 m).
 - **The sea between them: an estimate.** NIWA's Bay of Plenty grid (a height every 25 m) and Hauraki Gulf grid (every
-  20 m), 25783 km² together, made from older soundings and run in between them. It is kind 6 in the squares, the page draws
+  20 m), 25774 km² together, made from older soundings and run in between them. It is kind 6 in the squares, the page draws
   its depth lines broken, and a depth's card says it is an estimate. Within 2 km of a survey it is bent to meet the
   survey at its edge. Where the surveys of 2020 and 2024 later went, the Bay of Plenty grid had been within 1.6 m of them
   half the time and within 6.1 m nine times in ten; at worst 51 m out: it misses rocks and pinnacles between soundings.
 
 | File | What it is |
 |---|---|
-| `t/<level>_<column>_<row>.png` | The surface, in squares of 512 x 512 cells. Level 0 has cells of 1 m (Mayor Island and its shore), level 1 of 2 m (the sonar, as the ships measured it), then 4, 8 and 16 m; level 5, of 32 m, and the four coarser ones (64 to 512 m) have everything, the rough land too |
+| `t/<level>_<column>_<row>.png` | The surface, in squares of 512 x 512 cells. Level 0 has cells of 1 m (Mayor Island and its shore), level 1 of 2 m (the sonar, as the ships measured it, and Great Mercury's laser), then 4, 8 and 16 m; level 5, of 32 m, and the four coarser ones (64 to 512 m) have everything, the rough land too |
 | `tiles.json` | Each square: level, column, row (from the south-west), its lowest and highest, in metres |
 | `about.json` | What the map is called; `world`: its south-west corner, its side, how many levels, the middle that positions on the page are counted from, and each level's step and offset; `places`: where to go to (name, second name, east, north, how far off, facing, tilt); `surveys`: which survey's depths lie where (west, south, east, north, what to say of them) |
 | `names.json` | Names, rocks, heights: name, second name, east, north, kind, how important, and for a name of the rough map how far off it still shows |
@@ -67,6 +75,7 @@ Coromandel coast (the tide is Tauranga's everywhere, which is wrong off Coromand
 |---|---|---|
 | Surveyed depths | Toitū Te Whenua Land Information New Zealand (LINZ): Bay of Plenty multibeam survey HS39, 2012, Coromandel multibeam survey HS71, 2020, and Bay of Plenty multibeam survey HS79, 2024-25, a depth every 2 m each; Auckland Explosives Dumping Ground multibeam survey, 2008, a depth every 5 m | CC BY 4.0 |
 | The sea between the surveys (kind 6), and the land where the 8 m model has no sheet here (Auckland, Great Barrier, Whakatāne) | NIWA: the Bay of Plenty 25 m bathymetry model (Lamarche, G., Guntz, M., Mackay, K., Pallentin, A., and Mackay, E., 2018. Bay of Plenty. NIWA Miscellaneous Chart Series 109) and the Hauraki Gulf 20 m grid (the file `Hauraki_topobathy_DEM`) | **Not CC BY**: see below |
+| Great Mercury's sea floor, shore and land (kinds 2 and 3 there) | LINZ: Great Mercury Island Bathymetric LiDAR 2.5m Depth Model (2013) | CC BY 4.0 |
 | The Aldermen's heights | LINZ: New Zealand LiDAR 1m DEM | CC BY 4.0 |
 | Mayor Island's heights and bush | LINZ: its laser (LiDAR) survey's 1 m ground and surface models | CC BY 4.0 |
 | The rest of the land | LINZ: the New Zealand Contour-Interpolated 8 m DEM | CC BY 4.0 |
