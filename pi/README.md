@@ -445,11 +445,15 @@ build it again with the newest builder, then **Load newer**. Zoomed right in
 (a metre a pixel) the map has tiles only where a survey is that fine, and shows
 the zoom before it, magnified, everywhere else.
 
-Depths are in metres below chart datum. Outside the tiles that have depths the
-Pi's own map shows, in light colours while the sea floor is on (and its own dark
-ones under the dark sea floor). It is **not for
-navigation**: carry the chart. Tap the credit in the map's corner for whose
-depths they are and which closed areas are drawn.
+While the sea floor is on, in either set of colours, there is no topo on the map
+at any zoom: no contour lines, bush, hill shading or spot heights. The land in
+its tiles is a bare map (the coast, rivers, roads, tracks, buildings and names),
+and where it has no tiles the Pi's own map goes on the same way. It is worked
+out from the tiles as they are, so the map needs no building or loading again.
+
+Depths are in metres below chart datum. It is **not for navigation**: carry the
+chart. Tap the credit in the map's corner for whose depths they are and which
+closed areas are drawn.
 
 The names, LINZ's own and the local ones, are written over the map by the panel
 itself, the same size and as sharp at every zoom: water in blue, areas closed to

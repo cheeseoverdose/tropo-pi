@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # test_map_packs.py - the sea-floor map on the Pi (pi/map_packs.py and its pages in pi/tropo_pi.py): the T-Deck's map
-# files read as Tropo Deck's builder writes them, their tiles given as the very same pixels, which tiles there are, its
-# names, and a map loaded from a computer: in pieces, some lost and sent again, cut short and carried on, a damaged file
-# refused, the old map's files gone at the end. And only the panel's own page can load or remove one. The T-Deck's aerial
-# photos are a second pack beside it: the same files with JPEG tiles, which go to the page as they are.
+# files read as Tropo Deck's builder writes them, their tiles given with the sea as it is and the land bare (no contour
+# lines, bush or shading: LINZ's own colours, and all those the sea floor is drawn in), in the map's own colours and its
+# others, which tiles there are, its names, and a map loaded from a computer: in pieces, some lost and sent again, cut
+# short and carried on, a damaged file refused, the old map's files gone at the end. And only the panel's own page can
+# load or remove one. The T-Deck's aerial photos are a second pack beside it: the same files with JPEG tiles, which go to
+# the page as they are.
 #
 #   python3 -m unittest discover -s tests
 
@@ -25,6 +27,7 @@ if "tropo_pi" not in sys.modules:                 # alone: the panel's own place
     os.environ.setdefault("TROPO_PI_RUN", os.path.join(_TMP.name, "run"))
     os.environ.setdefault("KESTREL_STATUS", os.path.join(_TMP.name, "status.json"))
 import map_packs    # noqa: E402
+import numpy as np  # noqa: E402
 import tropo_pi     # noqa: E402
 from PIL import Image    # noqa: E402
 
@@ -66,6 +69,14 @@ NAMES = ("# names 1\n-36.700000\t175.850000\tx\t0\t11\t22\tA Reserve:|no fishing
 # stays, red (one of the sea floor's own here) becomes a bright blue; the rest go by how dark they are
 DARK = ("# colours 1\nDark\nsea\tcee4f2\t000000\nland\t3a280c\tffffff\nname\tffffff\t000000\nwater\t8ccbff\nclosed\tff6a6a\n"
         "c\tf800\t45bf\n")
+
+
+def code(rgb):
+    """A colour as a tile has it, RGB565"""
+    return rgb[0] >> 3 << 11 | rgb[1] >> 2 << 5 | rgb[2] >> 3
+
+
+LAND, BROWN = (239, 239, 231), (57, 40, 8)      # the bare land, and in the dark: as a screen has (238, 236, 226), and 3a280c
 
 
 def photo(k):
@@ -133,20 +144,24 @@ class TestPack(unittest.TestCase):
         self.assertAlmostEqual(e, 64832 / 65536 * 360 - 180, 9)
         self.assertTrue(-36.89 < s < n < -36.59 and 175.78 < w < e < 176.14, i["box"])
 
-    def test_tiles_are_the_same_pixels(self):
-        self.put(SEA)
-        kind, data = self.p.tile(16, 64831, 39999)
-        self.assertEqual(kind, "image/png")
+    def picture(self, z, x, y, dark=False):
+        """A tile as the page has it: 256 x 256 colours (r, g, b)"""
+        kind, data = self.p.tile(z, x, y, dark)
         im = Image.open(io.BytesIO(data))
         im.load()
-        self.assertEqual((im.size, im.mode, im.tobytes()), ((256, 256), "P", pixels(2)))
-        want = []
-        for c in COLOURS:
-            r, g, b = c >> 11, (c >> 5) & 63, c & 31
-            want += [r * 255 // 31, g * 255 // 63, b * 255 // 31]
-        got = im.getpalette()[:3 * len(COLOURS)]
-        self.assertLessEqual(max(abs(a - b) for a, b in zip(got, want)), 1)
-        self.assertEqual([got[:3], got[3:6]], [[0, 0, 0], [255, 255, 255]])
+        self.assertEqual((kind, im.format, im.size, im.mode), ("image/png", "PNG", (256, 256), "P"))
+        return np.asarray(im.convert("RGB")).astype(int)
+
+    def as_drawn(self, got, want, k):
+        """Is a picture tile(k)'s pixels, in these colours for its own six?"""
+        self.assertEqual(int((got != np.array(want)[np.frombuffer(pixels(k), np.uint8).reshape(256, 256)]).sum()), 0)
+
+    def test_tiles(self):
+        self.put(SEA)
+        # black, red, blue and the sea as they are; white and green are land
+        want = [(0, 0, 0), LAND, (255, 0, 0), LAND, (0, 0, 255), (206, 231, 247)]
+        self.as_drawn(self.picture(16, 64831, 39999), want, 2)
+        self.as_drawn(self.picture(15, 32392, 19972), want, 8)
         for z, x, y in ((16, 64769, 39936), (16, 64790, 40001), (16, 1, 1), (15, 32384, 19969), (14, 16192, 9984),
                         (16, 65536, 0), (99, 0, 0), (16, -1, 5)):
             self.assertIsNone(self.p.tile(z, x, y), (z, x, y))
@@ -158,16 +173,15 @@ class TestPack(unittest.TestCase):
         self.assertEqual(self.p.tile(16, 64831, 39999, dark=True), plain)
         new = self.put(SEA, names=NAMES, other=DARK)[1]
         self.assertEqual(new["dark"], {"title": "Dark", "ink": "#ffffff", "halo": "#000000", "water": "#8ccbff",
-                                       "closed": "#ff6a6a"})
+                                       "closed": "#ff6a6a", "land": "#392808", "sea": "#000000"})
         self.assertNotEqual(new["v"], old["v"])             # so a browser asks again
         self.assertEqual(self.p.tile(16, 64831, 39999), plain)
-        im = Image.open(io.BytesIO(self.p.tile(16, 64831, 39999, dark=True)[1]))
-        self.assertEqual(im.tobytes(), pixels(2))           # the same pixels, in other colours
-        pal = [tuple(im.getpalette()[3 * i:3 * i + 3]) for i in range(len(COLOURS))]
-        self.assertEqual(pal[5], (0, 0, 0))                 # the topo map's sea
-        self.assertEqual(pal[2], (66, 182, 255))            # one of the sea floor's own, as the list has it
-        self.assertEqual((pal[1], pal[0]), ((58, 40, 12), (255, 255, 255)))    # the topo map's paper, and its ink
-        self.assertTrue(pal[1] < pal[4] < pal[3] < pal[0] or pal[1][0] < pal[3][0] < pal[0][0], pal)     # by how dark
+        got = self.picture(16, 64831, 39999, dark=True)     # the same pixels, in other colours
+        blue = got[np.frombuffer(pixels(2), np.uint8).reshape(256, 256) == 4][0]
+        # the topo map's ink; its land; one of the sea floor's own, as the list has it; land; a line of the topo map's by how
+        # dark it is; its sea
+        self.as_drawn(got, [(255, 255, 255), BROWN, (66, 182, 255), BROWN, blue, (0, 0, 0)], 2)
+        self.assertTrue(all(150 < v < 240 for v in blue), blue)
         self.assertIsNone(self.put(SEA, names=NAMES)[1]["dark"])               # and an older map's go again
         self.assertNotIn("colours.txt", os.listdir(self.dir))
         for bad in ("# colours 2\nDark\n", "# colours 1\nDark\nsea\tcee4f2\t000000\n", DARK.replace("f800\t45bf", "f800\txyz"),
@@ -175,6 +189,92 @@ class TestPack(unittest.TestCase):
             self.write("colours.txt", bad.encode())
             self.assertIsNone(self.p.info()["dark"], bad)
             self.assertEqual(self.p.tile(16, 64831, 39999, dark=True), plain)
+
+    def test_bare(self):
+        # What LINZ prints its maps in, measured on them, and what tropo-deck's tools/mappack/sea.py draws a sea floor in:
+        # a square of each in turn, 24 pixels to a side, on the paper. (Its host/test_tiles.c has the same for the T-Deck.)
+        goes = [(250, 250, 248), (241, 145, 0), (218, 132, 0), (246, 198, 124), (248, 222, 186),        # paper, contour lines,
+                (201, 178, 111), (181, 143, 48),                                                        # those over bush,
+                (233, 239, 213), (211, 220, 195), (201, 210, 180), (188, 203, 164), (184, 197, 148), (153, 166, 143),
+                (236, 239, 235), (199, 203, 199), (179, 183, 177), (143, 146, 143),                     # bush; towns, shading,
+                (178, 202, 98), (236, 243, 218), (225, 234, 195),       # trees; scrub and bush on the flat,
+                (230, 232, 196)]        # and what dries, which is the bush's colour too
+        stays = [(0, 0, 0), (0, 139, 202), (105, 185, 224), (177, 217, 238), (209, 231, 245), (206, 228, 242), (234, 99, 0),
+                 (214, 241, 243), (191, 230, 241), (168, 216, 238), (144, 199, 233), (121, 182, 226), (101, 165, 217),
+                 (74, 131, 192), (30, 82, 154), (12, 46, 116), (14, 34, 94), (70, 92, 140), (200, 16, 16), (138, 182, 161)]
+        # (ink, water, highways; the depths, their contours and figures, closed areas; a stream's soft edge in the bush)
+        inks, black, grey, flat = goes + stays, len(goes), goes.index((143, 146, 143)), len(goes) - 1
+        px = np.zeros((256, 256), np.uint8)
+        for k in range(len(inks)):
+            px[k // 8 * 32 + 4:k // 8 * 32 + 28, k % 8 * 32 + 4:k % 8 * 32 + 28] = k
+        px[200:256:4, 0:100:4] = flat           # the bush's colour as it is on a hillside: here and there
+        px[210:250, 150:153] = [grey, black, grey]              # the strokes of a letter, grey along their edges
+        px[215:218, 170:190] = [[grey], [black], [grey]]
+        px[210:250, 200] = len(inks)            # and a road's edge as a tile with hardly any black has it
+        codes = [code(c) for c in inks + [(132, 109, 57)]]
+        for other in (None, map_packs.colours(DARK)):           # an old map; one that says which colours are its own
+            got = map_packs.bare(codes, px, other)
+            for k in range(len(inks)):
+                sq = got[k // 8 * 32 + 8:k // 8 * 32 + 24, k % 8 * 32 + 8:k % 8 * 32 + 24]
+                self.assertTrue((sq == (code(LAND) if k < black else codes[k])).all(), (inks[k], hex(sq[5, 5])))
+            self.assertTrue((got[200:256, 0:100] == code(LAND)).all())
+            a, b, c = got[230, 150:153]
+            self.assertEqual((b, a), (0, c))
+            self.assertTrue(16 < (a >> 5 & 63) < 48 and a != code(LAND), hex(a))
+            self.assertTrue((got[230, [149, 153]] == code(LAND)).all())
+            self.assertEqual(got[214:219, 180].tolist(), [code(LAND), a, 0, a, code(LAND)])
+            a = got[230, 200]
+            self.assertTrue(32 < (a >> 5 & 63) < 48 and (a >> 11) - (a & 31) < 3, hex(a))      # grey, and plain to see
+        got = map_packs.bare(codes, px, map_packs.colours(DARK), dark=True)
+        for k in range(len(inks)):              # in the dark: the land is one colour too, and what stays shows on it
+            sq = got[k // 8 * 32 + 8:k // 8 * 32 + 24, k % 8 * 32 + 8:k % 8 * 32 + 24]
+            sea = inks[k] in ((209, 231, 245), (206, 228, 242))         # (the topo map's own is this map's)
+            self.assertTrue((sq == sq[0, 0]).all(), inks[k])
+            self.assertTrue(sq[0, 0] == code(BROWN) if k < black else sq[0, 0] == 0 if sea else
+                            (sq[0, 0] >> 5 & 63) > (code(BROWN) >> 5 & 63), (inks[k], hex(sq[0, 0])))
+        self.assertTrue((got[200:256, 0:100] == code(BROWN)).all())
+        self.assertEqual((got[230, 151], got[230, 150], got[230, 149]), (0xFFFF, got[230, 152], code(BROWN)))
+        self.assertTrue(12 < (got[230, 150] >> 5 & 63) < 60)
+
+    def test_shore(self):
+        # Bush; the coast and the line's soft edge; a flat that dries, with sand on it (dots), something grey, and a jetty;
+        # the contour where the depths begin, and shallow water with the white round a number on it. What dries has the bush's
+        # colour, and the map says which are its own (colours.txt): its builder keeps the bush a step off. A map from before
+        # that has only the inks to go by, and there it goes with the bush. (tropo-deck's host/test_tiles.c has the same)
+        x, y = np.meshgrid(np.arange(256), np.arange(256))
+        bush, coast, soft, flat, ink, grey, jetty, contour, water, halo = range(10)
+        on = np.select([(x % 16 == 5) & (y % 16 == 9), (x % 16 == 12) & (y % 16 == 3), (y == 156) & (x > 100) & (x < 140)],
+                       [ink, grey, jetty], flat)
+        px = np.select([y < 100, y < 102, y < 103, y < 180, y == 180, (x // 8 == 25) & (y // 8 == 27)],
+                       [bush, coast, soft, on, contour, halo], water).astype(np.uint8)
+        own = {flat: (230, 232, 196), contour: (12, 46, 116), water: (214, 241, 243), halo: (255, 255, 247)}
+        dark = {flat: (52, 74, 40), contour: (70, 180, 255), water: (22, 78, 138), halo: (0, 0, 0)}
+        listed = map_packs.colours(DARK[:DARK.index("\nc\t") + 1] + "".join(
+            "c\t%04x\t%04x\n" % (code(own[k]), code(dark[k])) for k in own))
+        for other, night in ((None, False), (listed, False), (listed, True)):
+            rgb = {coast: (0, 139, 202), soft: (201, 221, 192), ink: (0, 0, 0), grey: (143, 146, 143), jetty: (115, 116, 98)}
+            rgb.update(own)
+            rgb[bush] = (230, 236, 196) if other else own[flat]             # a step off it; the very same
+            got = map_packs.bare([code(rgb[k]) for k in range(10)], px, other, night)
+            line, pier = got[100, 0], got[156, 120]
+            paper = code(BROWN if night else LAND)
+            shore = paper if not other else code((dark if night else own)[flat])
+            want = np.select([px == k for k in (bush, coast, ink, jetty, contour, water, halo)],
+                             [paper, line, 0xFFFF if night else 0, pier] +
+                             [code((dark if night else own)[k]) for k in (contour, water)] + [
+                                 paper if not other else code((dark if night else own)[halo])], shore)
+            off = np.argwhere(got != want)
+            self.assertEqual(len(off), 0, (night, other is None, off[:3].tolist()))
+            self.assertTrue(line >> 11 > code(BROWN) >> 11 if night else line == code((0, 139, 202)))
+            self.assertNotIn(pier, (shore, paper))          # a dark line on it is no soft edge
+
+    def test_kept_by_its_looks(self):
+        # Browsers keep a tile for a year by the map's version: that's another one when the tiles are made to look another way
+        self.put(SEA)
+        v = self.p.info()["v"]
+        with mock.patch.object(map_packs, "LOOK", b"as they are"):
+            self.assertNotEqual(map_packs.Pack(self.dir).info()["v"], v)
+        self.assertEqual(map_packs.Pack(self.dir).info()["v"], v)
 
     def test_names(self):
         old = self.put(SEA)[1]                              # a map from before they were beside the tiles: none
@@ -224,6 +324,20 @@ class TestPack(unittest.TestCase):
         for bad in (b"\x06\0", tile(1)[:200], bytes([6]) + bytes(12) + zlib.compress(b"short"), b"\0" * 40):
             self.write("16/1012_624.tdp", block(16, 1012, 624, {(64768, 39936): bad}))
             self.assertIsNone(self.p.tile(16, 64768, 39936))
+        # A number past the end of the colours is the first of them; and a tile of more colours than a palette holds is shown
+        few = bytes([2]) + struct.pack("<2H", 0xF800, 0x001F) + zlib.compress(bytes(x % 4 for x in range(65536)), 9)
+        # (each of the greens is one shade beside the black and another off it)
+        lots = [0] + [code((0, g, 0)) for g in range(84, 140, 4)] + [code((i % 8 * 8, i // 8 * 4, 248)) for i in range(241)]
+        on = bytes(x // 256 if y < 100 else 0 if y < 200 and x % 5 == 0 else x // 7 % 15 if y < 200 else (x + y * 7) % 256
+                   for y in range(256) for x in range(256))
+        many = b"\0" + struct.pack("<256H", *lots) + zlib.compress(on, 9)
+        self.write("16/1012_624.tdp", block(16, 1012, 624, {(64768, 39936): few, (64769, 39936): many}))
+        got = self.picture(16, 64768, 39936)
+        self.assertEqual([tuple(c) for c in got[7, :4]], [(255, 0, 0), (0, 0, 255), (255, 0, 0), (255, 0, 0)])
+        im = Image.open(io.BytesIO(self.p.tile(16, 64769, 39936)[1]))
+        want = map_packs.bare(lots, np.frombuffer(on, np.uint8).reshape(256, 256))
+        self.assertGreater(len(np.unique(want)), 256)
+        self.assertEqual((im.mode, bool((np.asarray(im) == map_packs._full(want)).all())), ("RGB", True))
 
     def test_which_tiles(self):
         self.put(SEA)

@@ -2,8 +2,10 @@
 # test_map_layers.py - the map's layers as they're used, in a headless Chrome (pi/map.js, pi/panel.html): the button
 # says which layer is showing; the sea floor picked with none on the Pi opens the card that loads one; one loaded there
 # as from a computer with the T-Deck's card in it shows at once, on the APRS page's map too, and again the next time;
-# the topo map picked is the topo map again. The aerial photos the same, from their own card: the photos themselves on
-# the map where their tiles are, close in and far out, one layer at a time with the sea floor, and gone when removed.
+# the topo map picked is the topo map again. With the sea floor picked, in either of its colours, there isn't a contour
+# line or a spot height on the map, on its tiles or anywhere round them, at any zoom. The aerial photos the same, from
+# their own card: the photos themselves on the map where their tiles are, close in and far out, one layer at a time with
+# the sea floor, and gone when removed.
 #
 # Needs Python's playwright and a Chrome or Chromium; skipped without them:
 #   python3 -m unittest tests.test_map_layers
@@ -27,6 +29,17 @@ except ImportError:
     sync_playwright = None
 
 LAYER, MENU = "#g-mapbox .tm-layer", "#g-mapbox .tm-menu"
+# The GPS page's map, once it's all drawn: how many of its pixels are orange or brown (and at least so bright), as contour
+# lines are on any map here; and how many are the bare land
+COUNT = """([least, land]) => {
+  const n = { lines: 0, land: 0 }, d = gmap.ctx.getImageData(0, 0, gmap.cv.width, gmap.cv.height).data;
+  for (let i = 0; i < d.length; i += 4) {
+    const [r, g, b] = [d[i], d[i + 1], d[i + 2]], hue = (g - b) / (r - b);
+    if (r >= least && r - b > 45 && hue > 0.42 && hue < 0.8) n.lines++;
+    if (r === land[0] && g === land[1] && b === land[2]) n.land++;
+  }
+  return n;
+}"""
 
 
 @unittest.skipUnless(sync_playwright, "needs playwright")
@@ -89,6 +102,44 @@ class TestLayers(unittest.TestCase):
         self.page.click(box + " .tm-layer")
         self.page.click('%s .tm-menu [data-layer="%s"]' % (box, layer))
 
+    def count(self, lat, lon, r, least=0, land=packs.LAND):
+        """COUNT there, at r meters a pixel, once it's all drawn"""
+        self.look(lat, lon, r)
+        self.page.wait_for_function("!gmap.dirty && !gmap.queue.length && !gmap.frame", timeout=60000)
+        self.page.wait_for_timeout(300)
+        return self.page.evaluate(COUNT, [least, list(land)])
+
+    def test_no_topo_with_the_sea_floor(self):
+        g, hills = self.page, (-36.80, 175.62, 8)           # behind Whitianga
+        self.open()
+        g.wait_for_function("gmap.topo", timeout=60000)
+        g.evaluate("""() => {           // the spot heights, as their figures are written
+          const write = gmap.ctx.fillText.bind(gmap.ctx);
+          window.heights = [];
+          gmap.ctx.fillText = (t, ...at) => {
+            if (/^\\d+$/.test(t) && gmap.ctx.font.startsWith("10px")) heights.push(t);
+            write(t, ...at);
+          };
+        }""")
+        self.assertGreater(self.count(*hills)["lines"], 500)
+        self.assertGreater(g.evaluate("heights.length"), 1)
+        g.set_input_files("#g-sea-files", self.card)
+        g.wait_for_function("gmap.seaOn && document.querySelector('#g-sea-st').textContent === 'On the Pi'")
+        # Those hills, the edge of the map that was loaded, and its middle; from where the first contour lines come in to a
+        # few houses. (Less than 20: the soft edge of a highway or a hut can have the colour here and there)
+        for layer, least, land in (("sea", 0, packs.LAND), ("dark", 90, packs.BROWN)):
+            self.pick(layer)
+            g.evaluate("() => { heights = []; }")
+            for lat, lon in (hills[:2], (-36.77, 175.80), (-36.70, 175.95)):
+                for r in (60, 24, 8, 4, 2, 0.6):
+                    self.assertLess(self.count(lat, lon, r, least, land)["lines"], 20, (layer, lat, lon, r))
+            self.assertGreater(self.count(*hills, least, land)["land"], 50000)
+            self.assertEqual(g.evaluate("heights"), [])
+        self.pick("topo")                                   # and the topo map is the topo map
+        self.assertGreater(self.count(*hills)["lines"], 500)
+        self.assertGreater(g.evaluate("heights.length"), 1)
+        self.assertEqual(self.errors, [])
+
     def test_layers(self):
         g = self.page
         self.open()
@@ -123,6 +174,7 @@ class TestLayers(unittest.TestCase):
         self.assertEqual(g.inner_text(LAYER), "Sea floor: dark")
         self.assertTrue(asked and all(u.endswith("?c=dark") for u in asked), asked[:3])
         self.assertEqual(g.evaluate("[TropoMap.lib.SEA.other.ink, gmap.el.classList.contains('tm-light')]"), ["#ffffff", False])
+        self.assertEqual(g.evaluate("[gmap.c.land, gmap.c.water]"), ["#392808", "#000000"])         # (its own land and sea)
         del asked[:]
         self.pick("sea")
         g.wait_for_function("gmap.seaOn && !TropoMap.lib.SEA.other && [...TropoMap.lib.SEA.tiles.values()].some(t => t.img)")

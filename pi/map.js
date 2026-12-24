@@ -4,8 +4,9 @@
 // them; the phone draws the map, and fetches and reads the files once for both pages. On top: the radio's tracks,
 // waypoints and position; on the APRS page the stations heard, their trails, a tap picking one; and on both the places
 // you have put on the map yourself (hold a spot, or the pin button; a tap on one opens it). Drag to pan, pinch or
-// scroll to zoom, double-tap to zoom in. The button at the top left picks the layer: the topo map, or over it the sea
-// floor or the aerial photos (the T-Deck's own maps, once they're on the Pi: map_packs.py).
+// scroll to zoom, double-tap to zoom in. The button at the top left picks the layer: the topo map; the sea floor, in a
+// bare map, the same with no contour lines on it; or the aerial photos over the topo map (both the T-Deck's own maps,
+// once they're on the Pi: map_packs.py).
 //
 // The files' formats are the firmware's (cheeseoverdose/tropo, docs/spec/navigate.md 7 and 9): the
 // readers here do what its basemap.c and topo.c do, and tests/test_map_js.py checks them against what the radio's
@@ -424,9 +425,9 @@ function contours(h, side, x0, y0, cell, step, every, skip) {
 }
 
 // --- The T-Deck's own maps (map_packs.py), each one for every map on the page: Web Mercator tiles of 256 pixels,
-// only where the pack has them. The sea floor: only where there are depths, with the land in its tiles as the topo map
-// has it; and its names, written over them by the map itself (seaNames) so they're as sharp at any zoom. The aerial
-// photos: LINZ's, as the T-Deck shows them ---
+// only where the pack has them. The sea floor: only where there are depths, with the land in its tiles bare (the coast,
+// roads and tracks, no contour lines); and its names, written over them by the map itself (seaNames) so they're as sharp
+// at any zoom. The aerial photos: LINZ's, as the T-Deck shows them ---
 const MERC = 40075016.686 / 256;       // meters a pixel at zoom 0, on the equator
 const TILES_KEPT = 140, FETCHES = 6;
 const SEA_CREDIT = "Not for navigation<br>LINZ, DOC CC BY 4.0; NIWA ⓘ";       // as on the T-Deck; info.txt has the rest
@@ -458,7 +459,8 @@ class Pack {
   }
   // Its tiles' pictures, which are of one set of colours
   forget() { this.tiles = new Map(); this.queue = []; this.going = 0; this.turn = (this.turn || 0) + 1; }
-  // The map's other colours (colours.txt: "Dark"), where it has any and they're picked: {title, ink, halo, water, closed}
+  // The map's other colours (colours.txt: "Dark"), where it has any and they're picked: {title, land, sea, ink, halo,
+  // water, closed}
   get other() { return this.dark && this.info && this.info.dark || null; }
   setDark(on) { if (on !== this.dark) { this.dark = on; this.forget(); } }
   // What the Pi has now (null: none), and which tiles: asked again after one is loaded or removed
@@ -576,12 +578,12 @@ const COL = {
   halo: "rgba(10,14,12,0.85)", peak: "#d8d3c6", hut: "#ffb454", town: "#ffffff", trk: "#ff5c8a", wpt: "#ffd23f",
   fix: "#4da3ff",
 };
-// The same under the sea floor: the topo map's own light colours, so its tiles don't end in a dark sea
+// The same round the sea floor: the land and the sea as its tiles have them, so there's no edge where they end. (Round
+// the dark one they are the map's own: setLayer())
 const LIGHT = Object.assign({}, COL, {
-  nodata: "#dbe6ea", land: "#ecefdc", water: "#cee4f2", shore: "#6fa3c4", river: "#6fa9d8", highway: "#b0624f",
-  road: "#8d877a", track: "#7d6243", contour: "#dcbf98", index: "#c79a63", text: "#17211d", dim: "#51605a",
-  halo: "rgba(255,255,255,0.92)", peak: "#4d3f2c", hut: "#a24f00", town: "#10161a", trk: "#e0245e", wpt: "#8a5d00",
-  fix: "#1c78d8",
+  nodata: "#dbe6ea", land: "#efefe7", water: "#d6e7f7", shore: "#3f97c6", river: "#3f97c6", highway: "#d8703a",
+  road: "#6f6b62", track: "#3c3c38", text: "#17211d", dim: "#51605a", halo: "rgba(255,255,255,0.92)", peak: "#33342f",
+  hut: "#a24f00", town: "#10161a", trk: "#e0245e", wpt: "#8a5d00", fix: "#1c78d8",
 });
 const TILE = 256, RES0 = 0.5, ZMAX = 13;     // a tile's side in CSS pixels; meters a pixel at zoom 0
 // The places put on the map by hand (the Pi's places_store.py): each kind's colour. A disc of it, ringed in white, with a
@@ -676,13 +678,13 @@ class TropoMap {
   }
   say(t) { this.note.textContent = t; this.note.hidden = !t; }
 
-  // --- The layers: the topo map, and over it the sea floor (in either of its colours) or the aerial photos ---
+  // --- The layers: the topo map; the sea floor (in either of its colours), in a bare map; the aerial photos ---
   // The button says which is showing; its menu has them all, those the Pi hasn't got too (picking one then says how to
   // load it)
   drawLayers() {
     const no = "Not on the Pi yet: tap to load ";
     const rows = [["topo", "Topo map", "Contours, tracks and huts", !this.pack],
-      ["sea", "Sea floor", SEA.info ? "Depths, reefs and bays" : no + "it", this.seaOn && !SEA.other]];
+      ["sea", "Sea floor", SEA.info ? "Depths and reefs, on a bare map" : no + "it", this.seaOn && !SEA.other]];
     // the same map in its other colours, where it has any; a map from before it had them says so (picking it then
     // says what to do)
     if (SEA.info && SEA.info.dark) rows.push(["dark", "Sea floor: " + SEA.info.dark.title.toLowerCase(),
@@ -729,7 +731,8 @@ class TropoMap {
       about.appendChild(p);
     }
     this.layerId = P ? id : "topo"; this.pack = P; this.seaOn = sea;
-    this.c = sea && !SEA.other ? LIGHT : COL;         // under the dark sea floor and round the photos, the page's own dark map
+    const o = SEA.other;                // round the dark sea floor the page's own dark map, on the tiles' land and sea
+    this.c = !sea ? COL : o ? Object.assign({}, COL, { land: o.land, water: o.sea }) : LIGHT;
     this.drawLayers();
     this.flush();
   }
@@ -1033,7 +1036,7 @@ class TropoMap {
     if (this.queue.length || drawn) this.kick();
   }
 
-  // --- A tile: the water, the contour lines, then the lines, as the radio draws them ---
+  // --- A tile: the water, the contour lines (the topo map's only), then the lines, as the radio draws them ---
   render(t) {
     const r = RES0 * Math.pow(2, t.z), T = TILE * r, d = this.tdpr, px = Math.round(TILE * d);
     const cv = t.cv || (t.cv = document.createElement("canvas"));
@@ -1059,8 +1062,9 @@ class TropoMap {
     const outline = rings.filter(g => g.outline);
     if (outline.length) { ctx.fillStyle = this.c.land; ctx.fill(ringPath(outline), "nonzero"); }
     if (rings.length) { ctx.fillStyle = this.c.water; ctx.fill(ringPath(rings), "evenodd"); }
-    // The contour lines, over the land and under everything else (not under the photos, which cover them)
-    const every = this.topo && this.layerId !== "aerial" ? contourEvery(r) : 0;
+    // The contour lines, over the land and under everything else (not round the sea floor, whose map is bare, nor under
+    // the photos, which cover them)
+    const every = this.topo && !this.pack ? contourEvery(r) : 0;
     if (every) this.contourTile(ctx, box, r, every);
     // The lines
     const stroke = (kinds, maxCls, color, width, dash, cap) => {
@@ -1232,12 +1236,12 @@ class TropoMap {
       }
     }
     place();
-    // The spot heights where theirs fit: a dot and the height beside it, dim (not over the photos: too much there)
-    if (mc >= 2 && this.layerId !== "aerial") {
+    // The spot heights where theirs fit: a dot and the height beside it, dim. They go with the contour lines
+    if (mc >= 2 && !this.pack) {
       const font = "10px system-ui, sans-serif";
       ctx.font = font;
       for (const sp of B.spots) {
-        if (sp.cls > mc || !inView(sp) || this.underSea(sp)) continue;
+        if (sp.cls > mc || !inView(sp)) continue;
         const px = this.sx(sp.x), py = this.sy(sp.y), t = String(sp.h), w = width(t, font);
         if (!free(px - 2, py - 8, px + 6 + w, py + 5)) continue;
         placed.push([px - 2, py - 8, px + 6 + w, py + 5]);
@@ -1512,8 +1516,7 @@ class TropoMap {
     ctx.font = "600 11px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = this.c.halo;
     const txt = m >= 1000 ? m / 1000 + " km" : m + " m";
     ctx.strokeText(txt, x, y - 6); ctx.fillStyle = this.c.text; ctx.fillText(txt, x, y - 6);
-    const lines = this.topo && this.layerId !== "aerial";      // (none under the photos)
-    const every = lines ? contourEvery(Math.pow(2, Math.round(Math.log2(r / RES0))) * RES0) : 0;
+    const every = this.topo && !this.pack ? contourEvery(Math.pow(2, Math.round(Math.log2(r / RES0))) * RES0) : 0;
     if (every || this.seaOn) {
       const c = this.seaOn ? "depths in metres" : "contours every " + every + " m";
       const at = x + ctx.measureText(txt).width + 8;

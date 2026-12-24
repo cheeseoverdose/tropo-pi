@@ -2,7 +2,8 @@
 # map_packs.py - the T-Deck's maps on the Pi: the very files the T-Deck reads from its card, the sea floor (the card's
 # maps/sea folder) and the aerial photos (maps/aerial), as the T-Deck's map builder makes them. They're kept in
 # /var/lib/tropo-pi/maps/sea and maps/aerial and given to the panel's maps as pictures (tropo_pi.py serves them, map.js
-# draws them). An update of the Pi leaves them alone.
+# draws them): the photos as they are, the sea floor in a bare map (bare() below: the land in its tiles is the topo map's,
+# and goes out without its contour lines, bush and shading). An update of the Pi leaves them alone.
 #
 # A pack is a folder: <z>/<cx>_<cy>.tdp, a file for each block of 64 x 64 Web Mercator tiles (cx = x // 64), info.txt:
 # what it is and whose it is, and for the sea floor names.txt: its names, which aren't in the tiles but written over
@@ -47,6 +48,9 @@ NAMES_MAX = 256 << 10       # of names.txt, as on the T-Deck: five hundred names
 COLOURS_MAX = 64 << 10
 NAME = re.compile(r"^(\d{1,2})/(\d{1,7})_(\d{1,7})\.tdp$")
 LOADING = "loading.json"
+LAND = (238, 236, 226)      # the bare map's, and what dries at low water: both as Tropo Deck's tools/mappack/sea.py has them
+DRIES = 0xE758
+LOOK = b"bare 1"            # in the version browsers keep the sea floor's tiles by: another when they come to look another way
 # What each kind of pack is called where a load is refused: (none of it in the folder picked, far too many files)
 WORDS = {"sea": ("There's no sea-floor map in that folder", "That's more files than a sea-floor map has"),
          "aerial": ("There are no aerial photos in that folder", "That's more files than the aerial photos have")}
@@ -99,9 +103,76 @@ def colours(text):
     return out
 
 
-def png(data, other=None):
-    """A palette tile as a PNG: the same colours and the same pixels; or, with other (colours()), in those. ValueError for a
-    damaged one"""
+def _full(codes):
+    """RGB565 colours in full, as a screen shows them: an array of (r, g, b)"""
+    c = np.asarray(codes, dtype=np.int32)
+    r, g, b = c >> 11, c >> 5 & 63, c & 31
+    return np.stack([r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2], axis=-1)
+
+
+def _packed(rgb):
+    """And back: what a screen of the T-Deck's makes of a colour. A tile is made in these from start to end, so its land
+    and the pack's own plain land come out one colour, and the very one that the T-Deck shows"""
+    rgb = np.asarray(rgb, dtype=np.int32)
+    return rgb[..., 0] >> 3 << 11 | rgb[..., 1] >> 2 << 5 | rgb[..., 2] >> 3
+
+
+def _beside(m):
+    """The pixels beside one that is in the mask: left, right, over or under it"""
+    out = np.zeros_like(m)
+    out[1:] |= m[:-1]
+    out[:-1] |= m[1:]
+    out[:, 1:] |= m[:, :-1]
+    out[:, :-1] |= m[:, 1:]
+    return out
+
+
+def bare(codes, px, other=None, dark=False):
+    """A tile of the sea floor's without the topo: its list of colours (RGB565) and px, the 256 x 256 numbers in that, to
+    256 x 256 colours. other (colours()) says which of them are the sea floor's own: they stay, or with dark become what it
+    says. The rest is LINZ's, printed in a few inks (github.com/linz/topographic-qgis), and that tells what is what: orange
+    is the contour lines and the roads' filling, green what grows, grey the shading and the towns. They go, and the land is
+    one colour. Black stays (names, the roads' edges, tracks, buildings), so do blue (the coast, rivers, lakes) and the
+    highways' red. The soft edge of a black line is as grey as the shading is: it stays where there is black beside it.
+    Where a tile has little black its colours may have none: a road's edge is a dark brown then, darker than a contour line
+    is in the deepest shade (on LINZ's own maps none is under 165), and it stays as a grey line.
+    A map from before colours.txt has no list of its own colours. They are blue, navy and red, which stay, but for what
+    dries at low water: that has the colour of the bush, and goes with it. (The T-Deck's main/tiles.c does the same)"""
+    codes = np.asarray(codes, dtype=np.int32)
+    rgb = _full(codes)
+    r, g, b = rgb[:, 0], rgb[:, 1], rgb[:, 2]
+    bright = rgb.max(axis=1)
+    own = np.isin(codes, list(other["map"])) if other else np.zeros(len(codes), dtype=bool)
+    goes = ~own & ~((b >= r + 12) & (b >= g - 30)) & ~((r - b >= 110) & (2 * (g - b) < r - b))
+    paper, ink = np.array(other["land"] if dark else (LAND, (0, 0, 0)))
+
+    def land(top):          # as dark as a colour this bright is under `top`; at 40 it is ink
+        k = np.where(bright >= top, 32, np.maximum(0, (bright - 40) * 32 // (top - 40)))[:, None]
+        return _packed(ink + np.trunc((paper - ink) * k / 32))
+
+    stays = _packed([recolour(tuple(int(w) for w in v), int(c), other) for v, c in zip(rgb, codes)]) if dark else codes
+    black = goes & (bright <= 80)
+    out = np.where(goes, land(np.where(r - b >= 50, 165, 140)), stays)[px]
+    by_ink = goes[px] & (black[px] | _beside(black[px]))
+    out[by_ink] = land(200)[px[by_ink]]
+    dries = own & (codes == DRIES)
+    if dries.any():         # no land meets it, the coast is between: what does is the soft edge of a line
+        out[goes[px] & (out == _packed(paper)) & _beside(dries[px])] = stays[dries][0]
+    return out
+
+
+def for_page(other):
+    """What the panel's map wants of the other colours (colours()): the title and the names' colours, and the land and the
+    sea it has round the tiles, as they have them"""
+    out = {k: other[k] for k in ("title", "ink", "halo", "water", "closed")}
+    for k, c in (("land", other["land"][0]), ("sea", other["sea"][1])):
+        out[k] = "#%02x%02x%02x" % tuple(int(v) for v in _full(_packed(c)))
+    return out
+
+
+def png(data, other=None, dark=False):
+    """A palette tile, the sea floor's, as a PNG: the same pixels, but for the topo on the land (bare()); in the map's own
+    colours or, dark, in its others. other: colours(). ValueError for a damaged one"""
     n = (data[0] or 256) if data else 0
     if not n or len(data) < 1 + 2 * n:
         raise ValueError("A damaged tile")
@@ -111,14 +182,23 @@ def png(data, other=None):
         raise ValueError("A damaged tile")
     if len(px) != SIDE * SIDE:
         raise ValueError("A damaged tile")
-    pal = bytearray()
-    for c in struct.unpack_from("<%dH" % n, data, 1):
-        r, g, b = c >> 11, (c >> 5) & 63, c & 31
-        rgb = (r << 3 | r >> 2, g << 2 | g >> 4, b << 3 | b >> 2)
-        pal += bytes(recolour(rgb, c, other) if other else rgb)
-    rows = b"".join(b"\0" + px[i:i + SIDE] for i in range(0, SIDE * SIDE, SIDE))      # each row unfiltered
-    return (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", SIDE, SIDE, 8, 3, 0, 0, 0)) +
-            _chunk(b"PLTE", bytes(pal)) + _chunk(b"IDAT", zlib.compress(rows, 6)) + _chunk(b"IEND", b""))
+    px = np.frombuffer(px, np.uint8).reshape(SIDE, SIDE)
+    codes = list(struct.unpack_from("<%dH" % n, data, 1))
+    codes += codes[:1] * (256 - n)              # (a number past the end of the list: the first, as on the T-Deck)
+    out = bare(codes, px, other, dark and other is not None)
+    used = np.zeros(1 << 16, dtype=bool)
+    used[out] = True
+    pal = _full(np.flatnonzero(used)).astype(np.uint8)
+    kind, side = 3, SIDE
+    if len(pal) <= 256:
+        px = (np.cumsum(used) - 1)[out].astype(np.uint8)
+    else:                                       # (not one of the builder's: they have few enough of LINZ's colours)
+        kind, side, px = 2, 3 * SIDE, _full(out).astype(np.uint8).reshape(SIDE, 3 * SIDE)
+    rows = np.zeros((SIDE, 1 + side), dtype=np.uint8)
+    rows[:, 1:] = px                            # each row unfiltered
+    return (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", SIDE, SIDE, 8, kind, 0, 0, 0)) +
+            (_chunk(b"PLTE", pal.tobytes()) if kind == 3 else b"") +
+            _chunk(b"IDAT", zlib.compress(rows.tobytes(), 6)) + _chunk(b"IEND", b""))
 
 
 def recolour(rgb, c, other):
@@ -153,6 +233,7 @@ class Pack:
     def __init__(self, folder, kind="sea"):
         self.folder = folder
         self.none, self.many = WORDS[kind]
+        self.look = LOOK if kind == "sea" else b""
         self.lock = threading.RLock()       # one hand at a time on the files (tiles are read without it)
         self._known = (None, None)          # the files as they were, and what they came to
         self._looked = None                 # when they were last looked at
@@ -217,10 +298,11 @@ class Pack:
             x0, y0, x1, y1 = spans[z]
             names = self.names()
             other = self.colours()
-            out = {"dark": {k: other[k] for k in ("title", "ink", "halo", "water", "closed")} if other else None,
+            out = {"dark": for_page(other) if other else None,
                    "files": len(have), "bytes": sum(s for _, s, _ in files.values()), "tiles": tiles,
                    "names": names.count(b"\n") - 1 if names else 0,
-                   "zmin": min(spans), "zmax": z, "v": "%08x" % zlib.crc32(names + self._colours_raw(), crc), "have": have,
+                   "zmin": min(spans), "zmax": z, "have": have,
+                   "v": "%08x" % zlib.crc32(self.look + names + self._colours_raw(), crc),
                    "box": [_lon(x0, z), _lat(y1 + 1, z), _lon(x1 + 1, z), _lat(y0, z)]}
         with self.lock:
             self._known = (mark, out)
@@ -305,7 +387,7 @@ class Pack:
                 data = f.read(n)
             if len(data) != n:
                 return None
-            return ("image/jpeg", data) if fmt == 1 else ("image/png", png(data, self.colours() if dark else None))
+            return ("image/jpeg", data) if fmt == 1 else ("image/png", png(data, self.colours(), dark))
         except (OSError, ValueError, struct.error):
             return None
 
