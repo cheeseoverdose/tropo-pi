@@ -109,10 +109,10 @@ fi
 
 echo "== The programs, started at boot: the cable's bridge (weather, GPS copy, packet, DMR data, the 70 cm link, email"
 echo "   by radio, codeplug backups), the SSTV receiver, the panel, the home station's mailbox, and the hourly fetch"
-echo "   (firmware builds, NZART's maps, the satellites)"
+echo "   (firmware builds, NZART's maps, the satellites, the 3D sea floor's map)"
 install -d /opt/tropo-pi
 install -m 755 tropo_bridge.py tropo_pi.py sstv_rx.py fw_store.py nzart_store.py radio_tools.py \
-	mail_home.py pi_update.py sat_store.py /opt/tropo-pi/
+	mail_home.py pi_update.py sat_store.py sea3d_store.py /opt/tropo-pi/
 install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_store.py packet.py ax25.py panel.html \
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
 	mail_format.py mail_filter.py map.js map_packs.py codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
@@ -120,7 +120,9 @@ install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_s
 	sat_calc.py places_store.py /opt/tropo-pi/
 install -m 755 tropo-usb.sh /usr/local/bin/tropo-usb    # names the radio's cable and sound card (usb_choice.py)
 install -d /opt/tropo-pi/maps             # the GPS page's map: the radio's own basemap and height map
-install -m 644 maps/basemap.bin maps/north-island.topo /opt/tropo-pi/maps/
+install -m 644 maps/basemap.bin maps/north-island.topo maps/sea3d.json /opt/tropo-pi/maps/
+install -d /opt/tropo-pi/sea3d            # the 3D sea floor's page; its map, 47 MB, comes with the first fetch below
+install -m 644 sea3d/*.html sea3d/*.js /opt/tropo-pi/sea3d/
 [ -x /opt/tropo-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tropo-pi/venv
 /opt/tropo-pi/venv/bin/pip install --quiet --disable-pip-version-check "pysstv==0.5.10"
 install -m 644 tropo-bridge.service tropo-sstv.service tropo-pi.service tropo-fetch.service tropo-fetch.timer \
@@ -213,8 +215,8 @@ fi
 
 systemctl restart tropo-bridge.service tropo-sstv.service tropo-pi.service tropo-mail.service
 systemctl restart tropo-fetch.timer
-# The first fetch now, while the Pi is on the internet: the newest firmware build (its tools back up the codeplug), and
-# NZART's maps and band plans. It goes on in the background: journalctl -u tropo-fetch -f
+# The first fetch now, while the Pi is on the internet: the newest firmware build (its tools back up the codeplug),
+# NZART's maps and band plans, and the 3D sea floor's map. It goes on in the background: journalctl -u tropo-fetch -f
 systemctl start --no-block tropo-fetch.service
 
 MISSED=

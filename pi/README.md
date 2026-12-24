@@ -21,6 +21,8 @@ the shack does it all beside your station's other programs: see
   go from the Pi and from the radio's own track log. The radio's GPS also
   sets the Pi's clock. The sea-floor map and the aerial photos made for the
   T-Deck go over the same map, once they're loaded from the T-Deck's card.
+  And the sea floor round Mayor Island (Tūhua) in 3D, on a page of its own,
+  with you on the water and how far down the bottom is with the tide now.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable. The radio shows it on
   Home and in Tools > Weather and, if you choose, sends it in your APRS
@@ -527,6 +529,59 @@ They are kept on the Pi (`/var/lib/tropo-pi/places/places.db`), so every phone
 and computer that opens the panel has the same ones, and an update of the Pi or
 a new map leaves them alone. The Pi keeps 2,000. They are the Pi's own: nothing
 copies them to the radio or the T-Deck, whose own waypoints are separate.
+
+### The 3D sea floor
+
+Under the GPS page's map, **3D sea floor** opens a page of its own: Mayor
+Island (Tūhua) and the sea floor round it, out to where LINZ's 2012 ship survey
+ends, from a depth every 2 m, in the dark colours of the sea-floor map.
+
+The map is 47 MB, so it doesn't come with an update of the Pi: the Pi fetches
+it by itself the first time it has the internet after one (Ethernet at home),
+and keeps it. After that the page needs no internet. Until then it says how far
+the fetch has got, and **Get it now** starts it. `journalctl -u tropo-fetch`
+says what went wrong if it doesn't come.
+
+- **Moving it:** one finger moves the map, two pinch, turn and slide it, and two
+  up or down together tilt it. Double-tap goes closer. On a computer: drag,
+  the scroll wheel, the other mouse button to turn and tilt, or the arrow keys,
+  **+** and **−**, **[** and **]**, Page Up and Page Down. The buttons on the
+  right zoom, show the whole island again, put north at the top, look straight
+  down (**2D**) and go to where you are.
+- **A tap** says how deep it is there: on the chart, and now, with the tide.
+  **Save as a point** keeps the spot as one of your points of interest.
+- **You:** with the radio on its cable and a position, the map goes to it and
+  follows it, about once a second, and says how far down the sea floor is under
+  you, your speed and heading. Drag the map and it stays where you put it;
+  **Centre** or the button at the bottom right goes back. Turned by hand, or
+  with north put at the top, it stays that way up; otherwise it turns with your
+  course. When the radio loses its position you turn grey and it says since when.
+  Away from the island it says how far off you are. A **practice trip** shows it
+  all without a radio.
+- **Your height** is the water's: chart datum and the tide now, or the ground as
+  the laser measured it when you're ashore. The radio's own height isn't used: a
+  GPS's is often out by more than the depth of a bay.
+- **My points** are the points of interest above: the same ones, on the sea
+  floor. Add, change, move and delete them on either map.
+- **Layers** turns each part on and off: the seabed's colours and its shading
+  (the shading alone is the sea floor's shape in one dark tone between the
+  lines; with both off the depth lines, spot depths and names stay, on black),
+  the depth lines, spot depths, names, your points, the marine reserve where no
+  fishing is allowed, the island's real colours and the water's surface.
+  **Depth stretch** makes the sea floor look steeper than it is; every number
+  stays true.
+
+The tide is worked out on the phone for any day, from LINZ's tides for
+Tauranga, moved to the open coast at Moturiki, the nearest place LINZ gives a
+correction for: within 3 minutes and 9 cm of LINZ's own table. Swell and
+weather aren't in it. On a slower phone the picture is a little softer while it
+moves and sharpens when it stops.
+
+It is **not for navigation**. The ship's depths are good to about 0.2 m, but a
+strip along the shore (0.48 km²) was never measured: the map draws a guess there,
+with broken lines, and says so. Among the pinnacles only Tūhua Reef and Two
+Fathom Reef are published names; the others are called after the nearest named
+place. Where it all comes from is in [maps/README.md](maps/README.md).
 
 ## APRS
 

@@ -300,6 +300,68 @@ class TestForgets(unittest.TestCase):
         self.assertEqual(self.store.waiting(), {"here": none, "away": one})
 
 
+class TestWatched(unittest.TestCase):
+    """While a map follows the radio (the 3D sea floor asks the panel each second, and the panel touches a file), the
+    cable's owner asks the radio where it is each second, by itself; with nobody looking, only with the copy every ten"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for name in ("NUDGE", "WATCH"):
+            p = mock.patch.object(gps_store, name, os.path.join(self.tmp.name, name.lower()))
+            p.start()
+            self.addCleanup(p.stop)
+        self.store = gps_store.Store(os.path.join(self.tmp.name, "g.db"))
+        self.addCleanup(self.store.close)
+        self.status = {}
+        self.radio = Radio()
+        self.rl = radio_link.RadioLink(None, self.store, self.status.update, lambda *a: None, clock=False, backups=False)
+        self.rl.ser, self.rl.link = Serial(), self.radio
+        self.rl._find_radio()
+        self.rl._sync()
+
+    def infos(self):
+        return sum(1 for c, p in self.radio.reqs if c == radio_link.NAV and p[0] == radio_link.NAV_INFO)
+
+    def test_nobody_looking(self):
+        self.assertFalse(gps_store.watched())
+        self.assertFalse(self.rl._fix_due(time.monotonic() + 60))       # however long it has been
+
+    def test_each_second_while_a_map_follows(self):
+        rl, n = self.rl, self.infos()
+        gps_store.watch()
+        self.assertTrue(gps_store.watched())
+        self.assertFalse(rl._fix_due(rl.next_fix - 0.01))               # the copy has just asked: not again yet
+        self.assertTrue(rl._fix_due(rl.next_fix))
+        before = time.monotonic()
+        rl._where()
+        self.assertEqual(self.infos(), n + 1)                           # the one question, nothing of the copy with it
+        self.assertEqual([p[0] for c, p in self.radio.reqs[-1:]], [radio_link.NAV_INFO])
+        self.assertAlmostEqual(rl.next_fix - before, radio_link.FIX_EVERY_S, delta=0.2)
+        self.assertLess(radio_link.FIX_EVERY_S, radio_link.INFO_EVERY_S)
+        self.assertGreaterEqual(time.monotonic(), self.status["gps"]["info_at"])    # when it was read, for the panel
+        self.assertIn("fix", self.status["gps"]["info"])
+
+    def test_the_map_is_closed(self):
+        gps_store.watch()
+        self.assertTrue(self.rl._fix_due(self.rl.next_fix))
+        old = time.time() - gps_store.WATCH_S - 1
+        os.utime(gps_store.WATCH, (old, old))                           # nothing has asked for six seconds
+        self.assertFalse(gps_store.watched())
+        self.assertFalse(self.rl._fix_due(self.rl.next_fix + 60))
+
+    def test_no_radio(self):
+        gps_store.watch()
+        self.rl.radio = None
+        self.assertFalse(self.rl._fix_due(time.monotonic() + 60))
+
+    def test_the_clock_was_set(self):
+        gps_store.watch()
+        ahead = time.time() + 3600                                      # the file from before the Pi's clock went back
+        os.utime(gps_store.WATCH, (ahead, ahead))
+        self.assertFalse(gps_store.watched())
+
+
 class Pipe:
     """The simulated radio's standard input and output as the cable's port"""
 

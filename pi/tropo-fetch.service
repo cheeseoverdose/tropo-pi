@@ -1,11 +1,11 @@
 # /etc/systemd/system/tropo-fetch.service - what the Pi fetches while it has the internet (install.sh puts it here;
 # tropo-fetch.timer starts it): Tropo's newest firmware build from GitHub (fw_store.py), NZART's
-# repeater maps and band plans once a day (nzart_store.py), and the amateur satellites (sat_store.py: AMSAT's
-# Keplerian elements twice a day, its status page each hour). Without the internet it does nothing and tries again
-# later.
+# repeater maps and band plans once a day (nzart_store.py), the amateur satellites (sat_store.py: AMSAT's
+# Keplerian elements twice a day, its status page each hour), and the 3D sea floor's map (sea3d_store.py: once, and
+# again only when an update of the Pi has a newer one). Without the internet it does nothing and tries again later.
 # Logs: journalctl -u tropo-fetch
 [Unit]
-Description=Fetch the radio's firmware builds, NZART's repeater maps and the satellites
+Description=Fetch the radio's firmware builds, NZART's repeater maps, the satellites and the 3D sea floor
 After=network-online.target
 Wants=network-online.target
 
@@ -14,6 +14,7 @@ Type=oneshot
 ExecStart=-/usr/bin/python3 /opt/tropo-pi/fw_store.py fetch
 ExecStart=-/usr/bin/python3 /opt/tropo-pi/nzart_store.py fetch
 ExecStart=-/usr/bin/python3 /opt/tropo-pi/sat_store.py fetch
+ExecStart=-/usr/bin/python3 /opt/tropo-pi/sea3d_store.py fetch
 StateDirectory=tropo-pi
 Environment=PYTHONUNBUFFERED=1
 Nice=10

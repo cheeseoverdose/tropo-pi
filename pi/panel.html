@@ -501,11 +501,11 @@ body.pc #s-sum .rows .grow { color:var(--dim); font-size:12.5px; font-weight:600
 body.pc #s-sum .rows .val { grid-column:1 / -1; grid-row:2; text-align:left; font-size:19px; font-weight:600; color:var(--fg); }
 body.pc #s-sum .rows .val.good { color:var(--accent); } body.pc #s-sum .rows .val.warn { color:var(--warn); }
 body.pc #s-sum .rows > a:hover, body.pc #s-sum .rows > label:hover { box-shadow:none; background:#20282f; }
-/* GPS: the day shown, every day, your own points, the radio's state, the sea floor and the aerial photos down the left; beside
-   them the map, the window's height, which stays where it is while a long list of days scrolls */
-body.pc #s-gps.on { grid-template-columns:400px minmax(0, 1fr); grid-template-rows:auto auto auto auto auto 1fr;
-  grid-template-areas:"day map" "all map" "pl map" "link map" "sea map" "aerial map"; }
-body.pc #g-plcard { grid-area:pl; }
+/* GPS: the day shown, the way to the 3D sea floor, every day, your own points, the radio's state, the sea floor and the aerial
+   photos down the left; beside them the map, the window's height, which stays where it is while a long list of days scrolls */
+body.pc #s-gps.on { grid-template-columns:400px minmax(0, 1fr); grid-template-rows:auto auto auto auto auto auto 1fr;
+  grid-template-areas:"day map" "three map" "all map" "pl map" "link map" "sea map" "aerial map"; }
+body.pc #g-plcard { grid-area:pl; } body.pc #g-3dcard { grid-area:three; }
 body.pc #s-gps .col { display:contents; }
 body.pc #g-daycard { grid-area:day; } body.pc #g-allcard { grid-area:all; } body.pc #g-linkcard { grid-area:link; }
 body.pc #g-seacard { grid-area:sea; } body.pc #g-aerialcard { grid-area:aerial; }
@@ -856,6 +856,9 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
   <div class="col">
     <div class="card" id="g-mapcard"><div id="g-mapbox"></div></div>
+    <div class="card rows" id="g-3dcard">
+      <a href="/3d"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span class="grow">3D sea floor</span><span class="val">Mayor Island</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a>
+    </div>
     <div class="card" id="g-daycard" hidden>
       <div class="g-step">
         <button id="g-prev" aria-label="The day before"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>

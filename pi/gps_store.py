@@ -21,6 +21,9 @@ from xml.sax.saxutils import escape
 DEFAULT_PATH = os.environ.get("TROPO_GPS_DB", "/var/lib/tropo-pi/gps/gps.db")
 # The panel leaves this for the cable's owner after a delete: asked of the radio now, not at its next look
 NUDGE = os.environ.get("TROPO_GPS_NUDGE", "/run/tropo-bridge/gps-nudge")
+# ... and touches this while a map is following the radio (the 3D sea floor): the radio is asked where it is each second
+WATCH = os.environ.get("TROPO_GPS_WATCH", "/run/tropo-bridge/gps-watch")
+WATCH_S = 5.0
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS points (
@@ -80,6 +83,23 @@ def nudged():
     try:
         os.remove(NUDGE)
         return True
+    except OSError:
+        return False
+
+
+def watch():
+    """The panel: a map is following the radio, for the next few seconds"""
+    try:
+        with open(WATCH, "a"):
+            os.utime(WATCH)
+    except OSError:
+        pass                # no bridge here
+
+
+def watched():
+    """The cable's owner: a map is following the radio (abs: the Pi's clock may have been set in between)"""
+    try:
+        return abs(time.time() - os.stat(WATCH).st_mtime) < WATCH_S
     except OSError:
         return False
 

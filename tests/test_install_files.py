@@ -30,6 +30,10 @@ class TestInstaller(unittest.TestCase):
         self.assertEqual(sorted(parts - self.named), [])
         for f in ("tropo-usb.sh", "nanovna-flash.sh"):
             self.assertIn(f, self.named)
+        # The 3D sea floor's page is a folder of its own, copied by its kinds of file: it has no other
+        self.assertIn("install -m 644 sea3d/*.html sea3d/*.js /opt/tropo-pi/sea3d/", self.sh)
+        self.assertEqual({f.rsplit(".", 1)[-1] for f in os.listdir(os.path.join(PI, "sea3d"))}, {"html", "js"})
+        self.assertRegex(self.sh, r"install -m 644 [^\n]*maps/sea3d\.json[^\n]* /opt/tropo-pi/maps/")
 
     def test_nothing_named_is_missing(self):
         self.assertEqual(sorted(self.named - self.here - SYSTEM - KERCHUNK - WRITTEN), [])

@@ -11,7 +11,8 @@
 #             comes in; Send a picture: a photo or a test pattern as an SSTV picture with your callsign
 #   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
 #             (radio_link.py, gps_store.py): each day's walk, GPX files to download; the sea floor and the aerial
-#             photos under its map (map_packs.py), and the points of interest you put on it yourself (places_store.py)
+#             photos under its map (map_packs.py), and the points of interest you put on it yourself (places_store.py);
+#             and, on a page of its own, the 3D sea floor round Mayor Island with you on it (sea3d/, sea3d_store.py)
 #   More      NZART's repeater maps and band plan; packet radio (a terminal for BBSs, nodes and other stations, your
 #             own mailbox others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS
 #             TNC); the weather station (the Kestrel bridge: what the DROP reads, start and stop it); the radio's
@@ -62,6 +63,7 @@ import pi_update    # noqa: E402
 import places_store  # noqa: E402
 import radio_aprs  # noqa: E402
 import radio_panel  # noqa: E402
+import sea3d_store  # noqa: E402
 import tlink        # noqa: E402
 import usb_choice   # noqa: E402
 import voice_memo   # noqa: E402
@@ -1646,6 +1648,46 @@ def api_pack_remove(name):
     return ok(**{name: None})
 
 
+# The 3D sea floor: a page of its own (sea3d/), whose map the Pi fetches once (sea3d_store.py). A map's files never change
+# (their address has its version in it), so a browser keeps them
+SEA3D = os.path.join(HERE, "sea3d")
+
+
+@app.route("/3d")
+def sea3d_page():
+    return send_from_directory(SEA3D, "index.html", max_age=0)
+
+
+@app.route("/3d/<name>.js")
+def sea3d_js(name):
+    return send_from_directory(SEA3D, name + ".js", mimetype="text/javascript", max_age=0)
+
+
+@app.route("/maps/3d/<v>/<path:name>")
+def sea3d_file(v, name):
+    path = sea3d_store.file_path(v, name)
+    if path is None:
+        abort(404)
+    r = send_file(path, mimetype="image/png" if name.endswith(".png") else "application/json")
+    r.headers["Cache-Control"] = "max-age=31536000, immutable"
+    return r
+
+
+@app.route("/api/maps/3d")
+def api_sea3d():
+    return ok(read_only=card_read_only(), **sea3d_store.view())
+
+
+@app.route("/api/maps/3d/fetch", methods=["POST"])
+def api_sea3d_fetch():
+    """The page's Get it now: started here, how it goes in GET /api/maps/3d"""
+    if card_read_only():
+        raise ValueError("The Pi's SD card is read-only: a map would be gone at the next restart. Undo that first "
+                         "(the README says how)")
+    sea3d_store.fetch_in_background()
+    return ok(**sea3d_store.view())
+
+
 @app.route("/manifest.json")
 def manifest():
     return jsonify(name="Tropo Pi", short_name="Tropo Pi", start_url="/", display="standalone",
@@ -1872,6 +1914,33 @@ def api_gps():
         return jsonify(link=link, forgets=gps_waiting(db, link), **db.summary())
     finally:
         db.close()
+
+
+GPS_NOW_S = 15.0        # a position older than this isn't where the radio is now
+
+
+@app.route("/api/gps/now")
+def api_gps_now():
+    """Where the radio is now, for a map that follows it (the 3D sea floor, each second while it's open). Asking has the
+    cable's owner ask the radio as often. state: off (no bridge), no cable, looking, no answer, or connected; fix: {lat,
+    lon, speed_kmh, course, sats, hdop, alt} as last heard, or None; age: how many seconds ago that was; live: it is
+    where the radio is now"""
+    gps_store.watch()
+    st = bridge_status()
+    link = st.get("gps") or {}
+    state = link.get("state") or "off"
+    if link.get("radio"):
+        state = "connected"
+    if st.get("service") in ("inactive", "failed"):
+        state = "off"                   # what it said last is still in its file
+    info, at = link.get("info") or {}, link.get("info_at")
+    fix, age = info.get("fix"), None
+    if fix and at is not None:
+        age = max(0.0, time.monotonic() - at) + fix.get("age_ms", 0) / 1000.0
+    live = bool(age is not None and age < GPS_NOW_S and state == "connected" and "fix" in info.get("flags", ()))
+    keys = ("lat", "lon", "speed_kmh", "course", "sats", "hdop", "alt")
+    return jsonify(state=state, live=live, age=None if age is None else round(age, 2),
+                   fix={k: fix.get(k) for k in keys} if age is not None else None)
 
 
 @app.route("/api/gps/delete", methods=["POST"])

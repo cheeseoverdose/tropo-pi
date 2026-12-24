@@ -128,5 +128,96 @@ class TestGps(unittest.TestCase):
         self.assertEqual(self.page()["points"], 120)
 
 
+class TestNow(unittest.TestCase):
+    """GET /api/gps/now: where the radio is now, for a map that follows it (the 3D sea floor asks each second). What it says
+    of a radio with a fix, of one that has lost it, of an old reading, of no cable and of no bridge; and that asking tells
+    the cable's owner somebody is looking (gps_store.watch)"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.c = tropo_pi.app.test_client()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = self.tmp.name
+        self.service = "active"
+        for obj, name, value in ((tropo_pi, "BRIDGE_STATUS", os.path.join(d, "bridge.json")),
+                                 (tropo_pi, "run", lambda *cmd, timeout=10: (0, self.service)),
+                                 (gps_store, "WATCH", os.path.join(d, "watch"))):
+            p = mock.patch.object(obj, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    FIX = {"lat": -37.2829, "lon": 176.303, "speed_kmh": 22.4, "course": 141, "sats": 9, "hdop": 1.1, "alt": 3, "time": 1798000000,
+           "age_ms": 400}
+
+    def bridge(self, state="up to date", radio="uid1", flags=("ready", "fix"), fix=FIX, ago=1.0):
+        gps = {"state": state, "radio": {"id": radio, "board": "dm32"} if radio else None}
+        if flags is not None:
+            gps["info"] = {"flags": list(flags), "fix": fix}
+            gps["info_at"] = tropo_pi.time.monotonic() - ago
+        with open(tropo_pi.BRIDGE_STATUS, "w") as f:
+            json.dump({"gps": gps}, f)
+        tropo_pi._bridge_cache = (0.0, None)
+
+    def now(self):
+        r = self.c.get("/api/gps/now")
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        return r.get_json()
+
+    def test_a_fix(self):
+        self.bridge()
+        j = self.now()
+        self.assertEqual((j["state"], j["live"]), ("connected", True))
+        self.assertEqual(j["fix"], {k: self.FIX[k] for k in ("lat", "lon", "speed_kmh", "course", "sats", "hdop", "alt")})
+        self.assertAlmostEqual(j["age"], 1.4, delta=0.3)        # a second since it was read, and 0.4 s old then
+
+    def test_asking_is_looking(self):
+        self.bridge()
+        self.assertFalse(gps_store.watched())
+        self.now()
+        self.assertTrue(gps_store.watched())                    # the cable's owner asks the radio each second from here on
+
+    def test_the_fix_lost(self):
+        self.bridge(flags=("ready",))                           # the radio answers, and has no fix now: its last one, not live
+        j = self.now()
+        self.assertEqual((j["state"], j["live"]), ("connected", False))
+        self.assertEqual(j["fix"]["lat"], self.FIX["lat"])
+
+    def test_an_old_reading(self):
+        self.bridge(ago=tropo_pi.GPS_NOW_S + 5)
+        j = self.now()
+        self.assertFalse(j["live"])
+        self.assertGreater(j["age"], tropo_pi.GPS_NOW_S)
+
+    def test_never_a_fix(self):
+        self.bridge(fix=None, flags=("ready",))
+        j = self.now()
+        self.assertEqual((j["state"], j["live"], j["fix"], j["age"]), ("connected", False, None, None))
+
+    def test_nothing_read_yet(self):
+        self.bridge(flags=None)
+        self.assertEqual((self.now()["live"], self.now()["fix"]), (False, None))
+
+    def test_no_cable_and_no_answer(self):
+        for state in ("no cable", "looking", "no answer"):
+            self.bridge(state=state, radio=None)                # what it read before the cable came out is still in its file
+            j = self.now()
+            self.assertEqual((j["state"], j["live"]), (state, False), state)
+
+    def test_no_bridge(self):
+        self.bridge()
+        for service in ("inactive", "failed"):
+            self.service = service
+            tropo_pi._bridge_cache = (0.0, None)
+            j = self.now()
+            self.assertEqual((j["state"], j["live"]), ("off", False), service)
+        os.remove(tropo_pi.BRIDGE_STATUS)                       # and a Pi that never had one
+        self.service = "active"
+        tropo_pi._bridge_cache = (0.0, None)
+        self.assertEqual((self.now()["state"], self.now()["fix"]), ("off", None))
+
+
 if __name__ == "__main__":
     unittest.main()

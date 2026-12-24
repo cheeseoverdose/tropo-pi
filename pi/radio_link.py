@@ -80,6 +80,7 @@ GAP_S = 0.06                        # quiet between a sentence and a frame
 REPLY_S = 1.0                       # a reply's longest wait (1 KB at 115200 baud is 90 ms)
 PING_EVERY_S = 5.0                  # looking for the radio
 INFO_EVERY_S = 10.0                 # with it: new points, the fix
+FIX_EVERY_S = 1.0                   # the fix alone, while a map is following the radio (gps_store.watched)
 LISTS_EVERY_S = 600.0               # waypoints and courses again at least this often
 CLOCK_SLACK_S = 2.0
 BACKUP_AFTER_S = 3.0                # the codeplug backed up this long after the radio answers (the GPS copy first)
@@ -329,7 +330,7 @@ class RadioLink(threading.Thread):
         self.link = None
         self.radio = None               # the radio answering: {"id", "board", "firmware"}
         self.last_line = 0.0
-        self.next_ping = self.next_info = self.next_lists = 0.0
+        self.next_ping = self.next_info = self.next_lists = self.next_fix = 0.0
         self.lists_seen = None
         self.misses = 0
         self.gps = {"state": "no cable"}
@@ -504,6 +505,8 @@ class RadioLink(threading.Thread):
                     self._backup()
                 elif self.radio is not None and (now >= self.next_info or gps_store.nudged()):
                     self._sync()
+                elif self._fix_due(now):
+                    self._where()
                 fast = self.hearing is not None or (self.packet is not None and self.packet.busy()) or \
                     (self.dgram is not None and self.dgram.busy()) or \
                     (self.tlink is not None and self.tlink.busy()) or self.sat.busy()
@@ -563,19 +566,31 @@ class RadioLink(threading.Thread):
             self.tlink.tick()
         self._data_step(time.monotonic())
 
-    def _sync(self):
+    def _fix_due(self, now):
+        """Whether to ask the radio where it is by itself: a second after the last time, and only while a map follows it"""
+        return self.radio is not None and now >= self.next_fix and gps_store.watched()
+
+    def _where(self):
+        """Where the radio is, and what its navigation holds: every ten seconds with the rest of the copy, and by itself
+        each second while a map follows it. info_at: when it was read, on the clock that is never set"""
+        self.next_fix = time.monotonic() + FIX_EVERY_S
         info = decode_info(self._request(NAV, bytes([NAV_INFO])))
         self.misses = 0
-        self.next_info = time.monotonic() + INFO_EVERY_S
-        self._gps(info=info)
-        if "ready" not in info["flags"]:
-            self._gps(state="connected", error="The radio has no navigation storage")
-            return
+        self._gps(info=info, info_at=time.monotonic())
         fix = info["fix"]
         if fix and "fix" in info["flags"] and fix["time"] and fix["age_ms"] < 10000:
             self.gps_now = (fix["lat"], fix["lon"], fix["alt"], fix["time"] + fix["age_ms"] / 1000.0, time.monotonic())
         else:
             self.gps_now = None
+        return info
+
+    def _sync(self):
+        info = self._where()
+        self.next_info = time.monotonic() + INFO_EVERY_S
+        if "ready" not in info["flags"]:
+            self._gps(state="connected", error="The radio has no navigation storage")
+            return
+        fix = info["fix"]
         if self.clock and fix and "fix" in info["flags"] and fix["time"] and fix["age_ms"] < 3000:
             radio_now = fix["time"] + fix["age_ms"] / 1000.0
             if radio_now > 1704067200 and abs(radio_now - time.time()) > CLOCK_SLACK_S and \

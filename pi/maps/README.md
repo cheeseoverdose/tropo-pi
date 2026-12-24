@@ -42,6 +42,24 @@ hundred meters out, and the contour lines are no better than the 1:50,000 map th
 are DOC's lists when the firmware was built, open or not: check with DOC before you count on one. Don't rely on a GPS
 alone: carry a map and compass in the hills.
 
+## The 3D sea floor's map
+
+`sea3d.json` is only a list: which map the 3D sea floor page (`pi/sea3d/`) draws, the commit of this repository it is
+in (on the `map-3d` branch, which holds nothing else), and every file's length and SHA-256. The map itself is 47 MB, so
+the Pi fetches it once (`sea3d_store.py`), keeps it in `/var/lib/tropo-pi/maps/3d` and takes nothing that isn't on the
+list to the byte. What its files are, where they come from and their licenses are in that branch's own `README.md`:
+depths, heights, names and tides from Toitū Te Whenua LINZ and the marine reserve from the Department of Conservation
+(CC BY 4.0), the positions of a few reefs and dive sites from Wikivoyage (CC BY-SA 4.0).
+
+For a new map: commit its folder on that branch, then write the list from the folder and that commit, and check it:
+
+```
+python3 pi/sea3d_store.py manifest ../map-3d/mayor-island <the commit> > pi/maps/sea3d.json
+python3 -m unittest tests.test_sea3d_store
+```
+
+Push the branch before the list: a Pi with a list whose commit isn't on GitHub keeps the map it has.
+
 ## Updating them
 
 With a newer Tramper Nav Basic checkout beside this one:
