@@ -11,8 +11,8 @@
 <link rel="manifest" href="/manifest.json">
 <title>3D sea floor - Tropo Pi</title>
 <!-- SPDX-License-Identifier: MIT -->
-<!-- The 3D sea floor, a page of its own on the Pi (tropo_pi.py, /3d): Mayor Island and the sea round it as the ship and
-     the plane measured them, moved by touch, with you on the water as the radio's GPS says. Its parts: app.js (the page),
+<!-- The 3D sea floor, a page of its own on the Pi (tropo_pi.py, /3d): the sea floor as the ships and the plane measured
+     it (Mayor Island, the Aldermen, off Coromandel Harbour, in one map from Coromandel to Tauranga), moved by touch, with you on the water as the radio's GPS says. Its parts: app.js (the page),
      view.js, terrain.js, reader.js and shaders.js (the picture), labels.js, controls.js (fingers), pace.js (how fine a
      picture the phone keeps up with), radio.js (where you are), geo.js (places and tides), places.js (your points) -->
 <style>
@@ -74,6 +74,8 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
 .rng output { font-weight:600; } input[type=range] { width:100%; height:34px; margin:0; accent-color:var(--accent); }
 #key { display:grid; grid-template-columns:repeat(7, 1fr); } #key i { height:22px; border-top:1px solid #46b4ff; }
 #key span { font-size:13px; color:var(--dim2); padding-top:3px; }
+#hues { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; } #hues button { min-height:42px; padding:0 4px; font-size:14px; }
+#hues button[aria-pressed="true"] { background:var(--accent); color:#0b1a0c; }
 
 /* your points: the list, and the card's fields */
 .pin { flex:none; display:block; }
@@ -82,6 +84,8 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
   text-align:left; font-weight:400; } .line + .line { border-top:1px solid var(--line); }
 .line b, .line small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .line small { font-size:13px; color:var(--dim2); }
+#go h2 { margin-top:2px; } #golist .line { min-height:46px; } #golist .line[aria-pressed="true"] b { color:var(--accent); }
+#go { margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
 .mine { display:flex; align-items:center; gap:10px; overflow-wrap:anywhere; }
 #card .what { margin-top:4px; } #card .note { color:var(--fg); white-space:pre-wrap; overflow-wrap:anywhere; }
 #card input, #card textarea { width:100%; margin-top:8px; padding:10px 12px; border:1px solid var(--line); border-radius:10px;
@@ -110,6 +114,8 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
   text-shadow:0 0 3px #000, 0 0 3px #000, 0 0 5px #000; }
 #side:has(.sheet:not([hidden])) ~ #foot #scale { visibility:hidden; }
 #scale span { display:inline-block; border-bottom:2px solid #cfe3f0; text-align:center; line-height:15px; }
+/* over the pale map of the sunlight colours */
+body.light #foot { color:#0e225e; text-shadow:0 0 3px #fff, 0 0 2px #fff; } body.light #scale span { border-bottom-color:#0e225e; }
 #hint { position:absolute; z-index:3; left:50%; bottom:calc(var(--b) + 40px); transform:translateX(-50%); width:max-content;
   max-width:calc(100% - 28px); padding:9px 15px; border-radius:14px; font-size:15px; text-align:center; pointer-events:none;
   transition:opacity .5s; } #hint.gone { opacity:0; }
@@ -143,6 +149,7 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
       <path d="M12 21.5s-6.5-6.6-6.5-11.6a6.5 6.5 0 1113 0c0 5-6.5 11.6-6.5 11.6z"/><circle cx="12" cy="9.8" r="2.2"/>
       </svg>My points <span id="minen" hidden></span></button>
     <div id="panel" class="glass sheet" hidden>
+      <div id="go" hidden><h2>Go to</h2><div id="golist"></div></div>
       <label class="rng" for="stretch"><span>Depth stretch <output id="stretchv">2×</output></span>
         <input type="range" id="stretch" min="1" max="5" step="0.5" value="2"></label>
       <label class="sw" for="s-bed">Seabed colours<input type="checkbox" id="s-bed" checked></label>
@@ -154,6 +161,9 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
       <label class="sw" for="s-reserve">No-fishing area<input type="checkbox" id="s-reserve" checked></label>
       <label class="sw" for="s-real">Island in real colours<input type="checkbox" id="s-real" checked></label>
       <label class="sw" for="s-water">Water surface<input type="checkbox" id="s-water"></label>
+      <h2>Colours</h2>
+      <div id="hues" role="group" aria-label="The map's colours"></div>
+      <p>Bright and High contrast are for reading it in full sun.</p>
       <h2>Depth in metres</h2>
       <div id="key"></div>
       <p>A line every 10 m, then 5 m and 1 m as you get closer.</p>
@@ -175,7 +185,7 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
   <div id="btns">
     <button id="in" class="glass" aria-label="Zoom in">+</button>
     <button id="out" class="glass" aria-label="Zoom out">−</button>
-    <button id="all" class="glass" aria-label="Show the whole island"><svg viewBox="0 0 24 24">
+    <button id="all" class="glass" aria-label="Show the whole place"><svg viewBox="0 0 24 24">
       <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2.6"/></svg></button>
     <button id="north" class="glass" aria-label="Turn north to the top"><svg viewBox="0 0 24 24">
       <path d="M12 1.5l4.6 10.5H7.4z" fill="#ff5a5a" stroke="none"/>

@@ -8,10 +8,21 @@
 "use strict";
 // The south-west corner of it all and its side, on the survey's grid; and the middle that everything is drawn from
 const SCENE = { x: 425984, y: 5865472, side: 16384, cx: 433900, cy: 5873000 };
-const CELLS = 512, EDGE = 6, SIDE = CELLS + 1 + 2 * EDGE, LEVELS = 6, NONE = 65535;
+const CELLS = 512, EDGE = 6, SIDE = CELLS + 1 + 2 * EDGE, NONE = 65535;
+let LEVELS = 6; // how many sizes of cell there are: 1 m to 32 m, unless the map says otherwise
 // A height is n * STEP - OFFSET, by level
-const STEP = [0.01, 0.01, 0.01, 0.02, 0.02, 0.02], OFFSET = [299, 299, 299, 600, 600, 600];
-const KIND = { SHIP: 1, LASER: 2, LAND: 3, CLOSED: 4, GUESS: 5, GRID: 6, ISLET: 7, LAKE: 8 };
+let STEP = [0.01, 0.01, 0.01, 0.02, 0.02, 0.02], OFFSET = [299, 299, 299, 600, 600, 600];
+// A map of more than Mayor Island's own 16 km says where it lies, how big it is and how its coarser squares count their
+// heights (about.json: world), before anything is made. top: its highest ground; open: it has sea nobody has sounded, and
+// land that is only a rough shape, round what was surveyed
+function setWorld(w) {
+  if (!w) return;
+  Object.assign(SCENE, { x: w.x, y: w.y, side: w.side, cx: w.cx, cy: w.cy, top: w.top || 360, open: true });
+  LEVELS = w.levels;
+  STEP = w.step;
+  OFFSET = w.offset;
+}
+const KIND = { SHIP: 1, LASER: 2, LAND: 3, CLOSED: 4, GUESS: 5, GRID: 6, ISLET: 7, LAKE: 8, ROUGH: 9 };
 
 // Has the squares' files read: by two workers, or on the page itself in a browser too old for that
 class Reader {
@@ -176,7 +187,7 @@ class Terrain {
     t.on = t.h = t.k = t.even = t.lean = null;
   }
   tidy() {
-    const have = this.tiles.filter(t => t.h && t.l < 4);
+    const have = this.tiles.filter(t => t.h && t.l < LEVELS - 2);
     if (have.length <= this.keep) return;
     have.sort((a, b) => a.used - b.used);
     for (const t of have.slice(0, have.length - this.keep)) if (t.used < this.frame - 2) this.drop(t);

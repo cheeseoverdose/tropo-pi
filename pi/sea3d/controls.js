@@ -77,7 +77,7 @@ class Controls {
   limit() {
     const v = this.v, c = v.cam;
     if (!Object.values(c).every(Number.isFinite)) Object.assign(c, this.home);
-    c.dist = Math.max(30, Math.min(16500, c.dist));
+    c.dist = Math.max(30, Math.min(this.far || 16500, c.dist));
     const low = 1.48 - 0.34 * Math.max(0, Math.min(1, (c.dist - 900) / 8000));
     c.tilt = Math.max(0, Math.min(low, c.tilt));
     c.yaw = Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw));
@@ -246,7 +246,7 @@ class Controls {
       }
       turn = 0;
     }
-    c.dist = Math.max(30, Math.min(16500, w.dist * w.d / d));
+    c.dist = Math.max(30, Math.min(this.far || 16500, w.dist * w.d / d));
     c.yaw = w.yaw - turn;
     c.tilt = w.tilt;
     this.limit();

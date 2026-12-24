@@ -282,5 +282,58 @@ const file = n => Uint8Array.from(fs.readFileSync(path.join(args[1], n)));
             self.assertLess(of[0], of[3])                   # a coarser mesh strays further
 
 
+@unittest.skipUnless(shutil.which("node"), "node not found")
+class TestWorld(unittest.TestCase):
+    """terrain.js, shaders.js and labels.js as the page has them, one after another in one place: a map that says how
+    big it is, and the colours it can be shown in"""
+    SCRIPT = r"""
+const fs = require("fs"), path = require("path"), vm = require("vm"), args = process.argv.slice(1);
+const box = { screen: { width: 390, height: 844 }, performance, console, document: { createElement: () => ({ getContext: () => ({}) }) } };
+vm.createContext(box);
+for (const f of ["terrain.js", "shaders.js", "labels.js"]) vm.runInContext(fs.readFileSync(path.join(args[0], "sea3d", f), "utf8"), box, { filename: f });
+const run = s => vm.runInContext(s, box);
+const out = { before: run("({ levels: LEVELS, side: SCENE.side, steps: STEP.length, mid: MID(), open: !!SCENE.open })") };
+out.sets = run("Object.fromEntries(Object.entries(COLOURS).map(([k, c]) => [k, { name: c.name, keys: Object.keys(c).sort(), ink2: Object.keys(c.ink2).sort(), tints: c.tints.length, edges: c.edges.length, lit: c.lit.length, sky: c.sky }]))");
+out.first = run("PAL.name");
+run("setColours('sharp')"); out.sharp = run("PAL.name");
+run("setColours('no such set')"); out.other = run("PAL.name");
+out.looks = run("Object.values(Labels.LOOK).every(l => l[0] in PAL.ink2)");
+out.shader = run("ground(false).includes('uSky') && !ground(true).includes('NIGHT')");
+run("setWorld(undefined)"); out.same = run("LEVELS") === out.before.levels;
+run("setWorld({ x: 278528, y: 5767168, side: 262144, levels: 10, cx: 433900, cy: 5873000, step: [0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.05, 0.05, 0.05, 0.05], offset: [299, 299, 299, 600, 600, 600, 600, 600, 600, 600], top: 960 })");
+out.after = run("({ levels: LEVELS, side: SCENE.side, steps: STEP.length, mid: MID(), open: !!SCENE.open, top: SCENE.top })");
+// Mayor Island's own 32 m square, and a 2 m square of the Coromandel survey, where the bigger map has them
+out.tiles = run(`(() => { const t = Object.create(Terrain.prototype); t.tiles = []; t.grid = STEP.map((_, l) => new Array((SCENE.side / (CELLS << l)) ** 2).fill(null));
+  t.index([[9, 0, 0, -140, 940], [5, 9, 6, -226, 355], [1, 135, 125, -80, -40]]);
+  const at = (l, x, y) => { const q = t.under(l, x, y); return q ? q.key : null; };
+  return { root: at(9, 300000, 5800000), mayor: at(5, 433900, 5873000), wedge: at(1, 278528 + 135.5 * 1024, 5767168 + 125.5 * 1024), none: at(1, 433900, 5873000), grids: t.grid.map(g => g.length),
+    mayorAt: [t.tile(5, 9, 6).x, t.tile(5, 9, 6).y, t.tile(5, 9, 6).side] }; })()`);
+console.log(JSON.stringify(out));
+"""
+
+    def test_a_bigger_map_and_its_colours(self):
+        r = node(self.SCRIPT)
+        # as the page starts: Mayor Island's own 16 km and six sizes of cell
+        self.assertEqual((r["before"]["levels"], r["before"]["side"], r["before"]["steps"], r["before"]["open"]), (6, 16384, 6, False))
+        self.assertTrue(r["same"])
+        self.assertEqual((r["after"]["levels"], r["after"]["side"], r["after"]["steps"], r["after"]["open"], r["after"]["top"]),
+                         (10, 262144, 10, True, 960))
+        self.assertNotEqual(r["before"]["mid"], r["after"]["mid"])
+        t = r["tiles"]
+        self.assertEqual((t["root"], t["mayor"], t["wedge"], t["none"]), ("9_0_0", "5_9_6", "1_135_125", None))
+        self.assertEqual(t["mayorAt"], [425984, 5865472, 16384])        # where Mayor Island's own map began
+        self.assertEqual(t["grids"][0], 512 * 512)
+        self.assertEqual(t["grids"][9], 1)
+        # three sets of colours, each with all that the others have
+        self.assertEqual([s["name"] for s in r["sets"].values()], ["Dark", "Bright", "High contrast"])
+        dark = r["sets"]["dark"]
+        for k, s in r["sets"].items():
+            self.assertEqual((s["keys"], s["ink2"], s["tints"], s["edges"], s["lit"]), (dark["keys"], dark["ink2"], 8, 7, 3), k)
+        self.assertEqual((r["first"], r["sharp"], r["other"]), ("Dark", "High contrast", "Dark"))
+        self.assertGreater(sum(r["sets"]["bright"]["sky"]), 600)        # a pale sky, for the sun
+        self.assertTrue(r["looks"])
+        self.assertTrue(r["shader"])
+
+
 if __name__ == "__main__":
     unittest.main()

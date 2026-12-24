@@ -42,7 +42,7 @@ class Sheets {
     p.setTransform(d, 0, 0, d, q.x, q.y);
     p.lineJoin = "round";
     p.lineWidth = 3.6;
-    p.strokeStyle = "rgba(0,0,0,.9)";
+    p.strokeStyle = PAL.ink2.edge;
     for (const ink of [false, true]) {
       for (const t of parts) {
         p.font = `${t.weight} ${t.size}px ${FONT}`;
@@ -62,10 +62,11 @@ class Sheets {
 class Labels {
   // How each kind of name looks: its colour, size and weight. i an island, w water, a a point, h a hill, l a lake,
   // r a reef, s a small thing, x no fishing, p a pinnacle
-  static LOOK = { i: ["#fff", 15, 600], w: ["#8ccbff", 14, 500], a: ["#fff", 13, 500], h: ["#fff", 13, 500],
-    l: ["#8ccbff", 13, 500], r: ["#fff", 14, 700], s: ["#d8d3c6", 12, 400], x: ["#ff6a6a", 14, 700],
-    p: ["#fff", 13, 700] };
-  static NEAR = [1e9, 9000, 6500, 2600]; // how far off each rank of them still shows, metres
+  static LOOK = { i: ["text", 15, 600], w: ["water", 14, 500], a: ["text", 13, 500], h: ["text", 13, 500],
+    l: ["water", 13, 500], r: ["text", 14, 700], s: ["small", 12, 400], x: ["closed", 14, 700],
+    p: ["text", 13, 700], t: ["text", 13, 600] };
+  // How far off each rank of them still shows, metres (a name can have its own: far)
+  static NEAR = [40000, 9000, 6500, 2600];
 
   constructor(canvas, view) {
     this.cv = canvas;
@@ -94,9 +95,15 @@ class Labels {
     const v = this.v;
     if (n.sure && !v.missing && n.g !== undefined) return n.g;
     const r = v.land.at(n.x + SCENE.cx, n.y + SCENE.cy);
-    n.g = r ? r.h : null;
+    n.g = r ? r.h : SCENE.open ? 0 : null; // (over sea nobody has sounded, a name sits on the water)
     n.sure = !!r && r.cell <= 4;
     return n.g;
+  }
+  // Other colours (shaders.js: setColours): everything written so far is written again
+  recolour() {
+    if (this.ink) this.ink = new Sheets(this.ink.d);
+    this.plus = null;
+    this.when = 0;
   }
   // Some ground has come: the heights are looked up again
   stale() {
@@ -120,7 +127,7 @@ class Labels {
       if (p[2] <= 0) continue;
       if (q.stalk) {
         const from = [(p[0] + q.foot) * d, (p[1] - q.up + 2) * d];
-        for (const [wide, colour] of [[3, "rgba(0,0,0,.6)"], [1.2, "rgba(255,255,255,.85)"]]) {
+        for (const [wide, colour] of [[3, PAL.ink2.stalk[0]], [1.2, PAL.ink2.stalk[1]]]) {
           pen.lineWidth = wide * d;
           pen.strokeStyle = colour;
           pen.beginPath();
@@ -130,7 +137,7 @@ class Labels {
         }
       }
       if (q.pin) {
-        pen.fillStyle = "#fff";
+        pen.fillStyle = PAL.ink2.dot;
         pen.beginPath();
         pen.arc(p[0] * d, p[1] * d, 2.2 * d, 0, 7);
         pen.fill();
@@ -156,7 +163,8 @@ class Labels {
         if (g === null) continue;
         const p = v.project(n.x, n.y, g * Z);
         if (n.main && p[2] < 3800) continue;
-        if (p[2] <= 0 || p[2] > Labels.NEAR[n.rank]) continue;
+        if (n.far && v.cam.dist < 6000) continue; // (the towns of the rough map round it: only from far enough off to see them)
+        if (p[2] <= 0 || p[2] > (n.far || Labels.NEAR[n.rank])) continue;
         if (p[0] < -40 || p[0] > W + 40 || p[1] < -10 || p[1] > H + 40) continue;
         seen.push([n, p, g]);
       }
@@ -169,7 +177,7 @@ class Labels {
         out.push({ x: n.x, y: n.y, g, s: this.cross(), dx: -7, dy: -7, up: 0, n: null });
         continue;
       }
-      const [colour, small, weight] = Labels.LOOK[n.kind] || Labels.LOOK.a, big = n.kind === "i" && n.rank === 0;
+      const [hue, small, weight] = Labels.LOOK[n.kind] || Labels.LOOK.a, big = n.kind === "i" && n.rank === 0, colour = PAL.ink2[hue];
       const size = big ? 18 : small, size2 = n.kind === "p" ? 13.5 : 12.5, weight2 = n.kind === "p" ? 600 : 400;
       const flat = n.kind === "w" || n.kind === "x", up = flat ? 0 : big ? 34 : 17;
       if (!n.wide) {
@@ -223,7 +231,7 @@ class Labels {
       for (const [dx, dy] of [[r + 6, 5], [-r - 6 - wide, 5], [-wide / 2, -r - 7], [-wide / 2, r + 16]]) {
         const x = p[0] + dx;
         if (x < 2 || x + wide > W - 2 || y + dy < 14 || !free(x - 3, y + dy - 13, x + wide + 3, y + dy + 4)) continue;
-        const s = this.ink.get("mine/" + n.name, [{ text: n.name, size: 13, weight: 700, colour: "#fff", x: 4, y: 17 }],
+        const s = this.ink.get("mine/" + n.name, [{ text: n.name, size: 13, weight: 700, colour: PAL.ink2.text, x: 4, y: 17 }],
           wide + 8, 23);
         out.push({ x: n.x, y: n.y, g, s, dx: dx - 4, dy: dy - UP - 17, up: 0, n: null });
         break;
@@ -258,7 +266,7 @@ class Labels {
       if (!free(p[0] - wide / 2 - 5, p[1] - 8, p[0] + wide / 2 + 5, p[1] + 8)) continue;
       if (!v.seen(s.x, s.y, -s.d * Z + 1.5)) continue;
       left--;
-      const colour = "#ebf0f5", parts = [{ text: whole, size: 13, weight: 500, colour, x: 4, y: 15 }];
+      const colour = PAL.ink2.spot, parts = [{ text: whole, size: 13, weight: 500, colour, x: 4, y: 15 }];
       if (tenth) parts.push({ text: tenth, size: 10, weight: 500, colour, x: 4.5 + whole.length * 7.4, y: 18 });
       const ink = this.ink.get("." + whole + "." + tenth, parts, wide + 10, 23);
       out.push({ x: s.x, y: s.y, g: -s.d, s: ink, dx: -wide / 2 - 4, dy: -10.5, up: 0, n: null });
@@ -270,7 +278,7 @@ class Labels {
     const c = document.createElement("canvas"), pen = c.getContext("2d");
     c.width = c.height = Math.ceil(14 * d);
     pen.scale(d, d);
-    for (const [wide, colour] of [[3.4, "#000"], [1.5, "#fff"]]) {
+    for (const [wide, colour] of [[3.4, PAL.ink2.cross[0]], [1.5, PAL.ink2.cross[1]]]) {
       pen.lineWidth = wide;
       pen.strokeStyle = colour;
       pen.beginPath();

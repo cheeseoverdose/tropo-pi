@@ -50,7 +50,7 @@ const SquareReader = (() => {
   // none moved by more than the survey itself may be out: 0.1 m in the shallows and 0.2 m deeper down, and more only
   // where a cell stands for a big piece of ground
   function even(h, level, step, zero) {
-    const n = S * S, lim = [0, 0, 0.2, 0.35, 0.6, 1][level];
+    const n = S * S, lim = [0, 0, 0.2, 0.35, 0.6, 1, 2, 4, 8, 16][level];
     const a = new Float32Array(n), w = new Float32Array(n), b = new Float32Array(n), v = new Float32Array(n);
     for (let i = 0; i < n; i++) if (h[i] !== NONE) { a[i] = h[i]; w[i] = 1; }
     // five cells in a row added up, along each row or down each column

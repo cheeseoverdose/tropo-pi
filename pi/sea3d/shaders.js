@@ -3,8 +3,13 @@
 // bare rock. A line every 10 m, then 5 m and 1 m as you get closer, each as wide on the screen near and far. With the
 // seabed's surface off, the lines alone.
 "use strict";
-const DARK = {
-  edges: [0, 2, 5, 10, 20, 30, 50], // where one tint gives way to the next, metres deep
+// The colours it can be shown in. Dark: the sea-floor map's own dark set, for the shade and the night. Bright: the flat
+// map's light set, pale water and dark lines, as a paper chart has them. High contrast: white shallows and black lines,
+// a little bolder, for the sun straight on the glass. PAL is the one in use (setColours)
+const EDGES = [0, 2, 5, 10, 20, 30, 50]; // where one tint gives way to the next, metres deep
+const COLOURS = { dark: {
+  name: "Dark",
+  edges: EDGES,
   // what dries, 0-2, 2-5, 5-10, 10-20, 20-30, 30-50, deeper. (The flat map's water past 50 m is black. Here that left nothing
   // between the lines to tell a rise from a hollow by, so the two deepest are a dark navy: enough for the light to show on)
   tints: [[52, 74, 40], [22, 78, 138], [14, 60, 116], [8, 44, 94], [4, 30, 70], [2, 18, 46], [1, 12, 34], [0, 10, 30]],
@@ -14,11 +19,42 @@ const DARK = {
   lit: [1.7, 0.25, 1.85],
   // the sea floor with its shading and without its colours: this one tone for every depth, so its shape shows between the lines
   plain: [2, 15, 40],
-  dim: 8 // close in, the distance darkens from this many times the view's own distance on: one rise stands out from the next
-};
+  dim: 8, // close in, the distance darkens from this many times the view's own distance on: one rise stands out from the next
+  sky: [0, 3, 7], glow: 1, // what is behind it all and what the distance fades to; the lines' own light on what faces it
+  landlit: [0.30, 0.85, 1], // the land when it isn't in its real colours: its tone in the shade, how much the light adds, its crests
+  real: 1, ring: [255, 255, 255], lake: [[8, 27, 24], [2, 14, 26]], hatch: [115, 128, 140, 0.10], bold: 1,
+  shore: [0.90, 0.95, 0.98, 0.9], track: [0.93, 0.90, 0.81, 0.85],
+  ink2: { text: "#fff", water: "#8ccbff", small: "#d8d3c6", closed: "#ff6a6a", edge: "rgba(0,0,0,.9)", spot: "#ebf0f5",
+    stalk: ["rgba(0,0,0,.6)", "rgba(255,255,255,.85)"], dot: "#fff", cross: ["#000", "#fff"] }
+}, bright: {
+  name: "Bright",
+  edges: EDGES,
+  tints: [[230, 232, 196], [214, 241, 243], [191, 230, 241], [168, 216, 238], [144, 199, 233], [121, 182, 226], [101, 165, 217],
+    [84, 147, 203]],
+  ink: [8, 34, 100], land: [226, 222, 204], closed: [200, 16, 16],
+  lit: [0.55, 0.60, 1.10], plain: [198, 222, 238], dim: 8, sky: [222, 234, 242], glow: 0, landlit: [0.52, 0.44, 0],
+  real: 1.18, ring: [14, 34, 94], lake: [[20, 60, 62], [150, 205, 232]], hatch: [8, 34, 100, 0.10], bold: 1,
+  shore: [0.08, 0.18, 0.39, 0.9], track: [0.93, 0.90, 0.81, 0.85],
+  ink2: { text: "#0e225e", water: "#0b4a9e", small: "#4a3a22", closed: "#c81010", edge: "rgba(255,255,247,.95)", spot: "#0e225e",
+    stalk: ["rgba(255,255,255,.75)", "rgba(14,34,94,.9)"], dot: "#0e225e", cross: ["#fffff7", "#0c143c"] }
+}, sharp: {
+  name: "High contrast",
+  edges: EDGES,
+  tints: [[240, 226, 170], [255, 255, 255], [232, 244, 255], [206, 230, 252], [176, 212, 246], [144, 192, 238], [112, 170, 228],
+    [84, 148, 216]],
+  ink: [0, 0, 0], land: [236, 236, 230], closed: [220, 0, 0],
+  lit: [0.45, 0.70, 1.06], plain: [214, 230, 244], dim: 8, sky: [255, 255, 255], glow: 0, landlit: [0.60, 0.36, 0],
+  real: 1.25, ring: [0, 0, 0], lake: [[20, 60, 62], [176, 212, 246]], hatch: [0, 0, 0, 0.12], bold: 1.3,
+  shore: [0, 0, 0, 0.95], track: [0.98, 0.96, 0.88, 0.95],
+  ink2: { text: "#000", water: "#002a7a", small: "#3a2a12", closed: "#d00000", edge: "rgba(255,255,255,1)", spot: "#000",
+    stalk: ["rgba(255,255,255,.8)", "rgba(0,0,0,.95)"], dot: "#000", cross: ["#fff", "#000"] }
+} };
+let PAL = COLOURS.dark;
+function setColours(k) { PAL = COLOURS[k] || COLOURS.dark; }
 const HIGH_WATER = 2.1; // metres above chart datum: high water at springs, where the land starts
-const MID_X = (SCENE.x + SCENE.side / 2 - SCENE.cx).toFixed(1); // the middle of the square it all lies in
-const MID_Y = (SCENE.y + SCENE.side / 2 - SCENE.cy).toFixed(1);
+// The middle of the square it all lies in, and how far from it the picture fades where the map says its edge should
+const MID = () => [(SCENE.x + SCENE.side / 2 - SCENE.cx).toFixed(1), (SCENE.y + SCENE.side / 2 - SCENE.cy).toFixed(1),
+  (0.4211 * SCENE.side).toFixed(1), (0.4913 * SCENE.side).toFixed(1)];
 
 // The ground: a patch of a square, its corners lifted to their heights. A mesh coarser than the cells takes the mean of
 // those round each corner, or a cliff would turn into spikes (reader.js reckons with the same mesh)
@@ -54,11 +90,11 @@ ${holes ? "#define HOLES" : ""}
 precision highp float; precision highp int; precision highp usampler2D; precision mediump sampler2D;
 in vec2 vT; in vec3 vP; in float vS; out vec4 o;
 uniform usampler2D uH, uK; uniform sampler2D uL; uniform vec4 uAt, uZ; uniform vec3 uEye;
-uniform float uDpr, uFar, uDim, uPx, uReal, uFine, uFaint; uniform int uPart; uniform vec4 uLit;
+uniform float uDpr, uFar, uDim, uPx, uReal, uFine, uFaint, uLw, uRealGain; uniform int uPart; uniform vec4 uLit, uHatch;
+uniform vec3 uSky, uRing, uLandLit, uLake[2];
 uniform vec4 uShow;                     // lines, the reserve, fine lines, the scene's own edge
 uniform vec4 uMe, uPick;                // a ring on the ground: x, y, its radius (m), on
 uniform vec2 uR[7]; uniform vec3 uTint[8]; uniform float uEdge[7]; uniform vec3 uInk, uLand, uClosed;
-const vec3 NIGHT = vec3(0.0, 0.012, 0.028);
 #define KIND(x,y) texelFetch(uK, ivec2(vT + 0.5) + ivec2(x, y), 0).r
 #define BUSH(x,y) texture(uL, uv + vec2(x, y) / ${SIDE}.0).a
 float line(float v, float every, float w, float half_) {
@@ -94,10 +130,10 @@ float height(ivec2 i, vec2 f, vec4 c) {
 // the lines at a height: how strongly to ink this dot, w metres of height across
 float lines(float h, float w, float guess, float coarse) {
   float broken = guess > 0.5 ? step(0.45, fract((vP.x + vP.y * 0.6) / 9.0)) : 1.0;
-  float m1 = line(h, 1.0, w, 0.45 * uDpr) * smoothstep(0.17, 0.085, w) * uShow.z * (1.0 - coarse) * 0.50;
-  float m5 = line(h, 5.0, w, 0.52 * uDpr) * smoothstep(0.95, 0.5, w) * 0.78 * mix(1.0, 0.6, coarse);
-  float m10 = line(h, 10.0, w, 0.62 * uDpr) * smoothstep(2.9, 1.5, w) * mix(1.0, 0.75, coarse);
-  float m50 = line(h, 50.0, w, 0.95 * uDpr) * smoothstep(17.0, 9.0, w);
+  float m1 = line(h, 1.0, w, 0.45 * uLw) * smoothstep(0.17, 0.085, w) * uShow.z * (1.0 - coarse) * 0.50;
+  float m5 = line(h, 5.0, w, 0.52 * uLw) * smoothstep(0.95, 0.5, w) * 0.78 * mix(1.0, 0.6, coarse);
+  float m10 = line(h, 10.0, w, 0.62 * uLw) * smoothstep(2.9, 1.5, w) * mix(1.0, 0.75, coarse);
+  float m50 = line(h, 50.0, w, 0.95 * uLw) * smoothstep(17.0, 9.0, w);
   return max(max(m1, m5), max(m10, m50)) * broken;
 }
 // the marine reserve: how red this dot is, for its edge (y) and for the bars across it (x)
@@ -132,12 +168,12 @@ void main() {
   float clean = vS > 0.0005 ? 0.0 : smoothstep(16.0, 8.0, graze);       // no lines on a face seen edge on
   float guess = kind == 5u || kind == 7u ? 1.0 : 0.0, coarse = kind == 6u ? 1.0 : 0.0;
   float ringed = max(ring(uMe), ring(uPick));
-  float rim = 1.0 - uShow.w * smoothstep(6900.0, 8050.0, max(abs(vP.x - ${MID_X}), abs(vP.y - ${MID_Y})));
+  float rim = 1.0 - uShow.w * smoothstep(${MID()[2]}, ${MID()[3]}, max(abs(vP.x - ${MID()[0]}), abs(vP.y - ${MID()[1]})));
   if (uPart == 1) {                     // the seabed's shape, to know what is behind it; and nothing of it to see
 #ifdef HOLES
     if (!sea || kind == 8u) discard;
 #endif
-    o = vec4(NIGHT, 1.0);
+    o = vec4(uSky, 1.0);
     return;
   }
   if (uPart == 2) {                     // its lines alone, over that: those behind other ground faintly (uFaint)
@@ -151,7 +187,7 @@ void main() {
         c = mix(c, uClosed, r / max(r + a * (1.0 - r), 1e-4));
         a = r + a * (1.0 - r);
       }
-      c = mix(c, vec3(1.0), ringed);
+      c = mix(c, uRing, ringed);
       a = max(a, ringed);
     }
     o = vec4(c, a * uFaint * rim * (1.0 - fog));
@@ -167,7 +203,7 @@ void main() {
   float lit = max(dot(up, L), 0.0) / L.z, steep = 1.0 - up.z, crest = lean.z;
   vec3 c;
   if (kind == 8u) {                     // a lake
-    c = uReal > 0.5 ? vec3(0.030, 0.105, 0.095) : vec3(0.008, 0.055, 0.10);
+    c = uReal > 0.5 ? uLake[0] : uLake[1];
     float e = KIND(2,0) != 8u || KIND(-2,0) != 8u || KIND(0,2) != 8u || KIND(0,-2) != 8u ? 1.0 : 0.0;
     if (uReal < 0.5) c = mix(c, uInk * 0.7, e);
   } else if (sea) {
@@ -179,7 +215,11 @@ void main() {
     c = c * clamp(1.0 + uLit.x * (min(lit, 1.7) - 1.0), uLit.y, uLit.z) + uLit.w * uInk * vec3(0.55, 0.85, 1.0) * (0.075 * lit * lit +
       0.085 * crest * smoothstep(0.0, 0.8, abs(crest)) + 0.07 * smoothstep(0.12, 0.75, steep) * lit);
     if (uShow.x > 0.5) c = mix(c, uInk, clean * lines(h, w, guess, coarse) * (0.62 + 0.38 * min(lit, 1.2)));
-    if (guess > 0.5) c = mix(c, vec3(0.45, 0.5, 0.55), 0.10 * step(0.5, fract((vP.x - vP.y) / 6.0)));
+    if (guess > 0.5) c = mix(c, uHatch.rgb, uHatch.a * step(0.5, fract((vP.x - vP.y) / 6.0)));
+  } else if (uReal > 0.5 && kind == 9u) {
+    // land known only as a rough shape: bush, darker the higher it is, and bare rock where it is steep
+    vec3 leaf = mix(vec3(0.150, 0.215, 0.085), vec3(0.100, 0.160, 0.070), smoothstep(40.0, 420.0, h));
+    c = mix(leaf, vec3(0.50, 0.45, 0.37), smoothstep(0.75, 1.25, length(s))) * (0.30 + 0.72 * min(lit, 1.7)) * 0.92;
   } else if (uReal > 0.5 && kind != 7u) {
     // the island as it is: bush where the laser found treetops above the ground, bare rock where it's steep, sand and
     // grass where it isn't
@@ -200,12 +240,12 @@ void main() {
     float wave = smoothstep(9.0, 3.0, low) * (1.0 - beach);
     c = mix(mix(grass, sand, beach), rock, max(bare, wave));
     c = mix(c, leaf, bush);
-    c *= (0.30 + 0.72 * min(sun, 1.7)) * 0.92;
+    c *= (0.30 + 0.72 * min(sun, 1.7)) * 0.92 * uRealGain;
   } else {
-    c = uLand * (0.30 + 0.85 * min(lit, 1.8)) + vec3(0.05, 0.035, 0.012) * crest;
+    c = uLand * (uLandLit.x + uLandLit.y * min(lit, 1.8)) + vec3(0.05, 0.035, 0.012) * crest * uLandLit.z;
     if (kind == 7u) {                   // an islet nobody has measured: hatched, its height a guess
       if (uReal > 0.5) c = mix(vec3(0.50, 0.45, 0.37), vec3(0.16, 0.22, 0.09), smoothstep(6.0, 11.0, h)) *
-        (0.35 + 0.65 * min(lit, 1.7));
+        (0.35 + 0.65 * min(lit, 1.7)) * uRealGain;
       c = mix(c, vec3(0.45, 0.42, 0.38), 0.22 * step(0.5, fract((vP.x - vP.y) / 6.0)));
     }
   }
@@ -213,8 +253,8 @@ void main() {
     vec2 q = closed(clean);
     c = mix(mix(c, uClosed, q.x), uClosed, q.y);
   }
-  c = mix(c, vec3(1.0), ringed);
-  o = vec4(mix(c * rim, NIGHT, fog), 1.0);
+  c = mix(c, uRing, ringed);
+  o = vec4(mix(c * rim, uSky, fog), 1.0);
 }`;
 
 // Flat colour, for the water and for you

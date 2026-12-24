@@ -145,7 +145,7 @@ class View {
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], near = Math.max(1.5, c.dist * 0.04);
     const v = new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0,
       -dot(r, e), -dot(u, e), dot(f, e), 1]);
-    this.m = M4.mul(M4.lens(this.tx, this.ty, near, c.dist + 45000, this.lift), v);
+    this.m = M4.mul(M4.lens(this.tx, this.ty, near, Math.max(c.dist + 45000, c.dist * 2.4), this.lift), v);
   }
   get middle() { return [this.w / 2, this.h / 2 * (1 - this.lift)]; }
   // A place in the scene to the screen: [x, y, how far in front]
@@ -167,14 +167,16 @@ class View {
   }
   // The ground under a point of the screen, or null
   hit(px, py, finest = 0) {
-    const d = this.ray(px, py), e = this.eye, top = 360 * this.stretch;
+    const d = this.ray(px, py), e = this.eye, top = (SCENE.top || 360) * this.stretch, open = !!SCENE.open;
+    const reach = open ? 2.5 * SCENE.side : 60000;
     const ground = (t, f) => this.groundAt(e[0] + d[0] * t, e[1] + d[1] * t, f);
     let t = Math.max(0, d[2] < 0 && e[2] > top ? (e[2] - top) / -d[2] : 0), was = t;
-    for (let i = 0; i < 260 && t < 60000; i++) {
+    for (let i = 0; i < (open ? 420 : 260) && t < reach; i++) {
       const z = e[2] + d[2] * t, g = ground(t, Math.max(finest, 2));
-      const gap = g === null ? (z < -700 * this.stretch ? -1 : 60) : z - g;
+      // (where nobody has sounded, a map with open sea in it has the sea's own level for a finger to take hold of)
+      const gap = g === null ? (open ? z : z < -700 * this.stretch ? -1 : 60) : z - g;
       if (gap < 0) {
-        if (g === null) return null;
+        if (g === null) return open && d[2] < 0 ? [e[0] - d[0] * e[2] / d[2], e[1] - d[1] * e[2] / d[2], 0, null] : null;
         for (let k = 0; k < 24; k++) {
           const m = (was + t) / 2, h = ground(m, finest);
           if (h !== null && e[2] + d[2] * m < h) t = m;
@@ -279,14 +281,21 @@ class View {
     gl.uniform1f(u.uDpr, this.dpr);
     gl.uniform1f(u.uPx, this.ty * 2 / (this.h * this.dpr));
     gl.uniform1f(u.uFar, Math.max(26000, this.cam.dist * 2.6));
-    gl.uniform1f(u.uDim, Math.max(this.cam.dist * 2.6, Math.min(26000, this.cam.dist * DARK.dim)));
-    gl.uniform4fv(u.uLit, this.show.lit === false ? [0, 1, 1, 0] : [...DARK.lit, 1]);
+    gl.uniform1f(u.uDim, Math.max(this.cam.dist * 2.6, Math.min(26000, this.cam.dist * PAL.dim)));
+    gl.uniform1f(u.uLw, this.dpr * PAL.bold);
+    gl.uniform1f(u.uRealGain, PAL.real);
+    gl.uniform3fv(u.uSky, c(PAL.sky));
+    gl.uniform3fv(u.uRing, c(PAL.ring));
+    gl.uniform3fv(u.uLandLit, PAL.landlit);
+    gl.uniform3fv(u.uLake, PAL.lake.flatMap(c));
+    gl.uniform4f(u.uHatch, ...c(PAL.hatch.slice(0, 3)), PAL.hatch[3]);
+    gl.uniform4fv(u.uLit, this.show.lit === false ? [0, 1, 1, 0] : [...PAL.lit, PAL.glow]);
     // (show.tint false: the seabed's shading without its colours, one tone for every depth; show.lit false: its colours, flat)
-    gl.uniform3fv(u.uTint, (this.show.tint === false ? DARK.tints.map(() => DARK.plain) : DARK.tints).flatMap(c));
-    gl.uniform1fv(u.uEdge, DARK.edges);
-    gl.uniform3fv(u.uInk, c(DARK.ink));
-    gl.uniform3fv(u.uLand, c(DARK.land));
-    gl.uniform3fv(u.uClosed, c(DARK.closed));
+    gl.uniform3fv(u.uTint, (this.show.tint === false ? PAL.tints.map(() => PAL.plain) : PAL.tints).flatMap(c));
+    gl.uniform1fv(u.uEdge, PAL.edges);
+    gl.uniform3fv(u.uInk, c(PAL.ink));
+    gl.uniform3fv(u.uLand, c(PAL.land));
+    gl.uniform3fv(u.uClosed, c(PAL.closed));
     gl.uniform1f(u.uReal, this.show.real ? 1 : 0);
     if (this.span) gl.uniform2fv(u.uR, this.ring.flat());
     const around = (q, px) => q ? [q.x, q.y, px * this.metres(this.project(q.x, q.y, q.z * Z)[2]), 1] : [0, 0, 0, 0];
@@ -336,7 +345,7 @@ class View {
     this.aim();
     const gl = this.gl, list = this.choose(), show = this.show;
     gl.viewport(0, 0, this.cv.width, this.cv.height);
-    gl.clearColor(0, 0.012, 0.028, 1);
+    gl.clearColor(PAL.sky[0] / 255, PAL.sky[1] / 255, PAL.sky[2] / 255, 1);
     // (before the wipe: with it off the old depths stay, and a still view draws its ground behind itself)
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

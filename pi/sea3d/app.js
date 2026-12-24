@@ -59,11 +59,14 @@
     water: false, real: true }, kept.show);
   const keep = () => {
     try {
-      const v = { show, stretch: view.stretch, pace: pace.i, visits: kept.visits };
+      const v = { show, stretch: view.stretch, pace: pace.i, visits: kept.visits, site, colours };
       localStorage.setItem("sea3d", JSON.stringify(v));
     } catch (e) { /* nothing is kept here, then */ }
   };
 
+  // Which colours the map is in (shaders.js: COLOURS): dark, or bright or sharp for the sun
+  let colours = COLOURS[kept.colours] ? kept.colours : "dark";
+  setColours(colours);
   let view, ctl, labels, folder = "", tracks = [], ready = false;
   let pick = null; // the spot tapped, marked on the ground
   // You: {x, y, heading, going, z: the water's height or the ground's, floor, kind, ashore, tide, lost}, or null; how
@@ -72,9 +75,15 @@
   let me = null, mode = null, follow = null;
   let hidden = false; // you had yourself taken off the map: the radio doesn't put you back by itself
   let touched = -1e9; // when the map was last touched
-  const start = () => map.clientWidth < map.clientHeight ?
-    { x: 150, y: -350, z: -60, dist: 13200, yaw: 0.42, tilt: 0.80 } :
-    { x: 250, y: -350, z: -60, dist: 13000, yaw: 0.42, tilt: 0.98 };
+  // A map of more than one place (about.json: places, each [name, a second name, east, north, how far off, facing, tilt])
+  // and which of them the page is at: kept, so it opens where it was left
+  let sites = [], site = 0;
+  const start = () => {
+    const p = sites[site];
+    if (p) return { x: p[2] - SCENE.cx, y: p[3] - SCENE.cy, z: -60, dist: p[4], yaw: p[5], tilt: p[6] };
+    return map.clientWidth < map.clientHeight ? { x: 150, y: -350, z: -60, dist: 13200, yaw: 0.42, tilt: 0.80 } :
+      { x: 250, y: -350, z: -60, dist: 13000, yaw: 0.42, tilt: 0.98 };
+  };
 
   // --- Drawing, only when something has changed -------------------------------------------------------------------
   // On the move the ground is drawn with as many dots as the phone keeps up with (pace.js); a moment after it stops,
@@ -177,7 +186,17 @@
   const FROM = { 1: "Ship sonar, 2012: good to about 0.2 m", 2: "Laser from a plane, 2024: good to about 0.35 m",
     3: "Laser from a plane", 4: "A small gap in the survey, closed from its edges",
     5: "No survey here: a guess between the ship and the shore", 6: "NIWA's 25 m grid: an estimate",
-    7: "No height measured here: the outline is LINZ's, the height a guess", 8: "Lake" };
+    7: "No height measured here: the outline is LINZ's, the height a guess", 8: "Lake",
+    9: "A rough shape only: LINZ's 8 m height model, from the topo map's contour lines" };
+  // A map with more surveys than one says what each is and where (about.json: surveys, [west, south, east, north, words])
+  let surveys = [];
+  const whence = (x, y, kind) => {
+    if (kind === KIND.SHIP) {
+      const s = surveys.find(q => x + SCENE.cx >= q[0] && y + SCENE.cy >= q[1] && x + SCENE.cx <= q[2] && y + SCENE.cy <= q[3]);
+      if (s) return s[4];
+    }
+    return FROM[kind];
+  };
   const inside = (x, y) => { // the marine reserve
     const r = view.reserve;
     let c = false;
@@ -231,7 +250,7 @@
         el("p", now > 0 ? "Under " + m1(now) + " m of water now." : "Dry now."));
     } else parts.push(big(m1(-r.h) + " m", "deep on the chart"));
     parts.push(rows({ now: r.h <= 0 ? m1(now) + " m of water now, with " + tideWords(w) : "", ...more,
-      away: fromYou(x, y), at: here(x, y), from: FROM[r.kind] }));
+      away: fromYou(x, y), at: here(x, y), from: whence(x, y, r.kind) }));
     if (r.h <= HIGH_WATER && inside(x, y)) parts.push(el("p", "Marine reserve: no fishing", "no"));
     return parts;
   }
@@ -476,7 +495,7 @@
       return { big: m1(me.z - Tide.MEAN) + " m", what: "above the sea: you're ashore", lines };
     }
     if (me.floor === null) {
-      lines.how = "You're outside the ring the ship surveyed";
+      lines.how = "You're outside the areas the ships surveyed";
       return { big: "No depth", what: "nobody has measured here in these surveys", lines };
     }
     const guess = me.kind === KIND.GUESS;
@@ -540,7 +559,8 @@
       const x = f.x - ctl.edge.x, y = f.y - ctl.edge.y, km = Math.round(Math.hypot(x, y) / 1000);
       const way = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
       head = "You're off this map";
-      text = `The radio is ${km} km ${way[Math.round(Math.atan2(x, y) / (Math.PI / 4) + 8) % 8]} of the island. ` +
+      text = `The radio is ${km} km ${way[Math.round(Math.atan2(x, y) / (Math.PI / 4) + 8) % 8]} of ` +
+        `${SCENE.open ? "the middle of this map" : "the island"}. ` +
         "The map goes with you by itself once you're out there.";
     } else if (radio.live) {
       board();
@@ -642,6 +662,24 @@
     if (shows === "you") you();
     ctl.fly(c, 900);
   }
+  // The places to go to, at the top of the Layers list: a tap flies there, and the whole-view button comes back to it
+  function go() {
+    $("go").hidden = sites.length < 2;
+    $("golist").replaceChildren(...sites.map((p, i) => {
+      const b = el("button", undefined, "line"), w = el("span");
+      w.append(el("b", p[0]), el("small", p[1] || ""));
+      b.append(w);
+      b.setAttribute("aria-pressed", String(i === site));
+      b.addEventListener("click", () => {
+        site = i;
+        keep();
+        go();
+        panel(false);
+        whole();
+      });
+      return b;
+    }));
+  }
   function wire() {
     $("all").addEventListener("click", () => whole());
     $("open").addEventListener("click", () => {
@@ -677,6 +715,7 @@
         show[k] = e.target.checked;
         keep();
         if (k === "places") Places.pins();
+        if (k === "real") hues();
         labels.when = 0;
         dirty();
       });
@@ -699,12 +738,36 @@
         Places.panel(false);
       } else if (!card.hidden) $("shut").click();
     });
+    $("hues").replaceChildren(...Object.entries(COLOURS).map(([k, c]) => {
+      const b = el("button", c.name);
+      b.dataset.k = k;
+      b.addEventListener("click", () => {
+        colours = k;
+        keep();
+        hues();
+      });
+      return b;
+    }));
+    hues();
+  }
+  // The map in the colours chosen: the ground, the lines over it, the names, and the key to the depths
+  function hues() {
+    setColours(colours);
+    document.body.classList.toggle("light", colours !== "dark");
+    for (const b of $("hues").children) b.setAttribute("aria-pressed", String(b.dataset.k === colours));
     $("key").replaceChildren(...["0", "2", "5", "10", "20", "30", "50+"].map((t, i) => {
       const d = el("div"), c = el("i");
-      c.style.cssText = `display:block;background:rgb(${DARK.tints[i + 1]})`;
+      c.style.cssText = `display:block;background:rgb(${PAL.tints[i + 1]});border-top-color:rgb(${PAL.ink})`;
       d.append(c, el("span", t));
       return d;
     }));
+    if (view) {
+      // (tracks on land that isn't in its real colours: dark on the pale land of the sunlight sets)
+      if (view.lines[0]) view.lines[0].colour = show.real || colours === "dark" ? PAL.track : [0.30, 0.20, 0.10, 0.9];
+      if (view.lines[1]) view.lines[1].colour = PAL.shore;
+    }
+    if (labels) labels.recolour();
+    dirty();
   }
 
   // --- The map from the Pi ----------------------------------------------------------------------------------------
@@ -773,11 +836,11 @@
     Tide.load(tides);
     view.reserve = reserve.map(q => [q[1] - SCENE.cx, q[2] - SCENE.cy]);
     // (a reef that has a top of its own is named there)
-    const all = names.filter(q => !tops.some(p => p[0] === q[0])).map(([name, second, x, y, kind, rank]) =>
-      ({ name, second, ...from(x, y), kind, rank, main: kind === "i" && rank === 0, shown: () => show.names }));
+    const all = names.filter(q => !tops.some(p => p[0] && p[0] === q[0])).map(([name, second, x, y, kind, rank, far]) =>
+      ({ name, second, ...from(x, y), kind, rank, far, main: kind === "i" && rank === 0, shown: () => show.names }));
     for (const [name, known, x, y, d, stands, rank] of tops) {
       const second = (d < 31 ? d.toFixed(1) : String(Math.floor(d))) + " m";
-      all.push({ name: "▲ " + name, second, title: name, known, ...from(x, y), kind: "p", rank, stands,
+      all.push({ name: name ? "▲ " + name : "▲", second, title: name || "A pinnacle", known, ...from(x, y), kind: "p", rank, stands,
         shown: () => show.names || show.spots });
     }
     if (reserve.length) {
@@ -794,9 +857,10 @@
         edge.push(a[0] - SCENE.cx, a[1] - SCENE.cy, high, b[0] - SCENE.cx, b[1] - SCENE.cy, high);
       });
     }
-    view.lines.push({ data: null, colour: [0.93, 0.90, 0.81, 0.85], width: 1.5, near: 0.0005, upto: 6500,
-      shown: () => show.names }, { data: new Float32Array(edge), colour: [0.90, 0.95, 0.98, 0.9], width: 1.7, near: 0.0004,
+    view.lines.push({ data: null, colour: PAL.track, width: 1.5, near: 0.0005, upto: 6500,
+      shown: () => show.names }, { data: new Float32Array(edge), colour: PAL.shore, width: 1.7, near: 0.0004,
       upto: 1e9, shown: () => true });
+    hues();
     view.edged = sources.some(q => /NIWA/.test(q[0]));
     $("sources").replaceChildren(...sources.map(([a, b]) => {
       const q = el("p");
@@ -829,6 +893,12 @@
     try { its = await wanted(); } catch (e) { sorry(e.message + " Then reload this page."); return; }
     $("place").textContent = its.title || "";
     folder = "/maps/3d/" + its.v + "/";
+    let about = {};
+    try { about = await get("about.json"); } catch (e) { console.warn(e); }
+    setWorld(about.world);
+    sites = about.places || [];
+    surveys = about.surveys || [];
+    site = Math.max(0, Math.min(sites.length - 1, kept.site | 0));
     try {
       view = new View($("gl"), folder + "t/", () => {
         labels.stale();
@@ -857,6 +927,11 @@
         if (how === "turn") follow.turn = false;
       }
     } });
+    if (SCENE.open) ctl.far = Math.max(16500, SCENE.side * 0.47);
+    // (how far the view may be taken: a ring round all that the map draws)
+    const ring = about.world && about.world.ring;
+    if (ring) ctl.edge = { x: ring[0] - SCENE.cx, y: ring[1] - SCENE.cy, r: ring[2] };
+    go();
     Places.attach({ api, labels, show, card, el, button, fill: (parts, close) => fill("mine", parts, close), shut, say, dirty,
       pick: p => { pick = p; }, depth, sure, closer, others: () => panel(false), look: q => {
         follow = null;

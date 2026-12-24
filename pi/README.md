@@ -21,8 +21,9 @@ the shack does it all beside your station's other programs: see
   go from the Pi and from the radio's own track log. The radio's GPS also
   sets the Pi's clock. The sea-floor map and the aerial photos made for the
   T-Deck go over the same map, once they're loaded from the T-Deck's card.
-  And the sea floor round Mayor Island (Tūhua) in 3D, on a page of its own,
-  with you on the water and how far down the bottom is with the tide now.
+  And the sea floor in 3D from Coromandel to Tauranga (Mayor Island, the
+  Aldermen, off Coromandel Harbour), on a page of its own, with you on the
+  water and how far down the bottom is with the tide now.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable. The radio shows it on
   Home and in Tools > Weather and, if you choose, sends it in your APRS
@@ -536,11 +537,31 @@ copies them to the radio or the T-Deck, whose own waypoints are separate.
 
 ### The 3D sea floor
 
-Under the GPS page's map, **3D sea floor** opens a page of its own: Mayor
-Island (Tūhua) and the sea floor round it, out to where LINZ's 2012 ship survey
-ends, from a depth every 2 m, in the dark colours of the sea-floor map.
+Under the GPS page's map, **3D sea floor** opens a page of its own (it is also
+at the bottom of the map's layer list). It is one map from Cape Colville to
+Tauranga, with three places surveyed in it:
 
-The map is 47 MB, so it doesn't come with an update of the Pi: the Pi fetches
+- **Mayor Island (Tūhua)** and the sea floor round it, out to where LINZ's 2012
+  ship survey ends: a depth every 2 m, and the island itself by laser.
+- **The Aldermen** and the sea between them and the coast: LINZ's Coromandel
+  survey of 2020, a depth every 2 m, 9 to 142 m deep, in three pieces (a wedge
+  between the coast and the islands, a block east of them, a small square among
+  them).
+- **Off Coromandel Harbour:** the fourth piece of that survey, on the other
+  side of the peninsula.
+
+Round them the land is a rough shape only (LINZ's 8 m height model), with the
+coast and the towns, so you can see where you are; the sea between the surveys
+is empty, because the map has no depths there. **Go to**, at the top of
+**Layers**, flies to each place, and the button that shows the whole view comes
+back to the one picked.
+
+Not in it yet: the high protection areas of 2025 round the Aldermen and Slipper
+Island (only Mayor Island's marine reserve is drawn: check DOC's maps before you
+fish there), and a tide of its own for the Coromandel coast (it is Tauranga's
+everywhere, which is an hour and more out off Coromandel Harbour).
+
+The map is 128 MB, so it doesn't come with an update of the Pi: the Pi fetches
 it by itself the first time it has the internet after one (Ethernet at home),
 and keeps it. After that the page needs no internet. Until then it says how far
 the fetch has got, and **Get it now** starts it. `journalctl -u tropo-fetch`
@@ -550,8 +571,8 @@ says what went wrong if it doesn't come.
   up or down together tilt it. Double-tap goes closer. On a computer: drag,
   the scroll wheel, the other mouse button to turn and tilt, or the arrow keys,
   **+** and **−**, **[** and **]**, Page Up and Page Down. The buttons on the
-  right zoom, show the whole island again, put north at the top, look straight
-  down (**2D**) and go to where you are.
+  right zoom, show the whole of the place picked again, put north at the top,
+  look straight down (**2D**) and go to where you are.
 - **A tap** says how deep it is there: on the chart, and now, with the tide.
   **Save as a point** keeps the spot as one of your points of interest.
 - **You:** with the radio on its cable and a position, the map goes to it and
@@ -574,6 +595,11 @@ says what went wrong if it doesn't come.
   fishing is allowed, the island's real colours and the water's surface.
   **Depth stretch** makes the sea floor look steeper than it is; every number
   stays true.
+- **Colours**, under the switches: **Dark** (black water and bright lines, as
+  the sea-floor map's dark colours), and two for reading it in full sun:
+  **Bright** (pale water and dark lines, as a paper chart) and **High contrast**
+  (white shallows, black lines a little bolder, black names). The phone keeps
+  the one you pick.
 
 The tide is worked out on the phone for any day, from LINZ's tides for
 Tauranga, moved to the open coast at Moturiki, the nearest place LINZ gives a

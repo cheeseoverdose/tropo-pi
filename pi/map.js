@@ -702,6 +702,12 @@ class TropoMap {
       b.appendChild(document.createElement("small")).textContent = what;
       this.menu.appendChild(b);
     }
+    // ... and under them the way to the 3D sea floor, which is a page of its own and not a layer of this map
+    const a = document.createElement("a");
+    a.href = "/3d"; a.className = "tm-3d";
+    a.appendChild(document.createElement("b")).textContent = "3D sea floor";
+    a.appendChild(document.createElement("small")).textContent = "Opens its own page";
+    this.menu.appendChild(a);
   }
   openLayers(open) { this.menu.hidden = !open; this.layer.setAttribute("aria-expanded", open ? "true" : "false"); }
   // What the Pi has of the T-Deck's maps (again: after one is loaded or removed): every map on the page shows the layer
