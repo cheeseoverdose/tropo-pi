@@ -555,6 +555,12 @@ the Bay of Plenty. These parts of it are surveyed:
   on them.
 - **The Bay of Plenty coast** from Waihi Beach past Tauranga to Maketū: LINZ's
   survey of 2024-25, a depth every 2 m, 2 to 63 m deep.
+- **Great Mercury Island (Ahuahu), its north-east side:** LINZ's laser depth
+  trial of May 2013, flown from a plane, a height every 2.5 m: the sea floor
+  out to about 1.5 km and 49 m deep, the shore that dries, the north-east half
+  of the island, and Green Island and Atiu (Middle Island). Good to about 0.5 m;
+  a laser can miss the very top of a rock. The rest of the island is the rough
+  shape still.
 - **North-east of the Mercury Islands:** LINZ's Auckland Explosives Dumping
   Ground survey of 2008, 60 to 1413 m deep, at 32 m here.
 
@@ -579,7 +585,7 @@ Island (only Mayor Island's marine reserve is drawn: check DOC's maps before you
 fish there), and a tide of its own for the Coromandel coast (it is Tauranga's
 everywhere, which is an hour and more out off Coromandel Harbour).
 
-The map is 223 MB, so it doesn't come with an update of the Pi: the Pi fetches
+The map is 236 MB, so it doesn't come with an update of the Pi: the Pi fetches
 it by itself the first time it has the internet after one (Ethernet at home),
 and keeps it. After that the page needs no internet. Until then it says how far
 the fetch has got, and **Get it now** starts it. `journalctl -u tropo-fetch`

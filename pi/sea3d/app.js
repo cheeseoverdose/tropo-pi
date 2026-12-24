@@ -185,7 +185,7 @@
   // --- What is where ----------------------------------------------------------------------------------------------
   const FROM = { 1: "Ship sonar, 2012: good to about 0.2 m", 2: "Laser from a plane, 2024: good to about 0.35 m",
     3: "Laser from a plane", 4: "A small gap in the survey, closed from its edges",
-    5: "No survey here: a guess between the ship and the shore", 6: "A coarse grid: an estimate, not a survey",
+    5: "No survey here: a guess between the surveyed depths and the shore", 6: "A coarse grid: an estimate, not a survey",
     7: "No height measured here: the outline is LINZ's, the height a guess", 8: "Lake",
     9: "A rough shape only, from a coarse height model" };
   // A map with more surveys than one says what each is and where (about.json: surveys, [west, south, east, north, words,
@@ -501,7 +501,7 @@
       return { big: "No depth", what: "nobody has measured here in these surveys", lines };
     }
     const guess = me.kind === KIND.GUESS, rough = me.kind === KIND.GRID, m = v => rough ? "about " + Math.round(v) : m1(v);
-    if (guess && !lines.warn) lines.warn = "No survey here: a guess between the ship and the shore";
+    if (guess && !lines.warn) lines.warn = "No survey here: a guess between the surveyed depths and the shore";
     // (over an estimate that is said even when the radio's position is rough too: it is the depth that can't be trusted)
     if (rough) {
       lines.warn = (lines.warn ? lines.warn + " " : "") +

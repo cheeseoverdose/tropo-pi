@@ -45,7 +45,7 @@ alone: carry a map and compass in the hills.
 ## The 3D sea floor's map
 
 `sea3d.json` is only a list: which map the 3D sea floor page (`pi/sea3d/`) draws, the commit of this repository it is
-in (on the `map-3d` branch, which holds nothing else), and every file's length and SHA-256. The map itself is 223 MB, so
+in (on the `map-3d` branch, which holds nothing else), and every file's length and SHA-256. The map itself is 236 MB, so
 the Pi fetches it once (`sea3d_store.py`), keeps it in `/var/lib/tropo-pi/maps/3d` and takes nothing that isn't on the
 list to the byte. What its files are, where they come from and their licenses are in that branch's own `README.md`:
 surveyed depths, heights, names and tides from Toitū Te Whenua LINZ and the marine reserve from the Department of
