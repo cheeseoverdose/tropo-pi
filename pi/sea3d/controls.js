@@ -158,6 +158,26 @@ class Controls {
       c.yaw = a.yaw + turn * k;
     }, done);
   }
+  // To a view of somewhere else on the map: up and away from here, over, and down on it, so that nothing rushes by however
+  // close the view is at either end (van Wijk and Nuij's path). As fly, where it isn't far
+  travel(to, done) {
+    const c = this.v.cam, a = { ...c }, dx = to.x - a.x, dy = to.y - a.y, d = Math.hypot(dx, dy), w = a.dist, W = to.dist;
+    if (d < 0.7 * Math.min(w, W)) {
+      this.fly(to, 900, done);
+      return;
+    }
+    const R = 2, r = Math.sqrt(R), bend = (b, q) => -Math.asinh((W * W - w * w + b * R * R * d * d) / (2 * q * R * d));
+    const r0 = bend(1, w), S = (bend(-1, W) - r0) / r, turn = Math.atan2(Math.sin(to.yaw - a.yaw), Math.cos(to.yaw - a.yaw));
+    this.go(this.calm() ? 1 : Math.max(900, Math.min(2600, 420 * S)), k => {
+      const s = r * S * k + r0, u = k < 1 ? w / (R * d) * (Math.cosh(r0) * Math.tanh(s) - Math.sinh(r0)) : 1;
+      c.x = a.x + dx * u;
+      c.y = a.y + dy * u;
+      c.dist = k < 1 ? w * Math.cosh(r0) / Math.cosh(s) : W;
+      c.z = a.z + (to.z - a.z) * k;
+      c.tilt = a.tilt + (to.tilt - a.tilt) * k;
+      c.yaw = a.yaw + turn * k;
+    }, done);
+  }
   zoom(by, x = this.v.middle[0], y = this.v.middle[1], ms = 260) {
     this.grip();
     const a = this.anchor(x, y), d = this.v.cam.dist;

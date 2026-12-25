@@ -80,7 +80,20 @@
   // A map of more than one place (about.json: places, each [name, a second name, east, north, how far off, facing, tilt])
   // and which of them the page is at: kept, so it opens where it was left
   let sites = [], site = 0;
+  // The wrecks that have names on the map, to go to as well: what is said of each, and from where it is looked at (how far
+  // off, facing which way, tilted how much). One that isn't here yet goes by what its name on the map says
+  const WRECKS = {
+    "Taioma wreck": ["Off Motiti Island", 260, 0.6, 0.95],
+    "Rena wreck": ["Astrolabe Reef", 1300, 0.4, 0.95],
+    "HMS Buffalo wreck": ["Whitianga, 1840", 2800, 3.9, 0.95],
+    "Manaia wreck": ["Slipper Island, 1926", 1200, 0.4, 0.95],
+  };
+  let sunk = [], wreck = null; // [{title, name, says, x, y, dist, yaw, tilt}], and the one gone to last, until a place is
   const start = () => {
+    if (wreck) {
+      const r = view.land.at(wreck.x + SCENE.cx, wreck.y + SCENE.cy), z = Math.max(-60, Math.min(0, r ? r.h : -10));
+      return { x: wreck.x, y: wreck.y, z, dist: wreck.dist, yaw: wreck.yaw, tilt: wreck.tilt };
+    }
     const p = sites[site];
     if (p) return { x: p[2] - SCENE.cx, y: p[3] - SCENE.cy, z: -60, dist: p[4], yaw: p[5], tilt: p[6] };
     return map.clientWidth < map.clientHeight ? { x: 150, y: -350, z: -60, dist: 13200, yaw: 0.42, tilt: 0.80 } :
@@ -698,25 +711,32 @@
     follow = null;
     marks();
     if (shows === "you") you();
-    ctl.fly(c, 900);
+    ctl.travel(c);
   }
-  // The places to go to, at the top of the Layers list: a tap flies there, and the whole-view button comes back to it
+  // The places to go to and the wrecks, at the top of the Layers list: a tap flies there, and the whole-view button comes
+  // back to it
   function go() {
-    $("go").hidden = sites.length < 2;
-    $("golist").replaceChildren(...sites.map((p, i) => {
+    const line = (name, says, here, f) => {
       const b = el("button", undefined, "line"), w = el("span");
-      w.append(el("b", p[0]), el("small", p[1] || ""));
+      w.append(el("b", name), el("small", says || ""));
       b.append(w);
-      b.setAttribute("aria-pressed", String(i === site));
+      b.setAttribute("aria-pressed", String(here));
       b.addEventListener("click", () => {
-        site = i;
+        f();
         keep();
         go();
         panel(false);
         whole();
       });
       return b;
-    }));
+    };
+    $("go").hidden = sites.length < 2;
+    $("golist").replaceChildren(...sites.map((p, i) => line(p[0], p[1], i === site && !wreck, () => {
+      site = i;
+      wreck = null;
+    })));
+    $("wreckhead").hidden = !sunk.length;
+    $("wrecklist").replaceChildren(...sunk.map(w => line(w.name, w.says, w === wreck, () => { wreck = w; })));
   }
   function wire() {
     $("all").addEventListener("click", () => whole());
@@ -893,6 +913,11 @@
         rank: 0, shown: () => show.reserve });
     }
     labels.names = all;
+    sunk = all.filter(n => / wreck$/.test(n.title || n.name)).map(n => {
+      const title = n.title || n.name, [says, dist, yaw, tilt] = WRECKS[title] || [n.second, 1200, 0.4, 0.95];
+      return { title, name: title.slice(0, -6), says, x: n.x, y: n.y, dist, yaw, tilt };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    go();
     tracks = walks;
     tracks.old = true;
     const edge = [], high = HIGH_WATER + 0.3;

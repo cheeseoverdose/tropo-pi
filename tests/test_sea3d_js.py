@@ -7,7 +7,8 @@
 # square read back as it was packed, with holes in it. track.js: where you've been as pieces of line, a day at a time, in
 # New Zealand's days; the days a browser keeps, and the Pi's own (the radio's track, the days of it on this map, a day
 # deleted). labels.js: a name slides along beside a button and never hops over it. controls.js: a map held by its far edge
-# goes at much the same pace as one held in the middle. Needs node; skipped without it.
+# goes at much the same pace as one held in the middle; the way to a place far off goes up, over and down on it. And
+# nothing over the map is solid (index.html says why). Needs node; skipped without it.
 #
 #   python3 -m unittest tests.test_sea3d_js
 
@@ -15,6 +16,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -290,6 +292,41 @@ console.log(JSON.stringify(out));
             self.assertLess(most, 3.2)
             self.assertLess(wide, 2.8)
             self.assertLess(jump, 0.25)                 # and nowhere does its pace leap
+
+    def test_the_way_to_a_wreck(self):
+        r = node(self.HEAD + r"""
+const out = [], views = { mayor: { x: 250, y: -350, z: -120, dist: 13200, yaw: 0.42, tilt: 0.85 }, taioma: { x: 15226, y: -40162, z: -50, dist: 260, yaw: 0.6, tilt: 0.95 },
+  buffalo: { x: -49393, y: 50596, z: 0, dist: 2800, yaw: 3.9, tilt: 0.95 }, near: { x: 15300, y: -40100, z: -50, dist: 300, yaw: 0.6, tilt: 0.95 }, all: { x: 0, y: 0, z: 0, dist: 430000, yaw: 0, tilt: 0.2 } };
+for (const [a, b] of [["mayor", "taioma"], ["taioma", "buffalo"], ["buffalo", "mayor"], ["taioma", "near"], ["taioma", "all"], ["all", "taioma"]]) {
+  const c = Object.create(Controls.prototype), to = views[b], from = views[a]; c.v = { cam: { ...from } }; c.calm = () => false;
+  let ms = 0, fast = 0, closer = 0, top = 0, first = null, was = { ...from };
+  c.go = (t, f) => { ms = t; const n = Math.round(t / 16.7); for (let i = 0; i <= n; i++) { const k = i / n; f(k < 0.5 ? 4 * k * k * k : 1 - Math.pow(2 - 2 * k, 3) / 2); const q = c.v.cam;
+    if (!first) first = Math.hypot(q.x - from.x, q.y - from.y) + Math.abs(q.dist - from.dist);
+    fast = Math.max(fast, Math.hypot(q.x - was.x, q.y - was.y) / Math.min(q.dist, was.dist)); closer = Math.max(closer, Math.abs(Math.log(q.dist / was.dist))); top = Math.max(top, q.dist); was = { ...q }; } };
+  c.travel(to); const q = c.v.cam, turn = Math.abs(Math.sin((q.yaw - to.yaw) / 2));
+  out.push({ way: a + " to " + b, ms, fast, closer, first, top, far: Math.hypot(to.x - from.x, to.y - from.y), off: Math.hypot(q.x - to.x, q.y - to.y, q.z - to.z, q.dist - to.dist, q.tilt - to.tilt) + turn });
+}
+console.log(JSON.stringify(out));
+""")
+        for q in r:
+            with self.subTest(q["way"]):
+                self.assertLess(q["first"], 0.01)       # it starts where the view is, and ends where it should
+                self.assertLess(q["off"], 1e-6)
+                self.assertLess(q["fast"], 0.2)         # and nothing on the screen rushes by
+                self.assertLess(q["closer"], 0.25)
+                self.assertTrue(900 <= q["ms"] <= 2600)
+        self.assertTrue(0.6 * r[0]["far"] < r[0]["top"] < 1.4 * r[0]["far"])    # from far enough off to see both ends of the way
+        self.assertLess(r[3]["top"], 301)                                       # but straight there where it isn't far
+
+    def test_nothing_solid_over_the_map(self):
+        with open(os.path.join(PI, "sea3d", "index.html"), encoding="utf-8") as f:
+            page = f.read()
+        glass = re.search(r"--glass:rgba\(([^)]*)\)", page).group(1)
+        self.assertLess(float(glass.split(",")[3]), 1)
+        for name in (r"\.sheet", r"#card\.top"):
+            rule = re.search(name + r" \{([^}]*)\}", page).group(1)
+            self.assertLess(float(re.search(r"background:rgba\(([^)]*)\)", rule).group(1).split(",")[3]), 1, name)
+        self.assertIn("::-webkit-scrollbar { width:10px; background:transparent; }", page)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not found")

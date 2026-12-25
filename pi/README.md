@@ -796,9 +796,9 @@ from older soundings): its depth lines are fewer and paler, and its cards say
 "About" and "an estimate, not a survey". Where the surveys of 2012, 2020 and 2024
 went it had been within 2 m half the time and within 7 m nine times in ten, and at
 worst 59 m out: it misses rocks and pinnacles nobody sounded. With the radio's
-GPS over it, your card warns that the depth under you is an estimate. **Go to**,
-at the top of **Layers**, flies to each place, and the button that shows the
-whole view comes back to the one picked.
+GPS over it, your card warns that the depth under you is an estimate. **Go to**
+and **Wrecks**, at the top of **Layers**, fly to each place and each wreck, and
+the button that shows the whole view comes back to the one picked.
 
 **Further out**, north-east of the Mercury Islands and east of Great Barrier,
 neither grid has depths. There the map has what research ships' sonar has seen
@@ -816,10 +816,12 @@ the 2020 survey has it.
 
 **Round Motiti**, Tokoroa Shoal, Motunau Patch (Muatai) and Keel Rock have their
 names where the 2012 survey found their tops. (Keel Rock is on the only rock there
-within a metre of the surface: very likely right, but not proven.) Three **wrecks**
-are marked. The survey shows the Taioma on the bottom off Motiti, 17.8 m down at
-her top. The Rena on Astrolabe Reef and HMS Buffalo off Whitianga are at published
-positions: no survey here shows either.
+within a metre of the surface: very likely right, but not proven.)
+
+Four **wrecks** are marked. The survey shows the Taioma on the bottom off Motiti,
+17.8 m down at her top. The Rena on Astrolabe Reef and HMS Buffalo off Whitianga
+are at published positions, and the Manaia at Slipper Island is only about where
+she lies: no survey here shows any of the three.
 
 NIWA's grids are free to use but not open the way LINZ's data is: not for
 navigation, not for commercial use, and passed on only under NIWA's own licence

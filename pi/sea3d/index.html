@@ -60,8 +60,14 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
 #open::after, #mineon::after { content:""; width:7px; height:7px; margin:-4px 1px 0 2px; border:solid var(--dim);
   border-width:0 2px 2px 0; transform:rotate(45deg); }
 #minen { font-weight:500; color:var(--dim2); }
-.sheet { width:100%; background:#0d1419; overflow:auto; overscroll-behavior:contain; border-radius:14px;
+/* Nothing solid may lie over the map, scrollbars included. Seen on a Windows PC: under a solid list the browser leaves part of the
+   3D picture undrawn, but the wrong part (as far up from the bottom as the list is down from the top), and what is written over
+   that part leaves trails. So the lists are a shade short of solid */
+.sheet { width:100%; background:rgba(13,20,25,.97); overflow:auto; overscroll-behavior:contain; border-radius:14px;
   padding:6px 14px 12px; box-shadow:0 8px 24px rgba(0,0,0,.5); font-size:15px; -webkit-user-select:text; user-select:text; }
+main ::-webkit-scrollbar { width:10px; background:transparent; } main ::-webkit-scrollbar-corner { background:transparent; }
+main ::-webkit-scrollbar-thumb { background:rgba(150,170,180,.35); border:2px solid transparent; background-clip:padding-box;
+  border-radius:5px; }
 .sheet h2 { font-size:14px; margin:14px 0 6px; color:var(--dim2); font-weight:600; }
 .sheet p { margin:6px 0; color:var(--dim2); font-size:14px; line-height:1.45; }
 .sw { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; cursor:pointer; }
@@ -85,7 +91,8 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
   text-align:left; font-weight:400; } .line + .line { border-top:1px solid var(--line); }
 .line b, .line small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .line small { font-size:13px; color:var(--dim2); }
-#go h2 { margin-top:2px; } #golist .line { min-height:46px; } #golist .line[aria-pressed="true"] b { color:var(--accent); }
+#go h2 { margin-top:2px; } #go #wreckhead { margin-top:14px; } .places .line { min-height:46px; }
+.places .line[aria-pressed="true"] b { color:var(--accent); }
 #go { margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
 .mine { display:flex; align-items:center; gap:10px; overflow-wrap:anywhere; }
 #card .what { margin-top:4px; } #card .note { color:var(--fg); white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -98,7 +105,7 @@ main { position:relative; flex:1; min-height:0; overflow:hidden; -webkit-user-se
 #card { position:absolute; left:calc(var(--l) + 10px); bottom:calc(var(--b) + 30px);
   width:min(400px, calc(100% - 20px - var(--l) - var(--r))); max-height:calc(100% - 44px - var(--b)); overflow:auto;
   overscroll-behavior:contain; border-radius:16px; padding:10px 12px 12px 14px; box-shadow:0 8px 24px rgba(0,0,0,.45); }
-#card.top { z-index:2; top:10px; bottom:auto; background:#0d1419; }      /* typed in: clear of a phone's keyboard */
+#card.top { z-index:2; top:10px; bottom:auto; background:rgba(13,20,25,.97); }      /* typed in: clear of a phone's keyboard */
 #card h2 { margin:2px 44px 2px 0; font-size:16px; }
 #card .big { display:flex; align-items:baseline; flex-wrap:wrap; gap:0 9px; margin-right:40px; }
 #card .big b { font-size:30px; line-height:1.15; white-space:nowrap; font-variant-numeric:tabular-nums; }
@@ -134,8 +141,8 @@ body.light #foot { color:#0e225e; text-shadow:0 0 3px #fff, 0 0 2px #fff; } body
   #side > .sheet { position:fixed; left:calc(var(--l) + 10px); right:calc(var(--r) + 10px); bottom:calc(var(--b) + 10px); width:auto;
     max-height:calc(var(--tall, 80vh) / 2); }
   #side:has(.sheet:not([hidden])) ~ #foot { visibility:hidden; }
-  #golist { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:18px; }
-  #golist .line:nth-child(2) { border-top:0; } #golist .line:last-child:nth-child(odd) { grid-column:1 / -1; }
+  .places { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:18px; }
+  .places .line:nth-child(2) { border-top:0; } .places .line:last-child:nth-child(odd) { grid-column:1 / -1; }
 }
 @media (max-height:480px) { /* a phone held sideways */
   #btns { gap:5px; } #btns button { width:40px; height:40px; min-height:40px; } #card { width:min(340px, calc(100% - 90px)); }
@@ -158,7 +165,8 @@ body.light #foot { color:#0e225e; text-shadow:0 0 3px #fff, 0 0 2px #fff; } body
       <path d="M12 21.5s-6.5-6.6-6.5-11.6a6.5 6.5 0 1113 0c0 5-6.5 11.6-6.5 11.6z"/><circle cx="12" cy="9.8" r="2.2"/>
       </svg>My points <span id="minen" hidden></span></button>
     <div id="panel" class="glass sheet" hidden>
-      <div id="go" hidden><h2>Go to</h2><div id="golist"></div></div>
+      <div id="go" hidden><h2>Go to</h2><div id="golist" class="places"></div>
+        <h2 id="wreckhead" hidden>Wrecks</h2><div id="wrecklist" class="places"></div></div>
       <label class="rng" for="stretch"><span>Depth stretch <output id="stretchv">2×</output></span>
         <input type="range" id="stretch" min="1" max="5" step="0.5" value="2"></label>
       <label class="sw" for="s-bed">Seabed colours<input type="checkbox" id="s-bed" checked></label>
