@@ -12,7 +12,7 @@
 #   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
 #             (radio_link.py, gps_store.py): each day's walk, GPX files to download; the sea floor and the aerial
 #             photos under its map (map_packs.py), and the points of interest you put on it yourself (places_store.py);
-#             and, on a page of its own, the 3D sea floor from Coromandel to Tauranga with you on it (sea3d/, sea3d_store.py)
+#             and, on a page of its own, the 3D sea floor from Coromandel to White Island with you on it (sea3d/, sea3d_store.py)
 #   More      NZART's repeater maps and band plan; packet radio (a terminal for BBSs, nodes and other stations, your
 #             own mailbox others connect to, the unproto chat, the stations heard and the monitor, the radio as a KISS
 #             TNC); the weather station (the Kestrel bridge: what the DROP reads, start and stop it); the radio's

@@ -2,8 +2,8 @@
 // for one: run as a worker, two of them. A square's file is a grey PNG three squares high: the high bytes of its
 // heights, their low bytes, then what each cell is. A height is kept as what is left when it's guessed from the three
 // beside it. What the picture needs of a square is worked out here once, not for every dot of every picture: its depths
-// evened out for the lines, which way each cell leans for the light, and how few triangles each part can do with. An
-// old browser, whose worker can't unpack a PNG, has the page load this as a script and read them itself.
+// evened out for the lines, which way each cell leans for the light, and how few triangles each part can do with. An old
+// browser, whose worker can't unpack a PNG, has the page load this as a script and read them itself.
 "use strict";
 const SquareReader = (() => {
   const CELLS = 512, EDGE = 6, S = CELLS + 1 + 2 * EDGE, NONE = 65535; // as in terrain.js
@@ -48,9 +48,10 @@ const SquareReader = (() => {
 
   // The heights the lines are drawn through: the survey's noise taken off (a mean over about six cells each way), but
   // none moved by more than the survey itself may be out: 0.1 m in the shallows and 0.2 m deeper down, and more only
-  // where a cell stands for a big piece of ground
-  function even(h, level, step, zero) {
-    const n = S * S, lim = [0, 0, 0.2, 0.35, 0.6, 1, 2, 4, 8, 16][level];
+  // where a cell stands for a big piece of ground. An estimate (kinds 6 and 11) and ships' sonar on a coarse grid (10) may be out by
+  // a hundredth of the depth and more, and their noise makes a tangle of the lines: they may move by that much
+  function even(h, k, level, step, zero) {
+    const n = S * S, lim = [0, 0, 0.2, 0.35, 0.6, 1, 2, 4, 8, 16, 32][level];
     const a = new Float32Array(n), w = new Float32Array(n), b = new Float32Array(n), v = new Float32Array(n);
     for (let i = 0; i < n; i++) if (h[i] !== NONE) { a[i] = h[i]; w[i] = 1; }
     // five cells in a row added up, along each row or down each column
@@ -66,19 +67,25 @@ const SquareReader = (() => {
         }
       }
     };
-    for (let r = 0; r < 3; r++) {
-      pass(a, b, 1, S);
-      pass(b, a, S, 1);
-      pass(w, v, 1, S);
-      pass(v, w, S, 1);
+    const round = () => { pass(a, b, 1, S); pass(b, a, S, 1); pass(w, v, 1, S); pass(v, w, S, 1); };
+    for (let r = 0; r < 3; r++) round();
+    // (the shipping lane's old sonar, kind 254, is good to a metre and a half in the shallows and rougher the deeper it is: past 100 m down it is
+    // evened over twice as far, all the way by 300 m)
+    let near = null;
+    if (k.includes(254)) {
+      near = new Float32Array(n);
+      for (let i = 0; i < n; i++) near[i] = a[i] / w[i];
+      for (let r = 0; r < 7; r++) round();
     }
     const out = new Uint16Array(n);
     for (let i = 0; i < n; i++) {
       const d = h[i];
       if (d === NONE) { out[i] = d; continue; }
-      const deep = zero - d * step, most = lim || Math.min(0.2, 0.1 + Math.max(0, deep - 30) * 0.0015);
-      const m = a[i] / w[i] - d, k = most / step;
-      out[i] = Math.round(d + (m > k ? k : m < -k ? -k : m));
+      const deep = zero - d * step, rough = k[i] === 6 || k[i] === 10 || k[i] === 11 ? 0.5 + Math.max(0, deep) * 0.01 : k[i] === 254 ? 0.2 + Math.max(0, deep) * 0.008 : 0;
+      const most = Math.max(rough, lim || Math.min(0.2, 0.1 + Math.max(0, deep - 30) * 0.0015));
+      const t = near ? k[i] === 254 ? Math.min(1, Math.max(0, (deep - 100) / 200)) : 0 : 1;
+      const m = (near ? near[i] * (1 - t) + a[i] / w[i] * t : a[i] / w[i]) - d, q = most / step;
+      out[i] = Math.round(d + (m > q ? q : m < -q ? -q : m));
     }
     return out;
   }
@@ -92,7 +99,7 @@ const SquareReader = (() => {
     for (let y = 0; y < S; y++) {
       const n = y ? -S : 0, s = y < S - 1 ? S : 0;
       for (let x = 0, i = y * S; x < S; x++, i++) {
-        out[4 * i + 3] = k[i] >= 16 ? k[i] - 16 : 0;
+        out[4 * i + 3] = k[i] >= 16 && k[i] < 254 ? k[i] - 16 : 0;
         const c = h[i];
         if (c === NONE) continue;
         const w = x ? -1 : 0, e = x < S - 1 ? 1 : 0, at = j => h[j] === NONE ? c : h[j];
@@ -110,8 +117,8 @@ const SquareReader = (() => {
     return out;
   }
 
-  // For each sixteenth of a square: its lowest and highest, whether it has holes, and how far (in heights) a mesh of
-  // 64, 32, 16 and 8 to a side strays from it, so that each is drawn with no more triangles than it shows (view.js)
+  // For each sixteenth of a square: its lowest and highest, whether it has holes, and how far (in heights) a mesh of 64,
+  // 32, 16 and 8 to a side strays from it, so that each is drawn with no more triangles than it shows (view.js)
   function parts(h, v) {
     const mm = new Uint16Array(32), holes = new Uint8Array(16), off = new Float32Array(64), side = CELLS / 4;
     for (let q = 0; q < 16; q++) {
@@ -175,7 +182,7 @@ const SquareReader = (() => {
         h[i] = (y ? h[i - S] : 0) + run;
       }
     }
-    const v = even(h, level, step, zero);
+    const v = even(h, k, level, step, zero);
     return { h, k, even: v, lean: leans(h, k, level, step), ...parts(h, v) };
   }
   return { bytes, heights };

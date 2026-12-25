@@ -54,7 +54,7 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
 - **Maps**: the radio's GPS copy (tracks, waypoints, courses) on the radio's
   own topographic map of the North Island, offline, as GPX files too; the
   T-Deck's sea-floor map and aerial photos over it, loaded from the T-Deck's
-  card; the sea floor in 3D from Coromandel to Tauranga, with you on the water where
+  card; the sea floor in 3D from Coromandel to White Island, with you on the water where
   the radio's GPS says and how deep it is under you; NZART's repeater maps and
   2 m / 70 cm band plan kept for the field.
 - **Voice memos**: a recording from your phone sent over the radio, as packet

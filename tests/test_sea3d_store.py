@@ -287,20 +287,21 @@ class TestList(Case):
         """maps/sea3d.json, which comes with the Pi"""
         m = store.wanted(os.path.join(store.HERE, "maps", "sea3d.json"))
         self.assertEqual((m["title"], m["repo"], m["folder"]),
-                         ("Coromandel to Tauranga", store.pi_update.REPO, "coromandel-to-tauranga"))
+                         ("Coromandel to White Island", store.pi_update.REPO, "coromandel-to-tauranga"))
         for n in ("about", "names", "pinnacles", "reserve", "shore", "sources", "spots", "tides", "tiles", "tracks"):
             self.assertIn(n + ".json", m["files"])
-        # the one square that is all of it, Mayor Island's own 32 m square where it lies in the bigger map, and a 2 m
-        # square of the Coromandel survey, whose column has three digits
-        for n in ("t/9_0_0.png", "t/5_9_6.png", "t/1_135_125.png"):
+        # the one square that is all of it, Mayor Island's own 32 m square where it lies in the bigger map, a 2 m
+        # square of the Coromandel survey, whose column has three digits, and one on White Island; one off Motiti, and one of the
+        # shipping lane's at 16 m
+        for n in ("t/10_0_0.png", "t/5_9_6.png", "t/1_135_125.png", "t/1_231_78.png", "t/1_165_66.png", "t/4_19_15.png"):
             self.assertIn(n, m["files"])
         self.assertLess(m["bytes"], store.MAP_MAX)
 
     def test_names_of_a_bigger_map(self):
-        """Squares of ten levels, with columns and rows up to three digits; nothing else"""
-        for n in ("t/9_0_0.png", "t/0_511_511.png", "t/1_135_139.png", "about.json"):
+        """Squares of eleven levels, with columns and rows up to three digits; nothing else"""
+        for n in ("t/9_0_0.png", "t/10_0_0.png", "t/0_511_511.png", "t/1_135_139.png", "about.json"):
             self.assertTrue(store.NAME.match(n), n)
-        for n in ("t/10_0_0.png", "t/1_1350_1.png", "t/1_-1_1.png", "t/a_1_1.png", "t/1_1_1.jpg", "u/1_1_1.png", "About.json"):
+        for n in ("t/100_0_0.png", "t/1_1350_1.png", "t/1_-1_1.png", "t/a_1_1.png", "t/1_1_1.jpg", "u/1_1_1.png", "About.json"):
             self.assertFalse(store.NAME.match(n), n)
 
 

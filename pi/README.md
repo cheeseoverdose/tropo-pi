@@ -21,7 +21,7 @@ the shack does it all beside your station's other programs: see
   go from the Pi and from the radio's own track log. The radio's GPS also
   sets the Pi's clock. The sea-floor map and the aerial photos made for the
   T-Deck go over the same map, once they're loaded from the T-Deck's card.
-  And the sea floor in 3D from Coromandel to Tauranga (Mayor Island, the
+  And the sea floor in 3D from Coromandel to White Island (Mayor Island, the
   Aldermen, the Tauranga coast, off Coromandel Harbour, and an estimate of
   the sea between them), on a page of its own, with you on the
   water and how far down the bottom is with the tide now.
@@ -539,8 +539,8 @@ copies them to the radio or the T-Deck, whose own waypoints are separate.
 ### The 3D sea floor
 
 Under the GPS page's map, **3D sea floor** opens a page of its own (it is also
-at the bottom of the map's layer list). It is one map from the Hauraki Gulf to
-the Bay of Plenty. These parts of it are surveyed:
+at the bottom of the map's layer list). It is one map, from the Hauraki Gulf to
+White Island and well out to sea. These parts of it are surveyed:
 
 - **Mayor Island (Tūhua)** and the sea floor round it, out to where LINZ's 2012
   ship survey ends: a depth every 2 m, and the island itself by laser.
@@ -550,31 +550,47 @@ the Bay of Plenty. These parts of it are surveyed:
   them).
 - **Off Coromandel Harbour:** the fourth piece of that survey, on the other
   side of the peninsula.
-- **The Aldermen themselves:** the islands and their rocks by laser (LINZ's 1 m
-  model), as they are. The laser file has no tree heights, so no bush is drawn
-  on them.
+- **The islands themselves:** the Aldermen, Great Mercury, Red Mercury and the
+  smaller Mercury Islands, Cuvier, Slipper, Shoe and Castle Islands and a strip
+  of coast by Opoutere (LINZ's laser survey of 2021), and White Island, Motiti
+  and Motunau (Plate Island; its survey of 2019 to 2022), as they are. The files
+  have no tree heights, so no bush is drawn on them but White Island: its bare
+  ash, its crater's floor and lake, and its bush were traced from photos taken
+  from the air (the height of that bush is a guess).
 - **The Bay of Plenty coast** from Waihi Beach past Tauranga to Maketū: LINZ's
   survey of 2024-25, a depth every 2 m, 2 to 63 m deep.
-- **Great Mercury Island (Ahuahu), its north-east side:** LINZ's laser depth
-  trial of May 2013, flown from a plane, a height every 2.5 m: the sea floor
-  out to about 1.5 km and 49 m deep, the shore that dries, the north-east half
-  of the island, and Green Island and Atiu (Middle Island). Good to about 0.5 m;
-  a laser can miss the very top of a rock. The rest of the island is the rough
-  shape still.
+- **Motiti, Schooner Rocks and Motunau:** the rest of the 2012 survey, a depth
+  every 2 m, down to 93 m: right round Motiti up to the rocks, Okaparu Reef and
+  Brewis Shoal, and the reef on each side of Motunau. Astrolabe Reef isn't in it.
+- **The shipping lane:** LINZ's surveys of 1999 to 2004, a depth every 20 m,
+  2,379 square km from off Colville and the Mercury Islands down both sides of
+  Mayor Island to Tauranga, 13 to 805 m deep, with the field of cones east of
+  Mayor Island. Good to about 1.7 m, so its cards say whole metres.
+- **The sea floor north-east of Great Mercury Island (Ahuahu):** LINZ's laser
+  depth trial of May 2013, flown from a plane, a height every 2.5 m: out to
+  about 1.5 km and 49 m deep, with the shore that dries, round Green Island and
+  Atiu (Middle Island) too. Good to about 0.5 m; a laser can miss the very top
+  of a rock.
 - **North-east of the Mercury Islands:** LINZ's Auckland Explosives Dumping
   Ground survey of 2008, 60 to 1413 m deep, at 32 m here.
 
 Round them the land is a rough shape only, with the coast and the towns, so you
 can see where you are. **The sea between the surveys is an estimate**, from
 NIWA's Bay of Plenty and Hauraki Gulf grids (a depth every 25 m and 20 m, made
-from older soundings): its depth lines are broken, and its cards say "About"
-and "an estimate, not a survey". Where the surveys of 2020 and 2024 later went
-it had been within 2 m half the time and within 6 m nine times in ten, and at
-worst 51 m out: it misses rocks and pinnacles nobody sounded. With the radio's
-GPS over it, your card warns that the depth under you is an estimate. North-east
-of the Mercury Islands, past the 2008 survey, neither grid has depths and the
-sea is left empty. **Go to**, at the top of **Layers**, flies to each place,
-and the button that shows the whole view comes back to the one picked.
+from older soundings): its depth lines are fewer and paler, and its cards say
+"About" and "an estimate, not a survey". Where the surveys of 2012, 2020 and 2024
+went it had been within 2 m half the time and within 7 m nine times in ten, and at
+worst 59 m out: it misses rocks and pinnacles nobody sounded. With the radio's
+GPS over it, your card warns that the depth under you is an estimate. **Go to**,
+at the top of **Layers**, flies to each place, and the button that shows the
+whole view comes back to the one picked.
+
+**Further out**, north-east of the Mercury Islands and east of Great Barrier,
+neither grid has depths. There the map has what research ships' sonar has seen
+on its way through (a depth every 60 to 120 m), and between the ships' tracks
+the world's ocean grid, a depth every 450 m: a rough estimate, in which a
+seamount can be hundreds of metres out. North of 35°54′ S it is no more than a
+smooth guess between the tracks. A tap says which it is.
 
 **The Aldermen's reefs and dive spots** (McGregor's Reef, Jim's Pin, Stingray
 Rock and 42 more) are names read off a hand-drawn dive map: good to 30 m or so,
@@ -583,16 +599,25 @@ says "dive map" is that map's. No ship has surveyed there, so the sea floor draw
 under it is an estimate and can be far from it. Len's Reef (9.3 m) is different:
 the 2020 survey has it.
 
+**Round Motiti**, Tokoroa Shoal, Motunau Patch (Muatai) and Keel Rock have their
+names where the 2012 survey found their tops. (Keel Rock is on the only rock there
+within a metre of the surface: very likely right, but not proven.) Three **wrecks**
+are marked. The survey shows the Taioma on the bottom off Motiti, 17.8 m down at
+her top. The Rena on Astrolabe Reef and HMS Buffalo off Whitianga are at published
+positions: no survey here shows either.
+
 NIWA's grids are free to use but not open the way LINZ's data is: not for
 navigation, not for commercial use, and passed on only under NIWA's own licence
 (the map branch's `README.md` has the terms).
 
 Not in it yet: the high protection areas of 2025 round the Aldermen and Slipper
-Island (only Mayor Island's marine reserve is drawn: check DOC's maps before you
-fish there), and a tide of its own for the Coromandel coast (it is Tauranga's
-everywhere, which is an hour and more out off Coromandel Harbour).
+Island, and the Motiti Protection Area, where nothing may be taken (Astrolabe
+Reef, Schooner Rocks, Motunau and the reefs by them). Only Mayor Island's marine
+reserve is drawn: check DOC's and the regional council's maps before you fish.
+Nor has the Coromandel coast a tide of its own: it is Tauranga's everywhere,
+which is an hour and more out off Coromandel Harbour.
 
-The map is 236 MB, so it doesn't come with an update of the Pi: the Pi fetches
+The map is 273 MB, so it doesn't come with an update of the Pi: the Pi fetches
 it by itself the first time it has the internet after one (Ethernet at home),
 and keeps it. After that the page needs no internet. Until then it says how far
 the fetch has got, and **Get it now** starts it. `journalctl -u tropo-fetch`
@@ -639,7 +664,8 @@ says what went wrong if it doesn't come.
   reserve where no fishing is allowed, the island's real colours and the
   water's surface.
   **Depth stretch** makes the sea floor look steeper than it is; every number
-  stays true.
+  stays true. On a phone held upright **Layers** and **My points** open along
+  the bottom, and what you were looking at moves up clear of them.
 - **Colours**, under the switches: **Dark** (black water and bright lines, as
   the sea-floor map's dark colours), and two for reading it in full sun:
   **Bright** (pale water and dark lines, as a paper chart) and **High contrast**
@@ -655,8 +681,9 @@ moves and sharpens when it stops.
 It is **not for navigation**. The ship's depths are good to about 0.2 m, but a
 strip along the shore (0.48 km²) was never measured: the map draws a guess there,
 with broken lines, and says so. Among the pinnacles only Tūhua Reef, Two Fathom
-Reef and Len's Reef are published names; round Mayor Island the others are
-called after the nearest named place, and elsewhere they have only their depths.
+Reef, Len's Reef and those round Motiti have published names; round Mayor Island
+the others are called after the nearest named place, and elsewhere they have only
+their depths.
 Where it all comes from is in [maps/README.md](maps/README.md).
 
 ## APRS

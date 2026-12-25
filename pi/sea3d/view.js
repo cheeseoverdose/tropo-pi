@@ -148,6 +148,8 @@ class View {
     this.m = M4.mul(M4.lens(this.tx, this.ty, near, Math.max(c.dist + 45000, c.dist * 2.4), this.lift), v);
   }
   get middle() { return [this.w / 2, this.h / 2 * (1 - this.lift)]; }
+  // How far off, in metres, the ground has faded by two thirds
+  get far() { return Math.max(26000, this.cam.dist * 2.6); }
   // A place in the scene to the screen: [x, y, how far in front]
   project(x, y, z) {
     const m = this.m, w = m[3] * x + m[7] * y + m[11] * z + m[15];
@@ -194,9 +196,9 @@ class View {
     }
     return null;
   }
-  // Whether a place can be seen, or there is ground in the way
-  seen(x, y, z) {
-    const e = this.eye, d = [x - e[0], y - e[1], z - e[2]], slack = Math.hypot(...d) * 0.004;
+  // Whether a place can be seen, or there is ground in the way (ease: how lightly that is taken, for what shows already)
+  seen(x, y, z, ease = 1) {
+    const e = this.eye, d = [x - e[0], y - e[1], z - e[2]], slack = Math.hypot(...d) * 0.004 * ease;
     for (let i = 1; i < 26; i++) {
       const t = 1 - Math.pow(i / 26, 1.7), g = this.groundAt(e[0] + d[0] * t, e[1] + d[1] * t, 3);
       if (g !== null && g > e[2] + d[2] * t + slack) return false;
@@ -225,7 +227,7 @@ class View {
     // the quarter of a place nearest the eye: 1 for its east, 2 for its south
     const first = (x, y) => (e[0] > x ? 1 : 0) + (e[1] < y ? 2 : 0);
     const patch = (t, col, row) => {
-      const p = row * 4 + col, lo = t.mm[2 * p], hi = t.mm[2 * p + 1], s = t.side / 4, u = STEP[t.l], o = OFFSET[t.l];
+      const p = row * 4 + col, lo = t.mm[2 * p], hi = t.mm[2 * p + 1], s = t.side / 4, u = t.step, o = t.zero;
       if (lo > hi) return;
       const a = t.x - SCENE.cx + col * s, b = t.y + t.side - SCENE.cy - (row + 1) * s;
       const low = lo * u - o, high = hi * u - o;
@@ -280,7 +282,7 @@ class View {
     gl.uniform3fv(u.uEye, this.eye);
     gl.uniform1f(u.uDpr, this.dpr);
     gl.uniform1f(u.uPx, this.ty * 2 / (this.h * this.dpr));
-    gl.uniform1f(u.uFar, Math.max(26000, this.cam.dist * 2.6));
+    gl.uniform1f(u.uFar, this.far);
     gl.uniform1f(u.uDim, Math.max(this.cam.dist * 2.6, Math.min(26000, this.cam.dist * PAL.dim)));
     gl.uniform1f(u.uLw, this.dpr * PAL.bold);
     gl.uniform1f(u.uRealGain, PAL.real);
@@ -331,7 +333,7 @@ class View {
         }
         on = p;
         gl.uniform4f(u.uAt, t.x - SCENE.cx, t.y + t.side - SCENE.cy, t.cell, p.lo);
-        gl.uniform4f(u.uZ, STEP[t.l], OFFSET[t.l], Z, p.skirt);
+        gl.uniform4f(u.uZ, t.step, t.zero, Z, p.skirt);
         gl.uniform2i(u.uFrom, EDGE + p.col * 128, EDGE + p.row * 128);
         gl.uniform1i(u.uStride, 128 / p.n);
         const mesh = this.patch[p.n];
@@ -383,6 +385,7 @@ class View {
     gl.useProgram(this.thin.p);
     gl.uniformMatrix4fv(u.uM, false, this.m);
     gl.uniform2f(u.uScreen, this.cv.width / 2, this.cv.height / 2);
+    gl.uniform4f(u.uEye, ...this.eye, this.far);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);

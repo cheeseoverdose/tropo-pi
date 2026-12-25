@@ -10,7 +10,8 @@
 const SCENE = { x: 425984, y: 5865472, side: 16384, cx: 433900, cy: 5873000 };
 const CELLS = 512, EDGE = 6, SIDE = CELLS + 1 + 2 * EDGE, NONE = 65535;
 let LEVELS = 6; // how many sizes of cell there are: 1 m to 32 m, unless the map says otherwise
-// A height is n * STEP - OFFSET, by level
+// A height is n * STEP - OFFSET, by level; but a square that goes deeper or higher than its level's numbers reach counts as the 32 m
+// ones do (Terrain.index), as the sea does by White Island
 let STEP = [0.01, 0.01, 0.01, 0.02, 0.02, 0.02], OFFSET = [299, 299, 299, 600, 600, 600];
 // A map of more than Mayor Island's own 16 km says where it lies, how big it is and how its coarser squares count their
 // heights (about.json: world), before anything is made. top: its highest ground; open: it has sea nobody has sounded, and
@@ -22,7 +23,12 @@ function setWorld(w) {
   STEP = w.step;
   OFFSET = w.offset;
 }
-const KIND = { SHIP: 1, LASER: 2, LAND: 3, CLOSED: 4, GUESS: 5, GRID: 6, ISLET: 7, LAKE: 8, ROUGH: 9 };
+const KIND = { SHIP: 1, LASER: 2, LAND: 3, CLOSED: 4, GUESS: 5, GRID: 6, ISLET: 7, LAKE: 8, ROUGH: 9, SWATH: 10, OCEAN: 11, LANE: 254 };
+// What a cell is, whatever covers it: White Island has kinds of its own for bare ash (12), the crater's floor (13), pale ground (14) and the crater's lake (15)
+// ... and ship sonar with a depth every 20 m is a kind of its own (254, LANE), past the highest bush
+const plainKind = k => k === KIND.LANE ? k : k === 15 ? KIND.LAKE : k >= 12 ? KIND.LAND : k;
+const inMetres = k => k === KIND.SWATH || k === KIND.LANE; // ships' sonar that is good to a metre or two: told in whole metres
+const estimated = k => k === KIND.GRID || k === KIND.OCEAN; // run in between old soundings, not a survey: told in whole metres, its lines broken
 
 // Has the squares' files read: by two workers, or on the page itself in a browser too old for that
 class Reader {
@@ -47,8 +53,7 @@ class Reader {
     };
     return w;
   }
-  async read(buf, level) {
-    const step = STEP[level], zero = OFFSET[level];
+  async read(buf, { l: level, step, zero }) {
     if (this.old) {
       const im = await createImageBitmap(new Blob([buf], { type: "image/png" })), c = document.createElement("canvas");
       c.width = im.width;
@@ -94,7 +99,8 @@ class Terrain {
     for (const [l, i, j, lo, hi] of rows) {
       const cell = 1 << l, side = CELLS * cell, key = l + "_" + i + "_" + j;
       const x = SCENE.x + i * side, y = SCENE.y + j * side;
-      const t = { key, l, i, j, cell, side, x, y, lo, hi, h: null, k: null, used: 0, wide: SCENE.side / side };
+      const own = lo >= -OFFSET[l] && hi <= 65534 * STEP[l] - OFFSET[l] ? l : 5, step = STEP[own], zero = OFFSET[own];
+      const t = { key, l, i, j, cell, side, x, y, lo, hi, step, zero, h: null, k: null, used: 0, wide: SCENE.side / side };
       this.tiles.push(t);
       this.grid[l][j * t.wide + i] = t;
     }
@@ -134,7 +140,7 @@ class Terrain {
         if (!r.ok) throw new Error(t.key + ": " + r.status);
         const buf = await r.arrayBuffer();
         clearTimeout(late);
-        Object.assign(t, await this.reader.read(buf, t.l));
+        Object.assign(t, await this.reader.read(buf, t));
         t.tries = 0;
         this.got++;
         this.failed = 0;
@@ -207,15 +213,15 @@ class Terrain {
           if (t.h[q] !== NONE && w >= most) [near, most] = [q, w];
         }
         if (near < 0) continue;
-        return { h: t.h[near] * STEP[l] - OFFSET[l], ...this.kindOf(t.k[near]), cell: t.cell };
+        return { h: t.h[near] * t.step - t.zero, ...this.kindOf(t.k[near]), cell: t.cell };
       }
-      const h = ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) * STEP[l] - OFFSET[l];
+      const h = ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) * t.step - t.zero;
       return { h, ...this.kindOf(t.k[Math.round(fy) * SIDE + Math.round(fx)]), cell: t.cell };
     }
     return null;
   }
   // On land the kind has the height of the bush in it as well: 16, and a fifth of a metre a step
-  kindOf(k) { return k >= 16 ? { kind: KIND.LAND, bush: (k - 16) * 0.2 } : { kind: k, bush: 0 }; }
+  kindOf(k) { return { kind: plainKind(k), bush: k >= 16 && k !== KIND.LANE ? (k - 16) * 0.2 : 0 }; }
   // The same once the finest square there is has come
   async sure(x, y) {
     for (let l = 0; l < LEVELS; l++) {

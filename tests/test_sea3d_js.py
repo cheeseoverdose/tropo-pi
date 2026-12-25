@@ -6,7 +6,8 @@
 # that lies still, one that loses its position, the page put away and brought back, the Pi out of reach. reader.js: a
 # square read back as it was packed, with holes in it. track.js: where you've been as pieces of line, a day at a time, in
 # New Zealand's days; the days a browser keeps, and the Pi's own (the radio's track, the days of it on this map, a day
-# deleted). Needs node; skipped without it.
+# deleted). labels.js: a name slides along beside a button and never hops over it. controls.js: a map held by its far edge
+# goes at much the same pace as one held in the middle. Needs node; skipped without it.
 #
 #   python3 -m unittest tests.test_sea3d_js
 
@@ -238,6 +239,60 @@ console.log(JSON.stringify(out));
 
 
 @unittest.skipUnless(shutil.which("node"), "node not found")
+class TestHand(unittest.TestCase):
+    """What a finger on the map does, on a phone 393 points wide with 692 of map"""
+    HEAD = r"""
+const fs = require("fs"), path = require("path"), vm = require("vm"), dir = path.join(process.argv[1], "sea3d");
+globalThis.document = { createElement: () => ({ getContext: () => ({ measureText: t => ({ width: 7 * t.length }) }) }) };
+vm.runInThisContext(["view.js", "labels.js", "controls.js"].map(f => fs.readFileSync(path.join(dir, f), "utf8")).join("\n") +
+  "\nglobalThis.View = View; globalThis.Labels = Labels; globalThis.Controls = Controls;");
+const W = 393, H = 692;
+"""
+
+    def test_a_name_beside_a_button(self):
+        r = node(self.HEAD + r"""
+const L = Object.create(Labels.prototype); L.w = W;
+const half = 50, most = 60, button = [10, 100, 135, 150], other = [240, 90, 330, 130], room = (x, was, aim, boxes = [button]) => L.room(boxes, x, half, 110, 130, most, was, aim);
+const out = { clear: room(250, 0), under: L.room([button], 60, half, 160, 180, most, 0), edge: room(380, 0), none: room(60, 0), pair: room(188, 0, 0, [button, other]) };
+// carried to the left past the button a point at a time: it stays beside it, and only ever moves as far as the map does
+let was = 0, worst = 0, touched = 0, steps = 0;
+for (let x = 250; x > 100; x--) {
+  const s = room(x, was);
+  if (s === null) break;
+  if (x + s - half < button[2] - 1e-9) touched++;
+  worst = Math.max(worst, Math.abs(s - was)); was = s; steps++;
+}
+console.log(JSON.stringify({ ...out, worst, touched, steps, last: was,
+  side: L.room([[180, 100, 220, 150]], 201, 30, 110, 130, 90, -51, 0), other: L.room([[180, 100, 220, 150]], 201, 30, 110, 130, 90, 0, 0) }));
+""")
+        self.assertEqual((r["clear"], r["under"], r["none"]), (0, 0, None))     # nothing in its way, the button above it, no room
+        self.assertEqual(r["edge"], 393 - 50 - 1 - 380)                         # all of it on the screen
+        self.assertEqual(r["pair"], 0)                                          # just between two of them
+        self.assertEqual((r["worst"], r["touched"], r["last"]), (1, 0, 60))
+        self.assertGreater(r["steps"], 100)
+        self.assertEqual((r["side"], r["other"]), (-51, 49))                    # it doesn't change sides for a trifle
+
+    def test_a_drag_by_the_horizon(self):
+        r = node(self.HEAD + r"""
+const v = Object.create(View.prototype), out = []; Object.assign(v, { lift: 0, cv: {} }); v.size(W, H, 1);
+for (const [dist, tilt] of [[6500, 1.12], [13200, 0.85], [900, 1.48], [40000, 1.1], [5000, 0.2]]) {
+  v.cam = { x: 0, y: 0, z: -20, dist, yaw: 0.3, tilt };
+  const c = Object.create(Controls.prototype); c.v = v;
+  // how far ten points of a finger move the map, up or down and sideways, from the middle to the top of the screen
+  const stride = (y, dx, dy) => { const a = c.level(196, y, -20), b = c.level(196 + dx, y + dy, -20); return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  const up = stride(H / 2, 0, 10), side = stride(H / 2, 10, 0); let most = 0, wide = 0, jump = 0, last = up;
+  for (let y = H / 2 - 5; y >= 0; y -= 5) { const s = stride(y, 0, 10); most = Math.max(most, s / up); wide = Math.max(wide, stride(y, 10, 0) / side); jump = Math.max(jump, Math.abs(s - last) / up); last = s; }
+  out.push([most, wide, jump]);
+}
+console.log(JSON.stringify(out));
+""")
+        for most, wide, jump in r:
+            self.assertLess(most, 3.2)
+            self.assertLess(wide, 2.8)
+            self.assertLess(jump, 0.25)                 # and nowhere does its pace leap
+
+
+@unittest.skipUnless(shutil.which("node"), "node not found")
 class TestReader(unittest.TestCase):
     def test_a_square(self):
         y, x = np.mgrid[0:SIDE, 0:SIDE].astype(np.float64)
@@ -283,6 +338,35 @@ const file = n => Uint8Array.from(fs.readFileSync(path.join(args[1], n)));
             of = r["off"][4 * p:4 * p + 4]
             self.assertLess(of[0], of[3])                   # a coarser mesh strays further
 
+    def test_old_sonar(self):
+        """The shipping lane's old sonar (254) is noisy in deep water: there its lines are evened out over further than a newer survey's (1), and may move by more;
+        in the shallows it is treated much as they are. The depths themselves stay as they are, and none of it counts as bush"""
+        y, x = np.mgrid[0:SIDE, 0:SIDE].astype(np.float64)
+        noise = np.random.default_rng(4).normal(0, 1.5, (SIDE, SIDE))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        left = {}
+        for name, deep, kind in (("deep", 500, 254), ("newer", 500, 1), ("shallow", 40, 254)):
+            floor = -deep - 0.2 * x
+            with open(os.path.join(tmp.name, name), "wb") as f:
+                f.write(pack(np.clip(floor + noise, -599, -1), np.full((SIDE, SIDE), kind), 4))
+            r = node(r"""
+const fs = require("fs"), path = require("path"), args = process.argv.slice(1), Sq = require(path.join(args[0], "sea3d", "reader.js"));
+(async () => {
+  const q = Sq.heights(await Sq.bytes(Uint8Array.from(fs.readFileSync(args[1])).buffer), 4, 0.02, 600); let s = 0, n = 0, bush = 0, most = 0;
+  for (let y = 60; y < 460; y++) for (let x = 60; x < 460; x++) { const i = y * 525 + x, d = q.even[i] * 0.02 - 600 + Number(args[2]) + 0.2 * x; s += d * d; n++; bush = Math.max(bush, q.lean[4 * i + 3]);
+    most = Math.max(most, Math.abs(q.even[i] - q.h[i]) * 0.02); }
+  console.log(JSON.stringify({ left: Math.sqrt(s / n), bush, most, raw: q.h[60 * 525 + 60] * 0.02 - 600 }));
+})();
+""", os.path.join(tmp.name, name), str(deep))
+            self.assertEqual(r["bush"], 0)
+            self.assertAlmostEqual(r["raw"], floor[60, 60] + noise[60, 60], delta=0.011)
+            left[name] = r
+        self.assertLess(left["deep"]["left"], 0.2)          # metres, of the 1.5 m there was
+        self.assertGreater(left["newer"]["left"], 0.7)
+        self.assertLessEqual(left["newer"]["most"], 0.61)
+        self.assertLessEqual(left["shallow"]["most"], 0.2 + 0.008 * 160)
+
 
 @unittest.skipUnless(shutil.which("node"), "node not found")
 class TestWorld(unittest.TestCase):
@@ -292,7 +376,7 @@ class TestWorld(unittest.TestCase):
 const fs = require("fs"), path = require("path"), vm = require("vm"), args = process.argv.slice(1);
 const box = { screen: { width: 390, height: 844 }, performance, console, document: { createElement: () => ({ getContext: () => ({}) }) } };
 vm.createContext(box);
-for (const f of ["terrain.js", "shaders.js", "labels.js"]) vm.runInContext(fs.readFileSync(path.join(args[0], "sea3d", f), "utf8"), box, { filename: f });
+for (const f of ["terrain.js", "shaders.js", "labels.js", "controls.js"]) vm.runInContext(fs.readFileSync(path.join(args[0], "sea3d", f), "utf8"), box, { filename: f });
 const run = s => vm.runInContext(s, box);
 const out = { before: run("({ levels: LEVELS, side: SCENE.side, steps: STEP.length, mid: MID(), open: !!SCENE.open })") };
 out.sets = run("Object.fromEntries(Object.entries(COLOURS).map(([k, c]) => [k, { name: c.name, keys: Object.keys(c).sort(), ink2: Object.keys(c.ink2).sort(), tints: c.tints.length, edges: c.edges.length, lit: c.lit.length, sky: c.sky }]))");
@@ -302,14 +386,22 @@ run("setColours('no such set')"); out.other = run("PAL.name");
 out.looks = run("Object.values(Labels.LOOK).every(l => l[0] in PAL.ink2)");
 out.shader = run("ground(false).includes('uSky') && !ground(true).includes('NIGHT')");
 run("setWorld(undefined)"); out.same = run("LEVELS") === out.before.levels;
-run("setWorld({ x: 278528, y: 5767168, side: 262144, levels: 10, cx: 433900, cy: 5873000, step: [0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.05, 0.05, 0.05, 0.05], offset: [299, 299, 299, 600, 600, 600, 600, 600, 600, 600], top: 960 })");
+run("setWorld({ x: 278528, y: 5767168, side: 524288, levels: 11, cx: 433900, cy: 5873000, step: [0.01, 0.01, 0.01, 0.02, 0.02, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1], offset: [299, 299, 299, 600, 600, 4000.05, 4000.05, 4000.05, 4000.05, 4000.05, 4000.05], top: 1600 })");
 out.after = run("({ levels: LEVELS, side: SCENE.side, steps: STEP.length, mid: MID(), open: !!SCENE.open, top: SCENE.top })");
 // Mayor Island's own 32 m square, and a 2 m square of the Coromandel survey, where the bigger map has them
 out.tiles = run(`(() => { const t = Object.create(Terrain.prototype); t.tiles = []; t.grid = STEP.map((_, l) => new Array((SCENE.side / (CELLS << l)) ** 2).fill(null));
-  t.index([[9, 0, 0, -140, 940], [5, 9, 6, -226, 355], [1, 135, 125, -80, -40]]);
+  t.index([[10, 0, 0, -3300, 1550], [5, 9, 6, -226, 355], [1, 135, 125, -80, -40], [2, 116, 39, -353.67, 284.44], [2, 115, 39, -177.06, 321.75], [4, 11, 18, 21.34, 723.23], [1, 5, 5, -299, 356.34]]);
   const at = (l, x, y) => { const q = t.under(l, x, y); return q ? q.key : null; };
-  return { root: at(9, 300000, 5800000), mayor: at(5, 433900, 5873000), wedge: at(1, 278528 + 135.5 * 1024, 5767168 + 125.5 * 1024), none: at(1, 433900, 5873000), grids: t.grid.map(g => g.length),
+  const counts = (...k) => [t.tile(...k).step, t.tile(...k).zero];
+  return { counts: [counts(2, 116, 39), counts(2, 115, 39), counts(4, 11, 18), counts(1, 5, 5), counts(10, 0, 0)], root: at(10, 300000, 5800000), mayor: at(5, 433900, 5873000), wedge: at(1, 278528 + 135.5 * 1024, 5767168 + 125.5 * 1024), none: at(1, 433900, 5873000), grids: t.grid.map(g => g.length),
     mayorAt: [t.tile(5, 9, 6).x, t.tile(5, 9, 6).y, t.tile(5, 9, 6).side] }; })()`);
+// what a cell is, whatever covers it: White Island's ash, crater floor, pale ground and lake; bush; and the shipping lane's old sonar
+out.kinds = run("Object.fromEntries([1, 3, 6, 8, 12, 13, 14, 15, 16, 41, 254].map(k => [k, Terrain.prototype.kindOf(k)]))");
+out.metres = run("[1, 6, 10, 11, 254].filter(inMetres)");
+// how far the middle of the view may be taken: round a ring, or each way in a square
+out.edge = run(`(() => { const c = Object.create(Controls.prototype), go = (edge, x, y) => { c.v = { cam: { x, y } }; c.edge = edge; c.keep(); return [Math.round(c.v.cam.x), Math.round(c.v.cam.y)]; };
+  const ring = { x: 100, y: 0, r: 1000 }, square = { ...ring, square: true };
+  return { in: go(ring, 700, 700), ring: go(ring, 3100, 4000), corner: go(square, 3100, 4000), side: go(square, -5000, 30), inside: go(square, 1090, -990) }; })()`);
 console.log(JSON.stringify(out));
 """
 
@@ -319,13 +411,22 @@ console.log(JSON.stringify(out));
         self.assertEqual((r["before"]["levels"], r["before"]["side"], r["before"]["steps"], r["before"]["open"]), (6, 16384, 6, False))
         self.assertTrue(r["same"])
         self.assertEqual((r["after"]["levels"], r["after"]["side"], r["after"]["steps"], r["after"]["open"], r["after"]["top"]),
-                         (10, 262144, 10, True, 960))
+                         (11, 524288, 11, True, 1600))
         self.assertNotEqual(r["before"]["mid"], r["after"]["mid"])
         t = r["tiles"]
-        self.assertEqual((t["root"], t["mayor"], t["wedge"], t["none"]), ("9_0_0", "5_9_6", "1_135_125", None))
+        self.assertEqual((t["root"], t["mayor"], t["wedge"], t["none"]), ("10_0_0", "5_9_6", "1_135_125", None))
         self.assertEqual(t["mayorAt"], [425984, 5865472, 16384])        # where Mayor Island's own map began
-        self.assertEqual(t["grids"][0], 512 * 512)
-        self.assertEqual(t["grids"][9], 1)
+        self.assertEqual(t["grids"][0], 1024 * 1024)
+        self.assertEqual(t["grids"][10], 1)
+        # a square that goes deeper (by White Island) or higher (a hill) than its level's numbers reach counts as the 32 m ones do; the rest as
+        # their level does, to the very ends of what it reaches
+        self.assertEqual(t["counts"], [[0.1, 4000.05], [0.01, 299], [0.1, 4000.05], [0.01, 299], [0.1, 4000.05]])
+        what = {k: (v["kind"], v["bush"]) for k, v in r["kinds"].items()}
+        self.assertEqual({k: v for k, v in what.items() if k != "41"}, {"1": (1, 0), "3": (3, 0), "6": (6, 0), "8": (8, 0), "12": (3, 0), "13": (3, 0), "14": (3, 0),
+                                                                        "15": (8, 0), "16": (3, 0), "254": (254, 0)})
+        self.assertEqual((what["41"][0], round(what["41"][1], 6)), (3, 5))
+        self.assertEqual(r["metres"], [10, 254])
+        self.assertEqual(r["edge"], {"in": [700, 700], "ring": [700, 800], "corner": [1100, 1000], "side": [-900, 30], "inside": [1090, -990]})
         # three sets of colours, each with all that the others have
         self.assertEqual([s["name"] for s in r["sets"].values()], ["Dark", "Bright", "High contrast"])
         dark = r["sets"]["dark"]
@@ -432,7 +533,7 @@ console.log(JSON.stringify({ p, length: Track.length(p), none: Track.pieces([]),
     if (url === "/api/gps/delete") return { ok: true, deleted: how.body.days.length, forgets };
     throw new Error("what?"); };
   const toXY = (lat, lon) => { const q = Geo.toXY(lat, lon); return [q[0] - M.cx, q[1] - M.cy]; };
-  // the map from Coromandel to Tauranga, in degrees
+  // a map of the coast from Coromandel to Tauranga, in degrees
   const p = new Track.Pi(api, toXY, [-38.2, 174.5, -35.85, 177.5]);
   const list = await p.list(), pts = await p.points("2026-12-25"), back = Geo.toLL(pts[0][1] + M.cx, pts[0][2] + M.cy);
   const words = [p.goes(true)]; const d1 = await p.remove(["2026-12-25"]);

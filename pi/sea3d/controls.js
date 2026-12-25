@@ -41,13 +41,18 @@ class Controls {
     c.dist = d;
   }
   // Where a point of the screen meets a level: never behind you, and no further off than a few times the distance of
-  // the view, so nothing can be flung away
+  // the view. Towards the horizon each step of a finger would be a longer and longer stride over the ground: from
+  // where that is two and a half times what it is in the middle of the view it gets no longer, so a map held by its far
+  // edge, or by the sky, goes at much the same pace as one held in the middle
   level(x, y, z) {
     const v = this.v;
     v.aim();
-    const d = v.ray(x, y), high = Math.max(v.eye[2] - z, 0.12 * v.cam.dist), far = 3 * v.cam.dist;
-    const t = d[2] < 0 ? 1 / (-d[2] / high + 1 / far) : far;
-    return [v.eye[0] + d[0] * t, v.eye[1] + d[1] * t];
+    const d = v.ray(x, y), near = v.cam.dist, over = q => Math.max(v.eye[2] - q, 0.12 * near), high = over(z), far = 3 * near;
+    const most = Math.min(2.4, 1.2 * Math.sqrt(high / over(v.cam.z))) * near, turn = high * (1 / most - 1 / far);
+    const t = -d[2] > turn ? 1 / (-d[2] / high + 1 / far) : most + (turn + d[2]) * most * most / high;
+    // so far ahead; and to one side by no more than two and a half times the middle's stride either
+    const [c, s] = v.right, ahead = (d[1] * c - d[0] * s) * t, aside = (d[0] * c + d[1] * s) * Math.min(t, 1.8 * near);
+    return [v.eye[0] - ahead * s + aside * c, v.eye[1] + ahead * c + aside * s];
   }
   // The ground under a finger, to be kept under it; from the empty black round the survey, the level of the middle of
   // the view
@@ -64,9 +69,14 @@ class Controls {
     c.y += a[1] - p[1];
     this.keep();
   }
-  // The middle of the view stays over the survey: there is only black beyond it
+  // The middle of the view stays over the survey: there is only black beyond it. (A big map's edge is a square, as far each way as a ring's radius)
   keep() {
     const c = this.v.cam, e = this.edge, dx = c.x - e.x, dy = c.y - e.y, r = Math.hypot(dx, dy);
+    if (e.square) {
+      c.x = e.x + Math.max(-e.r, Math.min(e.r, dx));
+      c.y = e.y + Math.max(-e.r, Math.min(e.r, dy));
+      return;
+    }
     if (r > e.r) {
       c.x = e.x + dx / r * e.r;
       c.y = e.y + dy / r * e.r;
@@ -82,12 +92,26 @@ class Controls {
     c.tilt = Math.max(0, Math.min(low, c.tilt));
     c.yaw = Math.atan2(Math.sin(c.yaw), Math.cos(c.yaw));
     this.keep();
-    for (let i = 0; i < 30; i++) {
+    const clear = () => { // of the ground under the eye
       v.aim();
       const g = v.groundAt(v.eye[0], v.eye[1], 1);
-      if (g === null || v.eye[2] > g + Math.max(4, c.dist * 0.03)) break;
+      return g === null || v.eye[2] > g + Math.max(4, c.dist * 0.03);
+    };
+    let under = null;
+    for (let i = 0; i < 30 && !clear(); i++) {
+      under = c.tilt;
       if (c.tilt > 0.1) c.tilt -= 0.05;
       else c.dist *= 1.1;
+    }
+    if (under !== null && under > c.tilt) { // lifted over it, and by no more than it takes: a step at a time would show
+      let ok = c.tilt, not = under;
+      for (let i = 0; i < 6; i++) {
+        c.tilt = (ok + not) / 2;
+        if (clear()) ok = c.tilt;
+        else not = c.tilt;
+      }
+      c.tilt = ok;
+      v.aim();
     }
   }
   changed() {

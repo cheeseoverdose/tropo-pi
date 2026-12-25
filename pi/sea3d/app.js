@@ -59,7 +59,7 @@
     reserve: true, water: false, real: true }, kept.show);
   const keep = () => {
     try {
-      const v = { show, stretch: view.stretch, pace: pace.i, visits: kept.visits, site, colours };
+      const v = { show, stretch: view.stretch, pace: pace.i, visits: kept.visits, at: (sites[site] || [])[0], colours };
       localStorage.setItem("sea3d", JSON.stringify(v));
     } catch (e) { /* nothing is kept here, then */ }
   };
@@ -98,9 +98,15 @@
     asked = true;
     requestAnimationFrame(frame);
   };
-  // The middle of the view keeps clear of the card at the bottom
-  const sheet = () => card.hidden || card.classList.contains("top") || map.clientWidth > 760 ? 0 :
-    Math.min(0.55, (card.offsetHeight + 26) / map.clientHeight);
+  // The middle of the view keeps clear of what is open along the bottom: the card, and on a phone held upright Layers and
+  // your points (index.html). So what you were looking at is what shows above them, and what a finger there takes hold of
+  const upright = matchMedia("(max-width:760px) and (min-height:481px)");
+  const sheet = () => {
+    if (map.clientWidth > 760) return 0;
+    let tall = card.hidden || card.classList.contains("top") ? 0 : card.offsetHeight + 26;
+    if (upright.matches) for (const e of [$("panel"), $("mine")]) if (!e.hidden) tall = Math.max(tall, e.offsetHeight + 14);
+    return Math.min(0.55, tall / map.clientHeight);
+  };
   const byHand = () => !!(ctl.run || ctl.p.size || mode === "trip" || Math.abs(sheet() - view.lift) > 0.002);
   const dots = k => {
     coarse = k;
@@ -128,6 +134,16 @@
     if (byHand() || sailing) rest = setTimeout(still, 140);
     else if (view.moving) dirty();
   }
+  // Names on their way in or out: they are drawn again on their own, over the picture as it is
+  let wrote = null, faint = false;
+  const again = () => {
+    if (asked || faint) return;
+    faint = true;
+    requestAnimationFrame(() => {
+      faint = false;
+      if (!asked && ready && wrote) labels.draw({ ...wrote, same: true });
+    });
+  };
   function paint(moving) {
     view.sea = Tide.at(Date.now()).h;
     if (me) settle();
@@ -138,7 +154,8 @@
     if (tracks.old && !view.missing) drape();
     if (wake) wake.lay(view.sea);
     view.draw();
-    labels.draw({ names: show.names || show.spots || show.reserve, spots: show.spots, taken, moving });
+    wrote = { names: show.names || show.spots || show.reserve, spots: show.spots, taken, moving };
+    labels.draw(wrote);
     $("north").firstChild.style.transform = "rotate(" + (-view.cam.yaw * 180 / Math.PI) + "deg)";
     const flat = view.cam.tilt < 0.12;
     if ($("flat").textContent !== (flat ? "3D" : "2D")) {
@@ -164,6 +181,7 @@
   function fit() {
     const w = map.clientWidth, h = map.clientHeight;
     if (!w || !h) return;
+    document.documentElement.style.setProperty("--tall", h + "px");
     const least = Math.min(w, h), lies = w > h;
     if (was && was.lies !== lies && matchMedia("(pointer: coarse)").matches) { // the phone was turned: as near as it was
       view.cam.dist *= least / was.least;
@@ -177,7 +195,7 @@
   function scale() {
     const px = view.metres(view.cam.dist), s = $("scale");
     let n = 1;
-    for (const k of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000]) if (k / px < 90) n = k;
+    for (const k of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000]) if (k / px < 90) n = k;
     const text = n >= 1000 ? n / 1000 + " km" : n + " m", wide = Math.round(n / px);
     if (s.dataset.v === text + wide) return;
     s.dataset.v = text + wide;
@@ -190,7 +208,8 @@
     3: "Laser from a plane", 4: "A small gap in the survey, closed from its edges",
     5: "No survey here: a guess between the surveyed depths and the shore", 6: "A coarse grid: an estimate, not a survey",
     7: "No height measured here: the outline is LINZ's, the height a guess", 8: "Lake",
-    9: "A rough shape only, from a coarse height model" };
+    9: "A rough shape only, from a coarse height model", 10: "Ships' sonar, a depth every 60 to 120 m",
+    11: "The world's ocean grid: an estimate, not a survey", 254: "Ship sonar, 1999 to 2004: good to about 1.7 m" };
   // A map with more surveys than one says what each is and where (about.json: surveys, [west, south, east, north, words,
   // kind]): a box speaks for one kind of depth, a ship's unless it says another (6: which coarse grid an estimate is from)
   let surveys = [];
@@ -199,8 +218,8 @@
       x + SCENE.cx >= q[0] && y + SCENE.cy >= q[1] && x + SCENE.cx <= q[2] && y + SCENE.cy <= q[3]);
     return s ? s[4] : FROM[kind];
   };
-  // An estimate isn't told to the decimetre
-  const est = (r, v) => r.kind === KIND.GRID ? "About " + Math.round(v) : m1(v);
+  // An estimate isn't told to the decimetre, nor is ships' sonar that is good to a metre or two only
+  const est = (r, v) => estimated(r.kind) ? "About " + Math.round(v) : inMetres(r.kind) ? String(Math.round(v)) : m1(v);
   const inside = (x, y) => { // the marine reserve
     const r = view.reserve;
     let c = false;
@@ -250,9 +269,9 @@
     if (r.kind === KIND.LAKE) parts.push(big(m1(r.h - Tide.MEAN) + " m", "lake level, above the sea"));
     else if (r.h > HIGH_WATER) parts.push(big(m1(r.h - Tide.MEAN) + " m", "above the sea"));
     else if (r.h > 0) {
-      parts.push(big(est(r, r.h) + " m", r.kind === KIND.GRID ? "dries at low tide: an estimate" : "dries at low tide"),
+      parts.push(big(est(r, r.h) + " m", estimated(r.kind) ? "dries at low tide: an estimate" : "dries at low tide"),
         el("p", now > 0 ? "Under " + est(r, now).toLowerCase() + " m of water now." : "Dry now."));
-    } else parts.push(big(est(r, -r.h) + " m", r.kind === KIND.GRID ? "deep: an estimate, not a survey" : "deep on the chart"));
+    } else parts.push(big(est(r, -r.h) + " m", estimated(r.kind) ? "deep: an estimate, not a survey" : "deep on the chart"));
     parts.push(rows({ now: r.h <= 0 ? est(r, now) + " m of water now, with " + tideWords(w) : "", ...more,
       away: fromYou(x, y), at: here(x, y), from: whence(x, y, r.kind) }));
     if (r.h <= HIGH_WATER && inside(x, y)) parts.push(el("p", "Marine reserve: no fishing", "no"));
@@ -355,7 +374,7 @@
   }
   const radio = new Radio(() => api("/api/gps/now", { wait: 4000 }), heard, SCENE);
   // Whether that is on the map, or near enough
-  const onMap = f => Math.hypot(f.x - ctl.edge.x, f.y - ctl.edge.y) < ctl.edge.r + 800;
+  const onMap = ({ x, y }, e = ctl.edge) => (e.square ? Math.max(Math.abs(x - e.x), Math.abs(y - e.y)) : Math.hypot(x - e.x, y - e.y)) < e.r + 800;
   function heard(fresh) {
     if (!ready || !view.land.got) return;
     const f = radio.fix;
@@ -504,7 +523,8 @@
       lines.how = "You're outside what this map has depths for";
       return { big: "No depth", what: "nobody has measured here in these surveys", lines };
     }
-    const guess = me.kind === KIND.GUESS, rough = me.kind === KIND.GRID, m = v => rough ? "about " + Math.round(v) : m1(v);
+    const guess = me.kind === KIND.GUESS, rough = estimated(me.kind), round = inMetres(me.kind);
+    const m = v => rough ? "about " + Math.round(v) : round ? String(Math.round(v)) : m1(v), down = me.z - me.floor;
     if (guess && !lines.warn) lines.warn = "No survey here: a guess between the surveyed depths and the shore";
     // (over an estimate that is said even when the radio's position is rough too: it is the depth that can't be trusted)
     if (rough) {
@@ -513,7 +533,7 @@
     }
     lines.how = (me.floor > 0 ? "Dries " + m(me.floor) + " m at low tide; " : m(-me.floor) + " m on the chart + ") +
       tideWords(me.tide);
-    return { big: (rough ? "About " + Math.round(me.z - me.floor) : (guess ? "About " : "") + m1(me.z - me.floor)) + " m",
+    return { big: (rough ? "About " + Math.round(down) : round ? Math.round(down) : (guess ? "About " : "") + m1(down)) + " m",
       what: "from you to the sea floor", lines,
       no: inside(me.x, me.y) };
   }
@@ -940,7 +960,10 @@
     setWorld(about.world);
     sites = about.places || [];
     surveys = about.surveys || [];
-    site = Math.max(0, Math.min(sites.length - 1, kept.site | 0));
+    // (the place is kept by its name, so a list that grows doesn't move it. It was kept by its number, when the whole map was the sixth; and
+    // the whole map was called Coromandel to Tauranga until it went on to White Island)
+    const at = kept.at || (kept.site === 5 ? "Coromandel to Tauranga" : (sites[kept.site | 0] || [])[0]);
+    site = Math.max(0, sites.findIndex(p => p[0] === at || at === "Coromandel to Tauranga" && p[1] === "The whole map"));
     try {
       view = new View($("gl"), folder + "t/", () => {
         labels.stale();
@@ -956,6 +979,7 @@
       return;
     }
     labels = new Labels($("ink"), view);
+    labels.again = again;
     lights();
     ctl = new Controls(map, view, { change: dirty, tap, grab: how => {
       touched = performance.now();
@@ -970,10 +994,10 @@
         if (how === "turn") follow.turn = false;
       }
     } });
-    if (SCENE.open) ctl.far = Math.max(16500, SCENE.side * 0.47);
-    // (how far the view may be taken: a ring round all that the map draws)
+    if (SCENE.open) ctl.far = about.world.far || Math.max(16500, SCENE.side * 0.47);
+    // (how far the view may be taken: a ring round all that the map draws, or a square that far each way)
     const ring = about.world && about.world.ring;
-    if (ring) ctl.edge = { x: ring[0] - SCENE.cx, y: ring[1] - SCENE.cy, r: ring[2] };
+    if (ring) ctl.edge = { x: ring[0] - SCENE.cx, y: ring[1] - SCENE.cy, r: ring[2], square: !!ring[3] };
     go();
     Places.attach({ api, labels, show, card, el, button, fill: (parts, close) => fill("mine", parts, close), shut, say, dirty,
       pick: p => { pick = p; }, depth, sure, closer, others: () => panel(false), look: q => {

@@ -3,7 +3,9 @@
 // all, none under a button or on another, none for a place behind a hill.
 //
 // To keep up with a finger, each is written once, into a sheet that is copied from after that; and while the map moves,
-// which of them show is worked out a few times a second, and those that do only move with their places in between.
+// which of them show is worked out a few times a second, and those that do move with their places in between. None of
+// them hops or blinks: a name with something in its way slides along beside it, one that shows already has the first
+// call on its room, and they come and go over a tenth of a second.
 "use strict";
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
@@ -78,7 +80,14 @@ class Labels {
     this.mark = null; // draws a pin: (pen, x, y, kind, open) (places.js)
     this.shown = []; // the names and pins on the screen: {n, p: where its place is, x, y: where a tap on it lands}
     this.laid = [];
+    // How each of them looks just now, by its name or depth: {q: as laid, to, at: how far to one side it belongs, and
+    // is, g: its height, lit: 0 to 1, out: it is on its way out}
+    this.live = new Map();
+    this.fixed = []; // the boxes nothing may be written on, but for those of the names themselves
+    this.again = null; // asks for one more picture of the names alone, while any of them is still on its way
+    this.calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
     this.when = 0;
+    this.last = 0;
     this.most = 150; // spot depths at once
   }
   size(w, h, d) {
@@ -87,7 +96,10 @@ class Labels {
     const a = Math.round(w * d), b = Math.round(h * d);
     if (this.cv.width !== a) this.cv.width = a;
     if (this.cv.height !== b) this.cv.height = b;
-    if (!this.ink || this.ink.d !== d) this.ink = new Sheets(d);
+    if (!this.ink || this.ink.d !== d) {
+      this.ink = new Sheets(d);
+      this.live.clear();
+    }
     this.when = 0;
   }
   // A place's height, as well as it's known so far
@@ -111,22 +123,51 @@ class Labels {
     this.when = 0;
   }
   // Every picture: names, spots: whether they show; taken: the boxes nothing may be written on, [x0, y0, x1, y1], asked
-  // for only when it matters; moving: the map is on the move
-  draw({ names, spots, taken, moving }) {
+  // for only when it matters; moving: the map is on the move; same: the picture under them is the one before's
+  draw({ names, spots, taken, moving, same }) {
     const now = performance.now(), pen = this.pen, v = this.v, Z = v.stretch, d = this.ink.d;
-    if (!moving || now - this.when > 130) {
-      this.lay(names, spots, taken());
+    const since = now - this.last, dt = since > 100 ? 16 : since, still = !this.again || this.calm.matches;
+    const ease = still ? 1 : 1 - Math.exp(-dt / 55), fade = still ? 1 : dt / 120;
+    this.last = now;
+    if (!this.when || !same && (!moving || now - this.when > 130)) {
+      this.lay(names, spots, taken(), moving ? now : Infinity);
       this.when = now;
     }
     pen.setTransform(1, 0, 0, 1, 0, 0);
     pen.clearRect(0, 0, this.cv.width, this.cv.height);
     this.shown = [];
+    let busy = false;
     const snap = q => moving ? q : Math.round(q); // sharp once it's still
-    for (const q of this.laid) {
-      const p = v.project(q.x, q.y, q.g * Z);
-      if (p[2] <= 0) continue;
+    for (const [key, s] of this.live) {
+      const q = s.q;
+      s.g += (q.g - s.g) * ease;
+      const p = v.project(q.x, q.y, s.g * Z);
+      if (p[2] <= 0) {
+        this.live.delete(key);
+        continue;
+      }
+      let gone = s.out, to = s.to;
+      if (moving && q.most) { // between one look at them all and the next: clear of the buttons and the screen's edges
+        const top = p[1] - q.up - q.tall + 1;
+        to = this.room(this.fixed, p[0], q.half - 3, top, top + q.tall - 1, q.most, s.to, s.to);
+        if (to === null) {
+          gone = true;
+          to = s.to;
+        }
+      }
+      s.lit = Math.max(0, Math.min(1, s.lit + (gone ? -fade : fade)));
+      if (!s.lit && s.out) {
+        this.live.delete(key);
+        continue;
+      }
+      s.at += (to - s.at) * ease;
+      if (Math.abs(to - s.at) < 0.3) s.at = to;
+      if (s.at !== to || s.lit !== (gone ? 0 : 1) || Math.abs(q.g - s.g) > 0.05) busy = true;
+      if (!s.lit) continue;
+      pen.globalAlpha = s.lit;
       if (q.stalk) {
-        const from = [(p[0] + q.foot) * d, (p[1] - q.up + 2) * d];
+        const bend = q.most ? Math.max(-q.wide / 2, Math.min(q.wide / 2, s.at)) * 0.5 : q.foot;
+        const from = [(p[0] + bend) * d, (p[1] - q.up + 2) * d];
         for (const [wide, colour] of [[3, PAL.ink2.stalk[0]], [1.2, PAL.ink2.stalk[1]]]) {
           pen.lineWidth = wide * d;
           pen.strokeStyle = colour;
@@ -142,39 +183,73 @@ class Labels {
         pen.arc(p[0] * d, p[1] * d, 2.2 * d, 0, 7);
         pen.fill();
       }
-      const s = q.s;
-      pen.drawImage(s.c, s.x, s.y, s.w, s.h, snap((p[0] + q.dx) * d), snap((p[1] + q.dy) * d), s.w, s.h);
-      if (q.n) this.shown.push({ n: q.n, p, x: p[0] + q.dx + s.w / d / 2, y: p[1] - (q.pin ? q.up : q.up / 2) });
+      const c = q.s, x = p[0] + s.at + q.dx;
+      pen.drawImage(c.c, c.x, c.y, c.w, c.h, snap(x * d), snap((p[1] + q.dy) * d), c.w, c.h);
+      if (q.n && !gone) this.shown.push({ n: q.n, p, x: x + c.w / d / 2, y: p[1] - (q.pin ? q.up : q.up / 2) });
     }
+    pen.globalAlpha = 1;
+    if (busy && this.again) this.again();
   }
-  // Which of them show, and where each sits by its place
-  lay(names, spots, boxes) {
-    const v = this.v, W = this.w, H = this.h, Z = v.stretch, out = this.laid = [];
-    const free = (a, b, c, d) => {
-      for (const q of boxes) if (a < q[2] && c > q[0] && b < q[3] && d > q[1]) return false;
+  // How far to one side of its place a name sits: as near over it as there is room, or null where there is none within
+  // `most`. x: its place; half: half its width; was: the side it is on now, which it doesn't change for a trifle; aim:
+  // where it would sit if it could
+  room(boxes, x, half, top, foot, most, was, aim = 0) {
+    const lo = Math.max(-most, half + 1 - x), hi = Math.min(most, this.w - half - 1 - x), cuts = [];
+    if (lo > hi) return null;
+    for (const q of boxes) {
+      if (top >= q[3] || foot <= q[1]) continue;
+      const a = q[0] - half - x, b = q[2] + half - x;
+      if (b > lo && a < hi) cuts.push([a, b]);
+    }
+    let best = null, least = Infinity;
+    const at = s => {
+      const far = Math.abs(s - aim) + (s * was < 0 ? 30 : 0);
+      if (s < lo || s > hi || far >= least || cuts.some(q => s > q[0] && s < q[1])) return;
+      best = s;
+      least = far;
+    };
+    at(Math.max(lo, Math.min(hi, aim)));
+    for (const q of cuts) {
+      at(q[0]);
+      at(q[1]);
+    }
+    return best;
+  }
+  // Which of them show, and where each sits by its place. now: the time while the map moves, when one that has just gone
+  // stays away for half a second, or it would blink
+  lay(names, spots, boxes, now) {
+    const v = this.v, W = this.w, H = this.h, Z = v.stretch, out = this.laid = [], live = this.live;
+    const on = key => { // it shows now, and isn't on its way out
+      const s = live.get(key);
+      return s && !s.out ? s : null;
+    };
+    const free = (a, b, c, d, less = 0) => {
+      for (const q of boxes) if (a + less < q[2] && c - less > q[0] && b + less < q[3] && d - less > q[1]) return false;
       boxes.push([a, b, c, d]);
       return true;
     };
-    const mine = this.layPins(boxes, free), seen = [];
+    this.fixed = boxes.slice();
+    const mine = this.layPins(boxes, free, on), seen = [];
     if (names) {
       for (const n of this.names) {
-        if (n.shown && !n.shown()) continue;
+        if (n.shown && !n.shown() || n.away > now && !on(n)) continue;
         const g = this.height(n);
         if (g === null) continue;
-        const p = v.project(n.x, n.y, g * Z);
+        const p = v.project(n.x, n.y, g * Z), k = on(n) ? 1.06 : 1;
         if (n.main && p[2] < 3800) continue;
         if (n.far && v.cam.dist < 6000) continue; // (the towns of the rough map round it: only from far enough off to see them)
-        if (p[2] <= 0 || p[2] > (n.far || Labels.NEAR[n.rank])) continue;
+        // (nor where the ground under it has faded away)
+        if (p[2] <= 0 || p[2] > k * Math.min(n.far || Labels.NEAR[n.rank], 1.2 * v.far)) continue;
         if (p[0] < -40 || p[0] > W + 40 || p[1] < -10 || p[1] > H + 40) continue;
         seen.push([n, p, g]);
       }
     }
     seen.sort((a, b) => a[0].rank - b[0].rank || (b[0].known || 0) - (a[0].known || 0) ||
-      (b[0].stands || 0) - (a[0].stands || 0) || a[1][2] - b[1][2]);
+      (on(b[0]) ? 1 : 0) - (on(a[0]) ? 1 : 0) || (b[0].stands || 0) - (a[0].stands || 0) || a[1][2] - b[1][2]);
     for (const [n, p, g] of seen) {
       if (n.kind === "+") { // a rock: a cross on it
-        if (!v.seen(n.x, n.y, g * Z + 2)) continue;
-        out.push({ x: n.x, y: n.y, g, s: this.cross(), dx: -7, dy: -7, up: 0, n: null });
+        if (!v.seen(n.x, n.y, g * Z + 2, on(n) ? 2 : 1)) continue;
+        out.push({ key: n, x: n.x, y: n.y, g, s: this.cross(), dx: -7, dy: -7, up: 0, n: null });
         continue;
       }
       const [hue, small, weight] = Labels.LOOK[n.kind] || Labels.LOOK.a, big = n.kind === "i" && n.rank === 0, colour = PAL.ink2[hue];
@@ -187,31 +262,34 @@ class Labels {
       }
       const wide = n.wide, tall = size + (n.second ? 15 : 0), y = p[1] - up;
       if (y - tall < 2 || p[0] < -20 || p[0] > W + 20) continue;
-      if (!n.main && !v.seen(n.x, n.y, g * Z + 3)) continue;
-      // straight above it, or to one side if something is in the way; all of it on the screen
-      let x = null;
-      for (const side of flat ? [0] : [0, -wide * 0.55 - 6, wide * 0.55 + 6]) {
-        const to = p[0] + side, q = Math.max(wide / 2 + 5, Math.min(W - wide / 2 - 5, to));
-        if (Math.abs(q - to) >= (up ? wide / 2 : 40)) continue;
-        if (!free(q - wide / 2 - 4, y - tall - 2, q + wide / 2 + 4, y + 3)) continue;
-        x = q;
-        break;
+      const was = on(n), less = was ? 3 : 0, half = wide / 2 + 4;
+      if (!n.main && !v.seen(n.x, n.y, g * Z + 3, was ? 2 : 1)) continue;
+      // straight above it, or as far to one side as something in the way makes it; all of it on the screen
+      const most = flat ? 0 : wide * 0.55 + 6;
+      let side;
+      if (flat) {
+        side = Math.max(half + 1, Math.min(W - half - 1, p[0])) - p[0];
+        if (Math.abs(side) >= 40 || !free(p[0] + side - half, y - tall - 2, p[0] + side + half, y + 3, less)) continue;
+      } else {
+        side = this.room(boxes, p[0], half - less, y - tall - 2 + less, y + 3 - less, most, was ? was.to : 0);
+        if (side === null) continue;
+        boxes.push([p[0] + side - half, y - tall - 2, p[0] + side + half, y + 3]);
       }
-      if (x === null) continue;
       const w = wide + 8, h = tall + 10, foot = n.second ? h - 19 : h - 5;
       const parts = [{ text: n.name, size, weight, colour, x: (w - n.wide1) / 2, y: foot }];
       const two = { text: n.second, size: size2, weight: weight2, colour, x: (w - n.wide2) / 2, y: h - 5 };
       if (n.second) parts.push(two);
       const s = this.ink.get(n.kind + n.rank + n.name + "/" + (n.second || ""), parts, w, h);
-      const bend = Math.max(-wide / 2, Math.min(wide / 2, x - p[0])) * 0.5;
-      out.push({ x: n.x, y: n.y, g, s, dx: x - p[0] - w / 2, dy: -up - 1 - (h - 5), up, stalk: up > 0, foot: bend, n });
+      out.push({ key: n, x: n.x, y: n.y, g, s, side, dx: -w / 2, dy: -up - 1 - (h - 5), up, stalk: up > 0, foot: 0,
+        wide, half, tall, most, n });
     }
-    if (spots) this.laySpots(free, out);
+    if (spots) this.laySpots(free, out, on, now);
     out.push(...mine);
+    this.keep(out);
   }
   // Your own points: all their pins, on stalks, the names of those there's room for; over everything else, and kept
   // clear of by it
-  layPins(boxes, free) {
+  layPins(boxes, free, on) {
     const v = this.v, W = this.w, H = this.h, Z = v.stretch, R = 10, UP = 27, out = [], here = [];
     for (const n of this.pins) {
       const g = this.height(n) || 0, p = v.project(n.x, n.y, g * Z);
@@ -222,18 +300,21 @@ class Labels {
     here.sort((a, b) => (a[0].open ? 1 : 0) - (b[0].open ? 1 : 0) || b[1][2] - a[1][2]);
     for (const [n, p, g] of here) {
       const s = this.pin(n.kind, n.open), half = s.w / this.ink.d / 2;
-      out.push({ x: n.x, y: n.y, g, s, dx: -half, dy: -UP - half, up: UP, stalk: true, foot: 0, pin: true, n });
+      out.push({ key: n, x: n.x, y: n.y, g, s, dx: -half, dy: -UP - half, up: UP, stalk: true, foot: 0, pin: true, n });
       boxes.push([p[0] - R - 3, p[1] - UP - R - 3, p[0] + R + 3, p[1] - UP + R + 3]);
     }
     for (const [n, p, g] of here.slice().reverse()) {
       if (!n.name) continue;
-      const wide = this.ink.wide(n.name, 13, 700), y = p[1] - UP, r = R + (n.open ? 7 : 0);
-      for (const [dx, dy] of [[r + 6, 5], [-r - 6 - wide, 5], [-wide / 2, -r - 7], [-wide / 2, r + 16]]) {
+      const wide = this.ink.wide(n.name, 13, 700), y = p[1] - UP, r = R + (n.open ? 7 : 0), was = on("mine/" + n.id);
+      const spots = [[r + 6, 5], [-r - 6 - wide, 5], [-wide / 2, -r - 7], [-wide / 2, r + 16]].map((q, i) => [...q, i]);
+      if (was) spots.unshift(spots[was.q.spot]); // where it is now, while there's room for it there
+      for (const [dx, dy, spot] of spots) {
         const x = p[0] + dx;
-        if (x < 2 || x + wide > W - 2 || y + dy < 14 || !free(x - 3, y + dy - 13, x + wide + 3, y + dy + 4)) continue;
+        if (x < 2 || x + wide > W - 2 || y + dy < 14) continue;
+        if (!free(x - 3, y + dy - 13, x + wide + 3, y + dy + 4, was ? 3 : 0)) continue;
         const s = this.ink.get("mine/" + n.name, [{ text: n.name, size: 13, weight: 700, colour: PAL.ink2.text, x: 4, y: 17 }],
           wide + 8, 23);
-        out.push({ x: n.x, y: n.y, g, s, dx: dx - 4, dy: dy - UP - 17, up: 0, n: null });
+        out.push({ key: "mine/" + n.id, x: n.x, y: n.y, g, s, dx: dx - 4, dy: dy - UP - 17, up: 0, spot, n: null });
         break;
       }
     }
@@ -251,7 +332,23 @@ class Labels {
     this.drawn.set(key, s);
     return s;
   }
-  laySpots(free, out) {
+  // What has been laid, against what shows now: which are new, which go, and which only move. Those that go are drawn
+  // first, under the rest
+  keep(out) {
+    const was = this.live, live = this.live = new Map(), stay = new Set(out.map(q => q.key));
+    for (const [key, s] of was) {
+      if (stay.has(key)) continue;
+      if (!s.out && typeof key === "object") key.away = performance.now() + 500;
+      s.out = true;
+      live.set(key, s);
+    }
+    for (const q of out) {
+      const s = was.get(q.key), to = q.side || 0;
+      if (s && !s.lit) s.at = to;
+      live.set(q.key, s ? Object.assign(s, { q, to, out: false }) : { q, to, at: to, g: q.g, lit: 0, out: false });
+    }
+  }
+  laySpots(free, out, on, now) {
     const v = this.v, W = this.w, H = this.h, Z = v.stretch, k = H / (2 * v.ty), high = v.cam.dist;
     let left = this.most;
     for (const s of this.spots) {
@@ -259,17 +356,20 @@ class Labels {
       // (they are in order of rank: none closer together than this fits)
       if (left <= 0 || size * k / Math.max(1, high * 0.35) < 62) break;
       const p = v.project(s.x, s.y, -s.d * Z);
-      if (p[2] <= 0 || size * k / p[2] < 62 || p[0] < 4 || p[0] > W - 4 || p[1] < 8 || p[1] > H - 4) continue;
+      const was = !!on(s);
+      if (!was && s.away > now) continue;
+      if (p[2] <= 0 || size * k / p[2] < (was ? 57 : 62)) continue;
+      if (p[0] < 4 || p[0] > W - 4 || p[1] < 8 || p[1] > H - 4) continue;
       const whole = String(Math.floor(s.d + 1e-6));
       const tenth = s.d >= 31 ? "" : String(Math.floor((s.d * 10 + 1e-6) % 10));
       const wide = whole.length * 7.4 + (tenth ? 5.6 : 0);
-      if (!free(p[0] - wide / 2 - 5, p[1] - 8, p[0] + wide / 2 + 5, p[1] + 8)) continue;
-      if (!v.seen(s.x, s.y, -s.d * Z + 1.5)) continue;
+      if (!free(p[0] - wide / 2 - 5, p[1] - 8, p[0] + wide / 2 + 5, p[1] + 8, was ? 3 : 0)) continue;
+      if (!v.seen(s.x, s.y, -s.d * Z + 1.5, was ? 2 : 1)) continue;
       left--;
       const colour = PAL.ink2.spot, parts = [{ text: whole, size: 13, weight: 500, colour, x: 4, y: 15 }];
       if (tenth) parts.push({ text: tenth, size: 10, weight: 500, colour, x: 4.5 + whole.length * 7.4, y: 18 });
       const ink = this.ink.get("." + whole + "." + tenth, parts, wide + 10, 23);
-      out.push({ x: s.x, y: s.y, g: -s.d, s: ink, dx: -wide / 2 - 4, dy: -10.5, up: 0, n: null });
+      out.push({ key: s, x: s.x, y: s.y, g: -s.d, s: ink, dx: -wide / 2 - 4, dy: -10.5, up: 0, n: null });
     }
   }
   cross() {

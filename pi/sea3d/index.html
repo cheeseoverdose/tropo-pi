@@ -12,7 +12,7 @@
 <title>3D sea floor - Tropo Pi</title>
 <!-- SPDX-License-Identifier: MIT -->
 <!-- The 3D sea floor, a page of its own on the Pi (tropo_pi.py, /3d): the sea floor as the ships and the plane measured
-     it (Mayor Island, the Aldermen, off Coromandel Harbour, in one map from Coromandel to Tauranga), moved by touch, with you on the water as the radio's GPS says. Its parts: app.js (the page),
+     it (Mayor Island, the Aldermen, off Coromandel Harbour, in one map from Coromandel to White Island), moved by touch, with you on the water as the radio's GPS says. Its parts: app.js (the page),
      view.js, terrain.js, reader.js and shaders.js (the picture), labels.js, controls.js (fingers), pace.js (how fine a
      picture the phone keeps up with), radio.js (where you are), geo.js (places and tides), places.js (your points),
      track.js (where you've been) -->
@@ -129,6 +129,14 @@ body.light #foot { color:#0e225e; text-shadow:0 0 3px #fff, 0 0 2px #fff; } body
 #none .bar { width:min(320px, 80vw); height:8px; border-radius:4px; background:#26303a; overflow:hidden; }
 #none .bar i { display:block; height:100%; width:0; background:var(--accent); } #none p.bad { color:var(--warn); }
 
+@media (max-width:760px) and (min-height:481px) { /* a phone held upright: the lists open along the bottom, the map above them */
+  #side { width:auto; }
+  #side > .sheet { position:fixed; left:calc(var(--l) + 10px); right:calc(var(--r) + 10px); bottom:calc(var(--b) + 10px); width:auto;
+    max-height:calc(var(--tall, 80vh) / 2); }
+  #side:has(.sheet:not([hidden])) ~ #foot { visibility:hidden; }
+  #golist { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:18px; }
+  #golist .line:nth-child(2) { border-top:0; } #golist .line:last-child:nth-child(odd) { grid-column:1 / -1; }
+}
 @media (max-height:480px) { /* a phone held sideways */
   #btns { gap:5px; } #btns button { width:40px; height:40px; min-height:40px; } #card { width:min(340px, calc(100% - 90px)); }
   #side { flex-flow:row wrap; width:340px; } .sheet { max-height:calc(100vh - 130px); }

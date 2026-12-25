@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # sea3d_store.py - the 3D sea floor's map on the Pi (the page is sea3d/, at /3d): the sea floor from Coromandel to
-# Tauranga as squares of depths and heights (128 MB), its names, soundings, tracks and tides. It is too big to come with every update
+# White Island as squares of depths and heights (273 MB), its names, soundings, tracks and tides. It is too big to come with every update
 # of the Pi, so it has a branch of its own in this repository, and the Pi fetches it once, by itself, as soon as it has
 # the internet (tropo-fetch.service, or the page's Get it now), and again only when an update brings a newer map. It
 # stays in /var/lib/tropo-pi/maps/3d, so the page works in the field.
@@ -35,9 +35,9 @@ DATA = os.environ.get("TROPO_PI_DATA") or os.environ.get("TROPO_DATA") or "/var/
 ROOT = os.path.join(DATA, "maps", "3d")
 MANIFEST = os.environ.get("TROPO_SEA3D", os.path.join(HERE, "maps", "sea3d.json"))
 TARBALL = os.environ.get("TROPO_SEA3D_FROM", "https://codeload.github.com/%s/tar.gz/%s")
-NAME = re.compile(r"^(?:[a-z0-9_]{1,40}\.json|t/\d_\d{1,3}_\d{1,3}\.png)$")
+NAME = re.compile(r"^(?:[a-z0-9_]{1,40}\.json|t/\d{1,2}_\d{1,3}_\d{1,3}\.png)$")
 VERSION = re.compile(r"^[0-9a-f]{12}$")
-FILE_MAX = 16 << 20             # no file of a map is bigger than this (the spot depths, 6 MB of them, are the biggest)
+FILE_MAX = 16 << 20             # no file of a map is bigger than this (the spot depths, 4.5 MB of them, are the biggest)
 MAP_MAX = 400 << 20             # nor all of them together
 FILES_MAX = 4000
 KEEP_FREE = 300 << 20           # room left on the Pi's card for everything else
