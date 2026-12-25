@@ -630,5 +630,15 @@ class Store:
         self._bump("aprs")
         self.db.commit()
 
+    def aprs_incoming(self, after=0):
+        """The messages that came in after the one numbered `after`, the oldest first: the camera's page looks
+        through them for a photo asked for (camera.py)"""
+        return [dict(r) for r in self.db.execute(
+            "SELECT id, t, station, text FROM aprs WHERE dir = 'in' AND id > ? ORDER BY id", (int(after),))]
+
+    def aprs_incoming_last(self):
+        """The number of the newest message that came in, 0 when there is none"""
+        return self.db.execute("SELECT COALESCE(MAX(id), 0) FROM aprs WHERE dir = 'in'").fetchone()[0]
+
     def aprs_unread(self):
         return self.db.execute("SELECT COUNT(*) FROM aprs WHERE dir = 'in' AND read = 0 AND hidden = 0").fetchone()[0]

@@ -216,7 +216,12 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .thumbs b.tx { background:var(--warn); color:#111; } .thumbs b.rx { background:var(--accent); color:#111; }
 .dir { display:inline-block; font-size:13px; font-weight:800; padding:2px 7px; border-radius:6px; margin-right:8px; vertical-align:3px; }
 .dir.tx { background:var(--bad); color:#fff; } .dir.rx { border:2px solid var(--accent); color:var(--accent); padding:0 5px; }
-#rx-img, #rx-vimg { width:100%; border-radius:10px; display:block; background:#000; }
+#rx-img, #rx-vimg, #cam-img { width:100%; border-radius:10px; display:block; background:#000; }
+.camlist > div { display:flex; gap:12px; align-items:center; padding:6px; border-radius:12px; border:2px solid transparent; cursor:pointer; }
+.camlist > div.sel { border-color:var(--accent); background:#1c2a1e; }
+.camlist img { width:88px; aspect-ratio:4/3; object-fit:cover; border-radius:8px; background:#000; flex:none; display:block; }
+.camlist b { font-size:19px; font-variant-numeric:tabular-nums; } .camlist small { display:block; color:var(--dim); font-size:13px; margin-top:2px; }
+.asked div { padding:8px 0; border-top:1px solid var(--line); } .asked small { display:block; color:var(--dim); font-size:13px; margin-bottom:2px; }
 /* GPS: a card that folds to its heading and one line of what it holds; the day shown, with a step to the day before
    and after; every day by month, a month open at a time, older years folded whole; days picked to delete together */
 .fold > summary { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 12px; cursor:pointer;
@@ -727,7 +732,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
 
 <!-- Pictures: SSTV sent and heard -->
 <section id="s-pics" data-title="Pictures">
-  <button class="primary wide" data-go="s-send" style="margin-bottom:14px">Send a picture</button>
+  <div class="row" style="margin-bottom:14px"><button class="primary" data-go="s-send">Send a picture</button><button data-go="s-cam">Camera</button></div>
   <div class="card">
     <div class="rows" style="padding:0">
       <label><span class="grow"><span id="rx-h" style="display:block">Listen for pictures</span><span class="sub2" id="rx-sub"></span></span><input type="checkbox" id="rx-on"></label>
@@ -767,6 +772,60 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="row" style="margin-top:10px"><button class="danger" id="del">Delete photo</button></div>
   </div>
   <p class="note center" style="margin-bottom:14px">Your callsign, caption, the weather and the FSK ID go on every picture. <a href="#" data-go="s-call" style="color:var(--accent)">Change them</a></p>
+</section>
+
+<!-- The Pi's own camera (camera.py): a photo taken now, sent on like any other, or asked for over the air -->
+<section id="s-cam" data-tab="s-pics" data-title="Camera">
+  <div class="card">
+    <div class="kv"><div>Camera</div><div id="cam-name">–</div></div>
+    <p class="note warn" id="cam-none" hidden></p>
+    <button class="primary wide" id="cam-take" style="margin-top:12px">Take a photo</button>
+    <div class="check" style="margin-top:12px;padding-bottom:0"><span>Upside down<small>For a camera fitted the other way up</small></span><input id="cam-flip" type="checkbox"></div>
+  </div>
+  <div class="card" id="cam-pick" hidden>
+    <h2 id="cam-when"></h2>
+    <a id="cam-full" target="_blank"><img id="cam-img" alt=""></a>
+    <p class="note">Tap it to open it full size. Send it on:</p>
+    <div class="btns" style="margin-top:0">
+      <button id="cam-sstv">By SSTV</button><button id="cam-dmr">Over DMR data</button><button id="cam-tlk">Over the 70 cm link</button><button id="cam-mail">In an email</button>
+    </div>
+    <p class="note warn" id="cam-err" hidden></p>
+    <div class="row" style="margin-top:10px"><button class="danger" id="cam-del">Delete photo</button></div>
+  </div>
+  <div class="card">
+    <h2>Photos</h2>
+    <div class="camlist" id="cam-grid"></div>
+    <p class="note" id="cam-nophotos">None yet. What the camera takes stays on the Pi, the newest 100, each with a number of its own.</p>
+    <p class="note" id="cam-sheetp" hidden>Asked for over the air, this list goes as sheets of small pictures with these numbers, the newest
+      first. See the first as it would go:
+      <a href="/camera/sheet?how=sstv" target="_blank" style="color:var(--accent)">as an SSTV picture</a><span id="cam-per-sstv"></span>,
+      <a href="/camera/sheet?how=dmr" target="_blank" style="color:var(--accent)">over DMR data</a><span id="cam-per-dmr"></span> or
+      <a href="/camera/sheet?how=tlink" target="_blank" style="color:var(--accent)">over the 70 cm link</a><span id="cam-per-tlink"></span>.</p>
+  </div>
+  <div class="card">
+    <h2>Asked for over the air</h2>
+    <div class="check" style="border-top:0;padding-top:0"><span>Answer a request for a photo<small>Only from another station of your own callsign</small></span><input id="cam-ask" type="checkbox"></div>
+    <p class="note" id="cam-how">From your other station, send this one of these as a DMR data message or a 70 cm link message,
+      whichever is turned on here (under More):</p>
+    <p class="note"><b>PHOTO</b> for a photo taken now.<br><b>LIST</b> for a sheet of the photos kept here, small, each with its
+      number, the newest first. <b>LIST 2</b> for the next sheet.<br><b>PHOTO 17</b> for photo 17 again, in the most detail it can
+      come in.</p>
+    <p class="note">The answer comes back the same way. Anything longer is taken for talk, and nothing is sent.</p>
+    <p class="note">An APRS message asks too, and its answer is an SSTV picture, but not through a DM-32UV by itself: it hears
+      APRS only while Tools &gt; SSTV is closed, and sends a picture only while it is open. With a second radio on the sound card
+      that keys itself (VOX, in More &gt; Sound card) the picture goes out through that one; PD120, ROBOT36, SCOTTIE1 or MARTIN1
+      at the end of the message picks its mode.</p>
+    <p class="note" style="margin-bottom:0">An SSTV answer goes in (a photo asked for by its number, in PD 120)</p>
+    <div class="seg four" id="cam-mode" style="margin-top:8px"></div>
+    <p class="note" style="margin-bottom:0">A photo or a sheet sent as data is (a photo asked for by its number, large; the
+      bigger, the more small pictures on a sheet)</p>
+    <div class="seg three" id="cam-size" style="margin-top:8px">
+      <button data-z="small">Small</button><button data-z="medium">Medium</button><button data-z="large">Large</button>
+    </div>
+    <p class="note" id="cam-ready"></p>
+    <div class="asked" id="cam-asked"></div>
+    <p class="note" id="cam-noasked" style="margin:0">Nothing asked for yet.</p>
+  </div>
 </section>
 
 <!-- GPS: the radio's track, copied to the Pi: the map, the day on it, every day by month, the radio's state -->
@@ -1699,6 +1758,7 @@ function go(id, quiet) {
   if (id === "s-sum") sumLoad();
   if (id === "s-sat") satShow();
   if (id === "s-pi") upLoad(true);      // (GitHub is asked now, not what it said up to ten minutes ago)
+  if (id === "s-cam") cmLoad(true).catch(e => toast(e.message));
   if (id === "s-mailset" && window.mailSetLoad) mailSetLoad();
   if (S) drawRadioJob(S.radio);         // a cable job's card: on its own pages only
 }
@@ -1826,6 +1886,105 @@ $("del").onclick = async () => {
   if (!sel || !await ask("Delete this photo from the Pi?", "Delete", true)) return;
   try { await api("/api/photos/" + sel, { method: "DELETE" }); choose(null); await loadPhotos(); } catch (e) { toast(e.message); }
 };
+
+// --- The camera (camera.py): the Pi's own, on its page under Pictures. A photo taken, picked, sent on; and what
+// was asked for over the air. Asked again every 5 s while the page is open ---
+let CM = null, cmSel = null, cmBusy = false;
+const CM_HOW = { aprs: "APRS", dmr: "DMR data", tlink: "70 cm link" };
+function cmErr(t) { txt($("cam-err"), t || ""); hid($("cam-err"), !t); }
+async function cmLoad(again) {
+  if (cmBusy) return;
+  cmBusy = true;
+  try { CM = await api("/api/camera" + (again ? "?again=1" : "")); cmDraw(); } finally { cmBusy = false; }
+}
+function cmDraw() {
+  const c = CM.camera, st = CM.settings;
+  txt($("cam-name"), c.kind ? c.name + (c.kind === "usb" ? " (USB)" : "") : "none");
+  txt($("cam-none"), c.why || ""); hid($("cam-none"), !!c.kind);
+  $("cam-flip").checked = st.flip; $("cam-ask").checked = st.ask;
+  if (!CM.photos.some(p => p.id === cmSel)) cmSel = CM.photos.length ? CM.photos[0].id : null;   // the newest, to begin with
+  const g = $("cam-grid"); g.textContent = "";
+  for (const p of CM.photos) {                  // the list: each photo's number, as it is asked for over the air
+    const row = document.createElement("div"), im = document.createElement("img"), t = document.createElement("span"),
+      n = document.createElement("b"), w = document.createElement("small");
+    im.src = "/camera/" + p.id + "/thumb.jpg"; im.alt = "";
+    n.textContent = p.n; w.textContent = when(p.t) + (p.by === "asked" ? " · asked for by " + (p.who || "your other station") : "");
+    t.append(n, w); row.append(im, t);
+    row.onclick = () => { cmSel = p.id; cmErr(""); cmDraw(); scrollToEl($("cam-pick")); };
+    if (p.id === cmSel) row.classList.add("sel");
+    g.appendChild(row);
+  }
+  hid($("cam-nophotos"), CM.photos.length > 0);
+  hid($("cam-sheetp"), !CM.photos.length);
+  for (const via of ["sstv", "dmr", "tlink"]) {          // how many small pictures a sheet holds each way, as things are set
+    const sh = CM.sheets[via];
+    txt($("cam-per-" + via), " (" + sh.per + " to a sheet" + (sh.pages > 1 ? ", " + sh.pages + " sheets" : "") + ")");
+  }
+  const p = CM.photos.find(x => x.id === cmSel);
+  hid($("cam-pick"), !p);
+  if (p) {
+    txt($("cam-when"), "Photo " + p.n + " · " + when(p.t) + (p.by === "asked" ? ", asked for by " + (p.who || "your other station") : ""));
+    const src = "/camera/" + p.id + ".jpg";
+    if ($("cam-img").getAttribute("src") !== src) { $("cam-img").src = src; $("cam-full").href = src; }
+  }
+  const m = $("cam-mode"); m.textContent = "";
+  for (const { id: k, name } of (S ? S.modes : [])) {
+    const b = document.createElement("button");
+    b.textContent = name; b.classList.toggle("on", k === st.ask_mode);
+    b.onclick = () => cmSet({ ask_mode: k });
+    m.appendChild(b);
+  }
+  $("cam-size").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.z === st.ask_size));
+  // What can ask this station right now: the radio is in one mode at a time, and hears only that one
+  const r = CM.ready, ways = [!r.dmr && "over DMR data", !r.tlink && "over the 70 cm link"].filter(Boolean);
+  const now = ways.length ? "A request reaches this station now " + ways.join(" and ") + "." :
+    S && S.path === "radio" ? "Neither DMR data nor the 70 cm link is on, and with Tools > SSTV open the radio hears no APRS " +
+      "message: nothing can ask this station right now." :
+    "Neither DMR data nor the 70 cm link is on (More): only an APRS message reaches this station now" +
+      (r.sstv ? ", and its picture can't go out (" + r.sstv + ")." : ".");
+  txt($("cam-ready"), !st.ask ? "Off: a request is not answered." : "On, for " + (CM.mine || "your callsign") +
+    "'s other stations. " + now + (c.kind ? "" : " There is no camera: only the list and the photos kept can be sent."));
+  const a = $("cam-asked"); a.textContent = "";
+  for (const e of CM.asked) {
+    const row = document.createElement("div"), l = document.createElement("small"), v = document.createElement("span");
+    l.textContent = when(e.t) + " · " + e.who + " · " + (CM_HOW[e.how] || e.how) + " · “" + e.text + "”";
+    v.textContent = e.did ? "Sent: " + e.did : "Nothing sent: " + (e.error || ""); if (!e.did) v.className = "warn";
+    row.append(l, v); a.appendChild(row);
+  }
+  hid($("cam-noasked"), CM.asked.length > 0);
+}
+async function cmSet(change) {
+  try { CM.settings = (await api("/api/camera/settings", { body: change })).settings; cmDraw(); }
+  catch (e) { toast(e.message); }
+  cmLoad().catch(() => {});        // what follows from the settings: how many to a sheet
+}
+$("cam-flip").onchange = () => cmSet({ flip: $("cam-flip").checked });
+$("cam-ask").onchange = () => cmSet({ ask: $("cam-ask").checked });
+$("cam-size").querySelectorAll("button").forEach(b => b.onclick = () => cmSet({ ask_size: b.dataset.z }));
+$("cam-take").onclick = async () => {
+  const b = $("cam-take"); b.disabled = true; b.textContent = "Taking it…"; cmErr("");
+  try { cmSel = (await api("/api/camera/take", { body: {} })).id; await cmLoad(); scrollToEl($("cam-pick")); }
+  catch (e) { toast(e.message); cmLoad(true).catch(() => {}); }
+  b.disabled = false; b.textContent = "Take a photo";
+};
+async function cmSend(via) {
+  if (!cmSel) return;
+  cmErr("");
+  try {
+    const j = await api("/api/camera/" + cmSel + "/send", { body: { via, size: CM.settings.ask_size } });
+    if (via === "sstv") { go("s-send"); await loadPhotos(j.photo); scrollToEl($("pick")); }    // its mode is picked there
+    else if (via === "dmr") { toast("On its way over DMR data"); go("s-dmr"); }
+    else if (via === "tlink") { toast("On its way over the 70 cm link"); go("s-tlk"); }
+    else toast("It is in the email you are writing: Messages > Mail");
+  } catch (e) { cmErr(e.message); }
+}
+$("cam-sstv").onclick = () => cmSend("sstv"); $("cam-dmr").onclick = () => cmSend("dmr");
+$("cam-tlk").onclick = () => cmSend("tlink"); $("cam-mail").onclick = () => cmSend("mail");
+$("cam-del").onclick = async () => {
+  if (!cmSel || !await ask("Delete this photo from the Pi?", "Delete", true)) return;
+  try { await api("/api/camera/" + cmSel, { method: "DELETE" }); cmSel = null; await cmLoad(); } catch (e) { toast(e.message); }
+};
+setInterval(() => { if (cur === "s-cam" && !document.hidden) cmLoad().catch(() => {}); }, 5000);
 
 // --- Sending overlay ---
 $("tx-stop").onclick = () => api("/api/stop", { body: {} }).catch(e => toast(e.message));

@@ -8,7 +8,8 @@
 #   Messages  APRS text messages (the bridge's packet radio: radio_packet.py, packet.py, packet_store.py), voice memos
 #             as packet data or on FM (voice_memo.py, radio_voice.py), and mail through the home station
 #   Pictures  every SSTV picture sent (SENT) and heard on the radio (HEARD, sstv_rx.py), in colour, live while one
-#             comes in; Send a picture: a photo or a test pattern as an SSTV picture with your callsign
+#             comes in; Send a picture: a photo or a test pattern as an SSTV picture with your callsign; Camera: the
+#             Pi's own camera (camera.py), its photos sent on, or asked for over the air by your other station
 #   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
 #             (radio_link.py, gps_store.py): each day's walk, GPX files to download; the sea floor and the aerial
 #             photos under its map (map_packs.py), and the points of interest you put on it yourself (places_store.py);
@@ -49,6 +50,7 @@ from pysstv.sstv import FREQ_BLACK, FREQ_SYNC, byte_to_freq
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import camera       # noqa: E402
 import dmr_link     # noqa: E402
 import dmr_store    # noqa: E402
 import link_store   # noqa: E402
@@ -240,9 +242,10 @@ def photo_path(pid, kind=""):
     return os.path.join(PHOTOS, pid + kind + ".jpg")
 
 
-def add_photo(stream, text_at="top"):
+def add_photo(stream, text_at="top", temp=False):
     """A photo kept for sending; text_at says where its callsign goes (a picture heard already has the sender's
-    at the top)"""
+    at the top; "none": it has its own). temp: made to answer a request over the air (the camera's), so not among
+    Send a picture's photos, and gone again soon"""
     try:
         im = Image.open(stream)
         im = ImageOps.exif_transpose(im)        # an iPhone photo stands the way it was taken
@@ -256,9 +259,9 @@ def add_photo(stream, text_at="top"):
     t = im.copy()
     t.thumbnail((360, 360))
     t.save(photo_path(pid, "_t"), quality=80)
-    if text_at != "top":
+    if text_at != "top" or temp:
         with open(os.path.join(PHOTOS, pid + ".json"), "w") as f:
-            json.dump({"text_at": text_at}, f)
+            json.dump(dict({"text_at": text_at}, **({"temp": time.time()} if temp else {})), f)
     return pid
 
 
@@ -275,6 +278,7 @@ def list_photos():
         names = [n[:-4] for n in os.listdir(PHOTOS) if re.fullmatch(r"[0-9a-f]{12}\.jpg", n)]
     except OSError:
         return []
+    names = [n for n in names if not photo_meta(n).get("temp")]
     names.sort(key=lambda n: os.path.getmtime(os.path.join(PHOTOS, n + ".jpg")), reverse=True)
     return [{"id": n, "time": os.path.getmtime(os.path.join(PHOTOS, n + ".jpg"))} for n in names]
 
@@ -389,6 +393,8 @@ def picture(pid, mode, s):
         return make_pattern(pid, cls.WIDTH, cls.HEIGHT, s)
     im = Image.open(photo_path(pid)).convert("RGB")
     im = ImageOps.fit(im, (cls.WIDTH, cls.HEIGHT), Image.LANCZOS)
+    if photo_meta(pid).get("text_at") == "none":
+        return im                       # the camera's sheet of thumbnails: your callsign is in its own bottom line
     d = ImageDraw.Draw(im)
     h = cls.HEIGHT
     lines = [(s["callsign"] or "NOCALL", h // 7)]
@@ -2660,7 +2666,8 @@ def api_dmr_file():
         if most is None:
             raise ValueError("Small, medium or large")
         try:
-            got = mail_filter.fit_photo(mail_filter.open_image(data), most, DMR_WIDTHS)
+            im = mail_filter.open_image(data)
+            got = mail_filter.webp_ready(data, im, most, DMR_WIDTHS[0]) or mail_filter.fit_photo(im, most, DMR_WIDTHS)
         except ValueError as ex:
             raise ValueError("That photo: %s" % ex)
         if got is None:
@@ -2912,7 +2919,9 @@ def api_tlink_file():
         if most is None:
             raise ValueError("Small, medium or large")
         try:
-            got = mail_filter.fit_photo(mail_filter.open_image(data), most, TLINK_WIDTHS)
+            im = mail_filter.open_image(data)
+            got = mail_filter.webp_ready(data, im, most, TLINK_WIDTHS[0]) or \
+                mail_filter.fit_photo(im, most, TLINK_WIDTHS)
         except ValueError as ex:
             raise ValueError("That photo: %s" % ex)
         if got is None:
@@ -2975,6 +2984,324 @@ def tlink_file(mid):
                       download_name=tlink.clean_name(m["name"]))
     r.headers["X-Content-Type-Options"] = "nosniff"
     return r
+
+
+# --- The camera: a Pi camera module or a USB webcam (camera.py), on its own page under Pictures. A photo taken there,
+# or asked for over the air by another of your own stations, goes out like any other picture: by SSTV, as a photo over
+# DMR data or the 70 cm link, or in an email ------------------------------------------------------------------------
+
+CAM = camera.Store(os.path.join(DATA, "camera"))
+CAM_OLD_S = 300.0       # a request this old isn't answered: it waited out a power cut, or a radio that was off
+CAM_GAP_S = 20.0        # at least this long between two photos asked for over the air
+CAM_LOOK_S = 3.0
+_cam = {"last": 0.0}
+
+
+def inner(method, path, **kw):
+    """One of the panel's own requests, made from inside: a camera photo goes the way a phone's does, through the
+    same checks. Its answer; ValueError with what it said when it refused"""
+    r = app.test_client().open(path, method=method, headers={"X-Tropo": "1"}, base_url="http://localhost", **kw)
+    j = r.get_json(silent=True) or {}
+    if r.status_code != 200 or j.pop("ok", True) is False:
+        raise ValueError(j.get("error") or "HTTP %d" % r.status_code)
+    return j
+
+
+def cam_put(data, name, via, mode=None, size="medium", to=None, text_at="top", temp=False):
+    """A JPEG on its way. sstv: among the photos to send (its id there), and sent now when a mode is given; dmr,
+    tlink: queued as a photo for the other station, shrunk to the size; mail: in the email being written"""
+    if via == "sstv":
+        if mode is not None and mode not in SEND_MODES:
+            raise ValueError("Unknown mode")
+        pid = add_photo(io.BytesIO(data), text_at, temp)
+        if mode is not None:
+            sender.start("picture", pid, mode)
+        return {"photo": pid}
+    if via == "dmr":
+        return inner("POST", "/api/dmr/file", data={"file": (io.BytesIO(data), name), "size": size,
+                                                    "orig_bytes": str(len(data))})
+    if via == "tlink":
+        return inner("POST", "/api/tlink/file", data={"file": (io.BytesIO(data), name), "size": size, "to": to or ""})
+    if via == "mail":
+        return inner("POST", "/api/mail/draft/photo", data={"photo": (io.BytesIO(data), name), "name": name,
+                                                            "orig_bytes": str(len(data))})
+    raise ValueError("By SSTV, DMR data, the 70 cm link or mail")
+
+
+def cam_send(cid, via, mode=None, size="medium", to=None, temp=False):
+    """A kept camera photo on its way (cam_put)"""
+    with open(CAM.path(cid), "rb") as f:
+        data = f.read()
+    name = "camera-%s.jpg" % time.strftime("%H%M%S", time.localtime(CAM.meta(cid).get("t") or time.time()))
+    return cam_put(data, name, via, mode, size, to, temp=temp)
+
+
+def cam_room(via, size):
+    """A photo as data that way at that size: (the bytes it may be, the widths the way's shrinker tries)"""
+    return (dict(DMR_PHOTO)[size], DMR_WIDTHS) if via == "dmr" else (dict(TLINK_PHOTO)[size], TLINK_WIDTHS)
+
+
+def cam_per(via, mode=None, size="medium"):
+    """The thumbnails across and down on a sheet that goes that way (camera.grid_sstv, grid_data)"""
+    return camera.grid_sstv(MODES[mode][0].WIDTH) if via == "sstv" else camera.grid_data(cam_room(via, size)[0])
+
+
+def cam_sheet(page, via, mode=None, size="medium"):
+    """A sheet of the camera's kept photos as it goes one way: (its bytes, {"page", "pages", "numbers", "per": how
+    many a sheet holds, "type"}). As an SSTV picture: a JPEG of the mode's own size. As data: the WebP itself, made
+    to the size's bytes here (the way's shrinker takes it as it is, mail_filter.webp_ready), in this order: as wide
+    as fits at the shrinker's best quality, but no narrower than its thumbnails stay worth looking at; there, a
+    lower quality (which costs the eye far less than a blur); and only for photos that are all fine detail (grass,
+    gravel), the thumbnails blurred as well. The numbers stay as sharp as they were drawn"""
+    grid, title = cam_per(via, mode, size), load_settings()["callsign"]
+    if via == "sstv":
+        im, info = CAM.sheet(page, (MODES[mode][0].WIDTH, MODES[mode][0].HEIGHT), grid, title)
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=95)
+        return buf.getvalue(), dict(info, per=grid[0] * grid[1], type="image/jpeg")
+    room, widths = cam_room(via, size)
+    widths = [w for w in widths if grid[0] * camera.THUMB_MIN <= w <= camera.SHEET_MAX]
+    best = mail_filter.QUALITIES[0]
+
+    def made(width, soft=0, quality=best):
+        im, info = CAM.sheet(page, camera.sheet_size(width, grid), grid, title, soft)
+        return mail_filter.webp(im, width, quality)[0], info
+
+    k = 0
+    while True:
+        blob, info = made(widths[k])
+        if len(blob) <= room or k == len(widths) - 1:
+            break
+        # The bytes go about with the area: on to the width that should fit, then a step at a time
+        guess = widths[k] * (room / len(blob)) ** 0.5
+        k = max(k + 1, next((i for i, w in enumerate(widths) if w <= guess * 1.08), len(widths) - 1))
+    for soft, quality in [(0, q) for q in mail_filter.QUALITIES[1:]] + \
+            [(r, mail_filter.QUALITIES[-1]) for r in camera.SOFTER]:
+        if len(blob) <= room:
+            break
+        blob, info = made(widths[k], soft, quality)
+    if len(blob) > room:
+        raise ValueError("the sheet doesn't fit %d bytes" % room)
+    return blob, dict(info, per=grid[0] * grid[1], type="image/webp")
+
+
+def cam_tidy(now=None):
+    """The pictures made to answer earlier requests (add_photo's temp), gone from the photos to send once they are
+    ten minutes old: sent by then, and kept on the Pictures tab as every picture sent is"""
+    now = now or time.time()
+    try:
+        names = [n[:-5] for n in os.listdir(PHOTOS) if re.fullmatch(r"[0-9a-f]{12}\.json", n)]
+    except OSError:
+        return
+    for pid in names:
+        made = photo_meta(pid).get("temp")
+        if made and now - float(made) > 600:
+            for end in (".jpg", "_t.jpg", ".json"):
+                try:
+                    os.remove(os.path.join(PHOTOS, pid + end))
+                except OSError:
+                    pass
+
+
+def cam_ready():
+    """Why a photo couldn't go each way right now with nobody at the Pi (None: it could): {"sstv", "dmr", "tlink"}"""
+    s = load_settings()
+    sstv = None
+    if not s["callsign"]:
+        sstv = "no callsign set for pictures"
+    elif sender.busy():
+        sstv = "busy sending"
+    elif send_path(s) != "radio" and not s["vox"]:
+        sstv = "SSTV isn't open on the radio"       # (Tools > SSTV: the radio keys itself there; a sound card can't)
+    with dmr_lock:
+        try:
+            dmr_ready(dmr())
+            by_dmr = None
+        except ValueError:
+            by_dmr = "DMR data is off"
+    with tlink_lock:
+        by_link = None if tlink_db().settings()["on"] else "the 70 cm link is off"
+    return {"sstv": sstv, "dmr": by_dmr, "tlink": by_link}
+
+
+def cam_say(how, who, text):
+    """A line back to the station that asked, the way it asked: only when there is no photo to send it"""
+    try:
+        if how == "aprs":
+            with pkt_lock:
+                pkt().aprs_queue(who, text[:packet_store.APRS_TEXT_MAX], False)
+        elif how == "dmr":
+            inner("POST", "/api/dmr/send", json={"text": text})
+        else:
+            inner("POST", "/api/tlink/send", json={"text": text, "to": who})
+    except ValueError as e:
+        print("Camera: no answer went to %s: %s" % (who, e), flush=True)
+
+
+def cam_answer(how, who, ask, text):
+    """What a station of your own asked of the camera (ask: camera.parse's what, number and how), done and sent the
+    way it asked or the way the request came: a photo taken now; a sheet of the kept photos' thumbnails with their
+    numbers (cam_sheet: as many to a sheet as the way shows well); or a kept photo by its number, in the most detail
+    the way carries (the large size as data, PD 120 by SSTV unless another mode is asked for). What came of it is kept
+    for the Camera page"""
+    what, n, word = ask
+    s = CAM.settings()
+    via = {"": {"aprs": "sstv", "dmr": "dmr", "tlink": "tlink"}[how], "dmr": "dmr", "link": "tlink"}.get(word, "sstv")
+    mode = None
+    if via == "sstv":
+        mode = word if word in SEND_MODES else "pd120" if what == "get" and word == "" else s["ask_mode"]
+    by = " by " + (MODES[mode][1] + " SSTV" if mode else {"dmr": "DMR data", "tlink": "the 70 cm link"}[via])
+    to = who if how == "tlink" else None
+    try:
+        if time.time() - _cam["last"] < CAM_GAP_S:
+            raise ValueError("busy, ask again in a minute")
+        why = cam_ready()[via]
+        if why:
+            raise ValueError(why)
+        cam_tidy()
+        if what == "list":
+            data, info = cam_sheet(n, via, mode, s["ask_size"])
+            _cam["last"] = time.time()
+            name = "photos-%d.%s" % (info["page"], info["type"].split("/")[1].replace("jpeg", "jpg"))
+            cam_put(data, name, via, mode, s["ask_size"], to, text_at="none", temp=True)
+            did = "sheet %d of %d%s" % (info["page"], info["pages"], by)
+            CAM.log(how=how, who=str(who), text=text, did=did)
+        else:
+            cid = CAM.find(n) if what == "get" else CAM.take(by="asked", who=str(who))
+            _cam["last"] = time.time()
+            cam_send(cid, via, mode, "large" if what == "get" else s["ask_size"], to, temp=True)
+            did = ("photo %d%s" % (n, by)) if what == "get" else "a new photo" + by
+            CAM.log(how=how, who=str(who), text=text, did=did, photo=cid)
+        print("Camera: for %s, %s" % (who, did), flush=True)
+    except ValueError as e:
+        CAM.log(how=how, who=str(who), text=text, error=str(e))
+        print("Camera: nothing for %s (%s): %s" % (who, text, e), flush=True)
+        cam_say(how, who, "%s: %s" % ("No list" if what == "list" else "No photo", e))
+
+
+def cam_look():
+    """One look at the messages that came in, for one asking the camera for something (camera.parse: a photo now,
+    the list, a kept photo), every CAM_LOOK_S while that is on. Only another station of your own callsign may ask,
+    or over DMR data your other station: this one transmitting at its owner's request, never at anyone else's.
+    Nothing from before asking was switched on counts, nor anything old"""
+    if not CAM.settings()["ask"]:
+        return 0
+    with pkt_lock:
+        db = pkt()
+        mine = db.get("mycall") or load_settings()["callsign"]
+        last = {"aprs": db.aprs_incoming_last()}
+        seen = CAM.seen()
+        new = [("aprs", m["id"], m["t"], m["station"], m["text"]) for m in db.aprs_incoming(seen["aprs"])] \
+            if seen and "aprs" in seen else []
+    for how, lock, store in (("dmr", dmr_lock, dmr), ("tlink", tlink_lock, tlink_db)):
+        with lock:
+            db = store()
+            rows = [m for m in db.list(50) if m["dir"] == "in"]
+            peer = db.settings().get("peer_id") if how == "dmr" else None
+        last[how] = max([m["id"] for m in rows] + [0])
+        if seen and how in seen:
+            new += [(how, m["id"], m["t"], m["peer"], m["text"] or "") for m in rows
+                    if m["id"] > seen[how] and m["kind"] == "text" and m["state"] == "received"
+                    and (how != "dmr" or (peer and int(m["peer"]) == int(peer)))]
+    if seen != last:
+        CAM.set_seen(last)
+    done = 0
+    for how, _, t, who, text in sorted(new, key=lambda m: m[2]):
+        ask = camera.parse(text)
+        if ask is None:
+            continue
+        own = mine
+        if how == "tlink":                  # the link's own callsign for this station, as the bridge has it
+            own = (bridge_status().get("link") or {}).get("call") or mine
+        if how != "dmr" and not camera.same_owner(who, own):
+            CAM.log(how=how, who=str(who), text=text, error="not one of your own stations: nothing sent")
+            continue
+        if time.time() - t > CAM_OLD_S:
+            CAM.log(how=how, who=str(who), text=text, error="it came too long ago: nothing sent")
+            continue
+        cam_answer(how, who, ask, text)
+        done += 1
+    return done
+
+
+def cam_loop():
+    while True:
+        try:
+            cam_look()
+        except Exception as e:          # a look that went wrong must not be the last
+            print("Camera: looking for requests:", repr(e), flush=True)
+        time.sleep(CAM_LOOK_S)
+
+
+@app.route("/api/camera")
+def api_camera():
+    """What the Camera page shows: the camera there is (?again=1: looked for now), its photos, the settings, what
+    was asked for over the air and how a photo could be sent right now"""
+    cam = CAM.camera(again=request.args.get("again") == "1")
+    cam.pop("tool", None)
+    with pkt_lock:
+        mine = pkt().get("mycall") or load_settings()["callsign"]
+    photos, st = CAM.list(), CAM.settings()
+    per = {via: cam_per(via, st["ask_mode"], st["ask_size"]) for via in ("sstv", "dmr", "tlink")}
+    return jsonify(ok=True, camera=cam, photos=photos, settings=st, asked=CAM.asked(), ready=cam_ready(), mine=mine,
+                   sheets={via: {"per": g[0] * g[1], "pages": camera.sheets(len(photos), g) if photos else 0}
+                           for via, g in per.items()})
+
+
+@app.route("/camera/sheet")
+def camera_sheet():
+    """The list as it goes when asked for over the air, to look at: a sheet of thumbnails with their numbers
+    (?how=sstv, in the page's mode; dmr or tlink, at the page's size, the very bytes that would go; ?page=2: the
+    next)"""
+    via, st = request.args.get("how") or "sstv", CAM.settings()
+    try:
+        if via not in ("sstv", "dmr", "tlink"):
+            raise ValueError("how")
+        data, info = cam_sheet(int(request.args.get("page") or 1), via, st["ask_mode"], st["ask_size"])
+    except ValueError:
+        abort(404)
+    return send_file(io.BytesIO(data), mimetype=info["type"], max_age=0)
+
+
+@app.route("/api/camera/take", methods=["POST"])
+def api_camera_take():
+    return ok(id=CAM.take())
+
+
+@app.route("/camera/<cid>.jpg")
+@app.route("/camera/<cid>/thumb.jpg", defaults={"kind": "_t"})
+def camera_photo(cid, kind=""):
+    try:
+        return send_file(CAM.path(cid, kind), mimetype="image/jpeg", max_age=86400)
+    except ValueError:
+        abort(404)
+
+
+@app.route("/api/camera/<cid>", methods=["DELETE"])
+def api_camera_delete(cid):
+    CAM.delete(cid)
+    return ok()
+
+
+@app.route("/api/camera/<cid>/send", methods=["POST"])
+def api_camera_send(cid):
+    """A camera photo sent on: {via: sstv (it joins the photos of Send a picture, where its mode is picked), dmr or
+    tlink (size, and for the link the station it is for), or mail}"""
+    j = request.get_json(force=True) or {}
+    size = j.get("size") or "medium"
+    if size not in camera.SIZES:
+        raise ValueError("Small, medium or large")
+    return ok(**cam_send(cid, str(j.get("via") or ""), size=size, to=j.get("to")))
+
+
+@app.route("/api/camera/settings", methods=["POST"])
+def api_camera_settings():
+    """Upside down or not, and photos asked for over the air. Switched on, only what comes from then on counts"""
+    was = CAM.settings()["ask"]
+    s = CAM.set_settings(request.get_json(force=True) or {})
+    if s["ask"] and not was:
+        CAM.set_seen(None)
+    return ok(settings=s)
 
 
 @app.route("/api/clock", methods=["POST"])
@@ -3087,6 +3414,7 @@ if __name__ == "__main__":
     os.makedirs(PHOTOS, exist_ok=True)
     if shack_pi():
         WIFI.start()
+    threading.Thread(target=cam_loop, daemon=True).start()      # photos asked for over the air, when that is on
     try:
         from waitress import serve
         serve(app, host=a.host, port=a.port, threads=6)

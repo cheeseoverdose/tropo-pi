@@ -1,0 +1,452 @@
+# camera.py - the Pi's own camera, for the panel's Camera page (tropo_pi.py): a Raspberry Pi camera module on its
+# ribbon cable (rpicam-still takes the photo, libcamera-still on an older system), or with none of those a USB webcam
+# (ffmpeg takes a frame: any camera Linux knows as a webcam with no driver of its own, a keychain camera in its webcam
+# mode among them). A photo taken from the page, or asked for over the air by another of your own stations, is kept
+# here and sent like any other picture: as an SSTV picture, as a photo over DMR data or the 70 cm link, or in an email.
+#
+#   /var/lib/tropo-pi/camera/<id>.jpg      the photo, 1600 px at most (<id>_t.jpg its thumbnail, <id>.json when,
+#                                          for whom and with which camera)
+#   /var/lib/tropo-pi/camera/settings.json upside down or not, and photos asked for over the air: on or off, the SSTV
+#                                          mode an APRS message is answered in, the size of a photo sent as data
+#   /var/lib/tropo-pi/camera/asked.json    what was asked for over the air and what came of it, the newest 30, the
+#                                          last message of each kind looked at, and the next photo's number
+#
+# Every photo has a number, counted up from 1 and never used twice, so a number asked for over the air means the
+# photo it meant when its list was sent. Asking over the air is one short message from a station of your own callsign
+# (parse() below): PHOTO for a photo taken now, LIST for a sheet of the kept photos' thumbnails with their numbers
+# (the newest first; LIST 2 the next sheet), PHOTO 17 for that photo again in more detail; each with how it should
+# come, if it matters. Nothing else is a request, so a conversation that mentions a photo never sets the camera off.
+#
+# A sheet holds as many thumbnails as the way it goes shows well (grid_sstv, grid_data): nine as an SSTV picture
+# (sixteen in PD 120), each a photo's own 4 by 3; as data, what its bytes carry at about 900 a thumbnail, from two
+# to twelve. Measured with real photographs: fewer bytes than that and a thumbnail is too small to tell what it is.
+
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+
+DEFAULT_DIR = os.environ.get("TROPO_CAMERA_DIR") or os.path.join(
+    os.environ.get("TROPO_PI_DATA", "/var/lib/tropo-pi"), "camera")
+SYS_VIDEO = "/sys/class/video4linux"
+KEEP = 100                      # photos kept: the oldest go
+LOG_KEEP = 30
+WIDTH, HEIGHT = 1600, 1200      # 4 by 3, as an SSTV picture is
+FIND_S = 20.0                   # which camera there is: asked this often at most
+ID_RE = re.compile(r"^[0-9a-f]{12}$")
+MODES = ("robot36", "scottie1", "martin1", "pd120")
+SIZES = ("small", "medium", "large")
+DEFAULTS = {"flip": False, "ask": False, "ask_mode": "robot36", "ask_size": "medium"}
+ASK = ("PHOTO", "PIC", "PICTURE")
+LIST = ("LIST",)                # (not PHOTOS: one letter from PHOTO, which with a number is something else)
+SHEET_MAX = 640                 # a sheet as data is this wide at most: its thumbnails are no sharper than that
+THUMB_MIN = 80                  # and no narrower than this for each thumbnail: smaller says nothing
+# A sheet too big for its bytes even so: its thumbnails blurred this much, in turn (the least that fits)
+SOFTER = (0.4, 0.6, 0.8, 1.1, 1.5, 2.0, 2.8, 3.8)
+# A sheet as data: the thumbnails across and down, by the bytes it may be (the first it reaches)
+GRIDS = ((10800, (4, 3)), (8100, (3, 3)), (5400, (3, 2)), (3600, (2, 2)), (0, (2, 1)))
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+HOW = {"ROBOT36": "robot36", "ROBOT": "robot36", "SCOTTIE1": "scottie1", "SCOTTIE": "scottie1",
+       "MARTIN1": "martin1", "MARTIN": "martin1", "PD120": "pd120", "PD": "pd120",
+       "SSTV": "sstv", "DMR": "dmr", "LINK": "link"}
+POSITION = re.compile(r"\s*@\d{1,2}\.\d+[NS] \d{1,3}\.\d+[EW]\s*$")     # what a radio adds to a message when asked
+
+
+def parse(text):
+    """What a message asks of the camera: None when it asks nothing, else (what, number, how):
+
+        ("new", None, how)      PHOTO           a photo taken now
+        ("get", 17, how)        PHOTO 17        the kept photo with that number, in more detail
+        ("list", 1, how)        LIST, LIST 2    a sheet of the kept photos' thumbnails with their numbers
+
+    how: "" for however suits the way the request came, an SSTV mode (robot36, scottie1, martin1, pd120), "sstv"
+    (the page's mode), "dmr" or "link": PHOTO PD120, LIST DMR, PHOTO 17 LINK. The whole message is the request:
+    anything longer, or with a word it doesn't know, is talk"""
+    words = re.sub(r"[^A-Za-z0-9 ]+", " ", POSITION.sub("", str(text or ""))).upper().split()
+    if not words or len(words) > 4 or words[0] not in ASK + LIST:
+        return None
+    what, rest, n = ("list" if words[0] in LIST else "new"), words[1:], None
+    if rest and rest[0].isdigit():
+        n, rest = int(rest[0]), rest[1:]
+        if n < 1:
+            return None
+        what = "get" if what == "new" else what
+    how = HOW.get("".join(rest)) if rest else ""            # PD 120 as PD120
+    if how is None:
+        return None
+    return what, (n or 1) if what == "list" else n, how
+
+
+def grid_sstv(width):
+    """A sheet as an SSTV picture that wide: its thumbnails across and down. As many each way, so each keeps a
+    photo's 4 by 3: three (nine thumbnails), four in a mode 600 px wide or more (PD 120: sixteen)"""
+    return (4, 4) if width >= 600 else (3, 3)
+
+
+def grid_data(room):
+    """A sheet as data of at most room bytes: its thumbnails across and down, as many as those bytes carry at a
+    size worth looking at (about 900 bytes each): twelve, nine, six, four or two"""
+    return next(g for most, g in GRIDS if room >= most)
+
+
+def sheet_size(width, grid):
+    """A sheet that wide whose thumbnails are 4 by 3: its (width, height), the line at the bottom included"""
+    cols, rows = grid
+    return width, rows * ((width // cols) * 3 // 4) + _band(width)
+
+
+def _band(width):
+    return max(14, width // 24)     # the line at the bottom of a sheet
+
+
+def sheets(count, grid):
+    """How many sheets that many photos fill"""
+    return max(1, -(-count // (grid[0] * grid[1])))
+
+
+def _font(size):
+    from PIL import ImageFont
+    try:
+        return ImageFont.truetype(FONT, size)
+    except OSError:
+        try:
+            return ImageFont.load_default(size)
+        except TypeError:               # an older Pillow: its one small font
+            return ImageFont.load_default()
+
+
+def base(call):
+    """A callsign without its SSID: ZL1ABC of ZL1ABC-7"""
+    return str(call or "").upper().strip().split("-")[0]
+
+
+def same_owner(a, b):
+    """Two stations of one callsign: your own station asking, whatever its SSID"""
+    return bool(base(a)) and base(a) == base(b)
+
+
+def _run(cmd, timeout):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return 1, "it didn't answer in %d s" % timeout
+    except OSError as e:
+        return 1, str(e)
+
+
+def _read(path):
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def modules(tool, run=_run):
+    """The camera modules libcamera finds, [(its number, its sensor's name)]: a USB webcam it lists too is left out
+    (rpicam-still can't take a photo with one)"""
+    code, out = run((tool, "--list-cameras"), 15)
+    found = []
+    for line in out.splitlines():
+        m = re.match(r"\s*(\d+) : (\S+) \[[^\]]*\] \((.*)\)", line)
+        if m and "usb" not in m.group(3).lower():
+            found.append((int(m.group(1)), m.group(2)))
+    return found
+
+
+def webcams(sys_video=SYS_VIDEO):
+    """The USB webcams Linux knows, [(its device, its name)]: each one's picture node, not the one beside it that
+    carries only numbers. A Pi 5's own video nodes (its camera connectors' and its image processor's) aren't on USB"""
+    found = []
+    try:
+        names = sorted((n for n in os.listdir(sys_video) if re.fullmatch(r"video\d+", n)), key=lambda n: int(n[5:]))
+    except OSError:
+        return found
+    for n in names:
+        d = os.path.join(sys_video, n)
+        if os.path.basename(os.path.realpath(os.path.join(d, "device", "subsystem"))) != "usb":
+            continue
+        if _read(os.path.join(d, "index")).strip() not in ("", "0"):
+            continue
+        found.append(("/dev/" + n, _read(os.path.join(d, "name")).strip() or "USB camera"))
+    return found
+
+
+class Store:
+    def __init__(self, folder=DEFAULT_DIR, run=_run, sys_video=SYS_VIDEO, which=shutil.which):
+        self.folder, self.run, self.sys_video, self.which = folder, run, sys_video, which
+        self._busy = threading.Lock()           # one photo taken at a time
+        self._lock = threading.RLock()          # the photos' numbers and asked.json: one change at a time
+        self._found = (0.0, None)
+
+    # --- Which camera ---------------------------------------------------------------------------------------------
+
+    def camera(self, again=False):
+        """The camera a photo would be taken with: {"kind": "module" or "usb", "name", ...}, or {"kind": None, "why"}.
+        A camera module first, a USB webcam when there is none. Asked at most every FIND_S, or again now"""
+        now = time.monotonic()
+        if again or self._found[1] is None or now - self._found[0] > FIND_S:
+            self._found = (now, self._find())
+        return dict(self._found[1])
+
+    def _find(self):
+        tool = self.which("rpicam-still") or self.which("libcamera-still")
+        if tool:
+            found = modules(tool, self.run)
+            if found:
+                return {"kind": "module", "name": found[0][1], "tool": tool, "number": found[0][0]}
+        cams = webcams(self.sys_video)
+        if cams:
+            if not self.which("ffmpeg"):
+                return {"kind": None, "why": "A USB camera is plugged in, but ffmpeg isn't on the Pi: update it "
+                                             "(More > The Pi)"}
+            return {"kind": "usb", "name": cams[0][1], "device": cams[0][0]}
+        return {"kind": None, "why": "No camera found: a Pi camera module on its ribbon cable (restart the Pi after "
+                                     "fitting it), or a USB webcam"}
+
+    # --- Photos ---------------------------------------------------------------------------------------------------
+
+    def path(self, cid, kind=""):
+        """A photo's file ("_t": its thumbnail): ValueError when there is none"""
+        p = os.path.join(self.folder, "%s%s.jpg" % (cid, kind))
+        if not ID_RE.match(str(cid or "")) or not os.path.isfile(p):
+            raise ValueError("That photo has gone")
+        return p
+
+    def meta(self, cid):
+        try:
+            with open(os.path.join(self.folder, cid + ".json")) as f:
+                m = json.load(f)
+            return m if isinstance(m, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def list(self):
+        """The photos, the newest first: [{"id", "n" (its number), "t", "by", "who", "camera"}]"""
+        try:
+            ids = [n[:-4] for n in os.listdir(self.folder) if n.endswith(".jpg") and ID_RE.match(n[:-4])]
+        except OSError:
+            return []
+        out = []
+        for cid in ids:
+            m = self.meta(cid)
+            try:
+                t = float(m.get("t") or os.path.getmtime(os.path.join(self.folder, cid + ".jpg")))
+            except (OSError, TypeError, ValueError):
+                continue
+            n = m.get("n")
+            out.append({"id": cid, "n": n if isinstance(n, int) and n > 0 else None, "t": t,
+                        "by": m.get("by") or "page", "who": m.get("who"), "camera": m.get("camera")})
+        if any(p["n"] is None for p in out):
+            with self._lock:                    # those whose note was lost: numbered now, the oldest first
+                for p in sorted((p for p in out if p["n"] is None), key=lambda p: p["t"]):
+                    m = self.meta(p["id"])
+                    n = m.get("n")
+                    if not (isinstance(n, int) and n > 0):      # (not numbered meanwhile by another look)
+                        n = self._number(max(q["n"] or 0 for q in out))
+                        self._write(p["id"] + ".json", dict(m, t=p["t"], n=n))
+                    p["n"] = n
+        out.sort(key=lambda p: (p["t"], p["n"]), reverse=True)
+        return out
+
+    def _number(self, top=0):
+        """The next photo's number: counted up from 1 and never used twice. top: the highest a kept photo has, so
+        that a count that was lost starts above them all"""
+        with self._lock:
+            a = self._load("asked.json", {})
+            n = max(a["next"] if isinstance(a.get("next"), int) else 1, top + 1, 1)
+            a["next"] = n + 1
+            self._write("asked.json", a)
+            return n
+
+    def find(self, n):
+        """The photo with that number: its id. ValueError when there is none (deleted since, or never was)"""
+        for p in self.list():
+            if p["n"] == n:
+                return p["id"]
+        raise ValueError("there is no photo %s" % n)
+
+    def sheet(self, page, size, grid, title="", soft=0):
+        """A sheet of the kept photos' thumbnails, each with its number, the newest first: (the picture, {"page",
+        "pages", "numbers": those on it}). size: its (width, height); grid: the thumbnails across and down. The line
+        at the bottom says which photos, which sheet of how many, and the title (your callsign), as much of that as
+        fits. soft: the thumbnails blurred that much (fewer bytes as data: photos that are all fine detail, grass or
+        gravel, otherwise don't fit), the numbers as sharp as ever. ValueError when there are no photos, or no such
+        sheet"""
+        from PIL import Image, ImageDraw, ImageFilter, ImageOps
+        photos = self.list()
+        if not photos:
+            raise ValueError("no photos kept on the Pi")
+        (w, h), (cols, rows) = size, grid
+        pages = sheets(len(photos), grid)
+        if not 1 <= page <= pages:
+            raise ValueError("no sheet %d, there %s %d" % (page, "is" if pages == 1 else "are", pages))
+        shown = photos[(page - 1) * cols * rows: page * cols * rows]
+        band = _band(w)
+        cw, ch = w // cols, (h - band) // rows
+        im = Image.new("RGB", (w, h), (16, 20, 24))
+        d = ImageDraw.Draw(im)
+        font = _font(max(12, ch // 4))
+        for k, p in enumerate(shown):
+            x, y = (k % cols) * cw, (k // cols) * ch
+            try:
+                with Image.open(self.path(p["id"], "_t")) as t:
+                    t = ImageOps.fit(t.convert("RGB"), (cw - 2, ch - 2), Image.LANCZOS)
+                im.paste(t.filter(ImageFilter.GaussianBlur(soft)) if soft else t, (x + 1, y + 1))
+            except (OSError, ValueError):
+                pass                            # its thumbnail has gone: its number on an empty place
+            d.text((x + 4, y + 1), str(p["n"]), font=font, fill=(255, 255, 255), stroke_width=max(2, ch // 40),
+                   stroke_fill=(0, 0, 0))
+        first, last, of = shown[0]["n"], shown[-1]["n"], len(photos)
+        lines = ("%s %d to %d of %d, sheet %d/%d" % (title, first, last, of, page, pages),
+                 "%s %d-%d of %d, %d/%d" % (title, first, last, of, page, pages),
+                 "%d-%d of %d, %d/%d" % (first, last, of, page, pages), "%d-%d, %d/%d" % (first, last, page, pages))
+        for line, px in [(line.strip(), px) for line in lines for px in (band - 4, band - 5)]:
+            font = _font(px)
+            if d.textlength(line, font=font) <= w - 6:
+                break                           # the most that fits the width (a small sheet's is short)
+        d.text((4, h - band + 1), line, font=font, fill=(235, 235, 235))
+        return im, {"page": page, "pages": pages, "numbers": [p["n"] for p in shown]}
+
+    def delete(self, cid):
+        self.path(cid)
+        for end in (".jpg", "_t.jpg", ".json"):
+            try:
+                os.remove(os.path.join(self.folder, cid + end))
+            except OSError:
+                pass
+
+    def take(self, by="page", who=None):
+        """A photo taken now and kept: its id. ValueError saying why not. One at a time"""
+        from PIL import Image
+        if not self._busy.acquire(blocking=False):
+            raise ValueError("The camera is taking a photo already")
+        try:
+            cam = self.camera()
+            if cam["kind"] is None:
+                cam = self.camera(again=True)           # plugged in since the last look, perhaps
+            if cam["kind"] is None:
+                raise ValueError(cam["why"])
+            os.makedirs(self.folder, exist_ok=True)
+            tmp = os.path.join(self.folder, "new.jpg")
+            flip = bool(self.settings()["flip"])
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            if cam["kind"] == "module":
+                cmd = [cam["tool"], "--nopreview", "--camera", str(cam["number"]), "--timeout", "1500", "--width",
+                       str(WIDTH), "--height", str(HEIGHT), "--quality", "90", "--output", tmp]
+                cmd += ["--rotation", "180"] if flip else []
+                # A module that focuses (Camera Module 3) focuses for this photo; one that can't, or a system too
+                # old to know the word, takes it without
+                tries = (cmd + ["--autofocus-on-capture"], cmd)
+            else:
+                head = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "v4l2"]
+                tail = ["-i", cam["device"], "-ss", "1", "-frames:v", "1", "-q:v", "2", tmp]     # a second to settle
+                tries = (head + ["-input_format", "mjpeg", "-video_size", "1280x720"] + tail, head + tail)
+            out = ""
+            for cmd in tries:
+                code, out = self.run(tuple(cmd), 30)
+                if code == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+                    break
+            else:
+                self._found = (0.0, None)               # gone, perhaps: looked for again next time
+                raise ValueError("The camera (%s) didn't take a photo: %s" % (
+                    cam["name"], (out.strip().splitlines() or ["it said nothing"])[-1][:200]))
+            try:
+                im = Image.open(tmp)
+                im = im.convert("RGB")
+            except Exception:
+                raise ValueError("The camera (%s) gave something that isn't a photo" % cam["name"])
+            if flip and cam["kind"] == "usb":
+                im = im.rotate(180)
+            im.thumbnail((WIDTH, WIDTH))
+            cid = secrets.token_hex(6)
+            t = im.copy()
+            t.thumbnail((360, 360))
+            t.save(os.path.join(self.folder, cid + "_t.jpg"), quality=80)
+            with self._lock:
+                top = max([p["n"] for p in self.list()] or [0])
+                self._write(cid + ".json", {"n": self._number(top), "t": time.time(), "by": by, "who": who,
+                                            "camera": cam["name"], "w": im.width, "h": im.height})
+            part = os.path.join(self.folder, cid + ".part")
+            im.save(part, "JPEG", quality=90)
+            os.replace(part, os.path.join(self.folder, cid + ".jpg"))      # in the list only once it is all there
+            os.remove(tmp)
+            for old in self.list()[KEEP:]:
+                self.delete(old["id"])
+            return cid
+        finally:
+            self._busy.release()
+
+    # --- Settings, and what was asked for over the air ------------------------------------------------------------
+
+    def _load(self, name, default):
+        try:
+            with open(os.path.join(self.folder, name)) as f:
+                v = json.load(f)
+            return v if isinstance(v, type(default)) else default
+        except (OSError, ValueError):
+            return default
+
+    def _write(self, name, value):
+        os.makedirs(self.folder, exist_ok=True)
+        tmp = os.path.join(self.folder, name + ".tmp")
+        with open(tmp, "w") as f:
+            json.dump(value, f, indent=1)
+        os.replace(tmp, os.path.join(self.folder, name))
+
+    def settings(self):
+        s = dict(DEFAULTS)
+        s.update({k: v for k, v in self._load("settings.json", {}).items() if k in DEFAULTS})
+        if s["ask_mode"] not in MODES:
+            s["ask_mode"] = DEFAULTS["ask_mode"]
+        if s["ask_size"] not in SIZES:
+            s["ask_size"] = DEFAULTS["ask_size"]
+        s["flip"], s["ask"] = bool(s["flip"]), bool(s["ask"])
+        return s
+
+    def set_settings(self, new):
+        s = self.settings()
+        for k in ("flip", "ask"):
+            if k in new:
+                s[k] = bool(new[k])
+        if "ask_mode" in new:
+            if new["ask_mode"] not in MODES:
+                raise ValueError("Robot 36, Scottie 1, Martin 1 or PD 120")
+            s["ask_mode"] = new["ask_mode"]
+        if "ask_size" in new:
+            if new["ask_size"] not in SIZES:
+                raise ValueError("Small, medium or large")
+            s["ask_size"] = new["ask_size"]
+        self._write("settings.json", s)
+        return s
+
+    def asked(self):
+        """What was asked for over the air, the newest first"""
+        return list(self._load("asked.json", {}).get("log") or [])
+
+    def log(self, **entry):
+        with self._lock:
+            a = self._load("asked.json", {})
+            a["log"] = ([dict(entry, t=entry.get("t") or time.time())] + list(a.get("log") or []))[:LOG_KEEP]
+            self._write("asked.json", a)
+
+    def seen(self):
+        """The last message of each kind looked at ({"aprs": id, "dmr": id, "tlink": id}), None before the first"""
+        s = self._load("asked.json", {}).get("seen")
+        return dict(s) if isinstance(s, dict) else None
+
+    def set_seen(self, seen):
+        """None: nothing looked at yet, so the next look starts from what is there then"""
+        with self._lock:
+            a = self._load("asked.json", {})
+            if a.get("seen") != seen:
+                a["seen"] = dict(seen) if seen is not None else None
+                self._write("asked.json", a)

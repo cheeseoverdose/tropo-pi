@@ -258,6 +258,16 @@ def fit_photo(im, budget, widths=WIDTHS):
     return None
 
 
+def webp_ready(data, im, budget, widest):
+    """A photo that already is what fit_photo makes (a plain WebP of at most budget bytes, no wider than widest and
+    at most twice that high): (its bytes as they are, width, height), else None. Not made again: every making takes
+    a little more from it, and the camera's sheet of thumbnails comes fitted to its bytes"""
+    if len(data) <= budget and data[:4] == b"RIFF" and data[8:16] == b"WEBPVP8 " and \
+            im.width <= widest and im.height <= 2 * widest:
+        return data, im.width, im.height
+    return None
+
+
 def shrink_photo(data, budget):
     """A photo's bytes as a WebP of at most budget bytes (fit_photo). ValueError if it can't be read"""
     return fit_photo(open_image(data), budget)

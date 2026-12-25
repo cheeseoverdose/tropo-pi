@@ -128,6 +128,19 @@ class TestAttachments(unittest.TestCase):
         self.assertLessEqual(r["air_s"], mf.EMAIL_AIR_S)
         self.assertGreater(r["air_s"], 20)      # it uses its room: a bigger photo, not a tiny one
 
+    def test_a_photo_ready_as_it_is(self):
+        """What the shrinker makes itself isn't made again; anything else is"""
+        im = mail_filter.open_image(jpeg())
+        blob, w, h = mail_filter.fit_photo(im, 4000)
+        small = mail_filter.open_image(blob)
+        self.assertEqual(mail_filter.webp_ready(blob, small, 4000, 480), (blob, w, h))
+        self.assertIsNone(mail_filter.webp_ready(blob, small, len(blob) - 1, 480))      # too many bytes
+        self.assertIsNone(mail_filter.webp_ready(blob, small, 4000, w - 1))             # too wide
+        self.assertIsNone(mail_filter.webp_ready(jpeg(), im, 10 ** 9, 10 ** 6))         # not a WebP
+        buf = io.BytesIO()
+        small.save(buf, "WEBP", lossless=True)                                           # nor the plain kind of one
+        self.assertIsNone(mail_filter.webp_ready(buf.getvalue(), small, 10 ** 9, 480))
+
     def test_files(self):
         small = b"waypoint,lat,lon\n" + b"hut,-39.2,175.6\n" * 40
         big = os.urandom(20000)

@@ -368,6 +368,89 @@ It finds each picture by its VIS header, straightens it by the sync pulses
 error, so SSB pictures on HF come out too. A picture that fades out partway is
 kept as far as it came. While the Pi sends, it doesn't listen to itself.
 
+## The camera
+
+Pictures > **Camera** is the Pi's own camera: a Raspberry Pi camera module on
+its ribbon cable, or with none of those a USB webcam (any that Linux takes for
+a webcam with no driver of its own; a keychain camera in its webcam mode
+counts). **Take a photo** takes one now. It stays on the Pi (the newest 100)
+and can be sent on:
+
+- **By SSTV:** it joins Send a picture's photos, where you pick the mode and
+  see it as it will go, with your callsign on it.
+- **Over DMR data** or **over the 70 cm link:** as a photo to your other
+  station, shrunk to the size picked on the page, as from those pages.
+- **In an email:** it goes into the email you are writing (Messages > Mail).
+
+A camera module: a Pi 5 and a Pi Zero take the narrow 22-pin cable, the other
+models the 15-pin one, and the Pi finds the camera when it next starts.
+**Upside down** turns the photo for a camera fitted the other way up. A NoIR
+module has no infrared filter, so its colours in daylight are off.
+
+**The list.** Every photo has a number, counted up from 1 and never used
+twice, so a number keeps meaning the same photo for as long as the Pi has it.
+The page lists the photos by it, the newest first.
+
+**Asked for over the air:** with **Answer a request for a photo** on, another
+station of your own callsign can ask this one for a photo, for the list, or
+for a photo off the list. Send one of these from it as a DMR data message or
+as a 70 cm link message, whichever this Pi's radio has turned on (More > DMR
+data, More > 70 cm link): the radio is in one mode at a time and hears only
+that one, and the answer comes back the same way.
+
+| Send | It does |
+|---|---|
+| `PHOTO` | The camera takes a photo now, and it is sent |
+| `LIST` | A sheet of the photos kept on the Pi is sent: small ones, the newest first, each with its number. `LIST 2` is the next sheet. The sheet's bottom line says which photos it has and how many sheets there are |
+| `PHOTO 17` | Photo 17 off the list is sent again, in the most detail the way it comes can carry: the large size as data, PD 120 as an SSTV picture |
+
+How many small pictures a sheet holds goes by what the way carries, each kept
+big enough to tell what it is (80 by 60 pixels at the least):
+
+| The sheet goes | It holds |
+|---|---|
+| Over DMR data | 4, 6 or 12: the page's size small, medium or large (about 30 s, 1 minute and 2 minutes on the air) |
+| Over the 70 cm link | 2, 4 or 9, by the same sizes: about as long on the air, which carries fewer bytes there |
+| As an SSTV picture | 9, or 16 in PD 120 |
+
+As data a sheet is made to the size's bytes: as wide as fits, then at a lower
+picture quality, and for photos of nothing but fine detail (grass, gravel)
+with the small pictures blurred a little. Its numbers stay sharp. The page
+says how many a sheet holds as things are set, and shows the first sheet as
+it would go each way.
+
+**By APRS and SSTV.** An APRS message to this radio's callsign asks too, and
+since it can't carry a photo its answer is an SSTV picture, on the channel
+the radio is on, in the mode picked on the page (or the one at the end of the
+message: `PHOTO PD120`, `LIST ROBOT36`, `SCOTTIE1`, `MARTIN1`). A DM-32UV
+can't do that by itself: it hears APRS only while Tools > SSTV is closed, and
+sends a picture only while it is open. So it hears the request and answers
+with one line saying the picture can't go. With a second radio on the sound
+card that keys itself (VOX on, in More > Sound card) the DM-32UV hears the
+request and the picture goes out through the other. (`SSTV`, `DMR` or `LINK`
+at the end asks for the answer that way whatever way the request came: for a
+station that can hear one way and send another, which one DM-32UV can't.)
+
+- When it can't be done (no camera, no such photo or sheet, DMR data off),
+  one line saying why goes back the way the request came. Otherwise the
+  picture is the answer.
+- Only a message that is just the request counts: "Photo of the hut came out
+  well" is talk, and nothing is sent. Nothing that came before this was
+  switched on is answered, nothing more than 5 minutes old, and one thing at a
+  time: one request, one picture.
+- The page lists what was asked for and what came of it, and says which way a
+  request can reach this station right now.
+
+### The law (New Zealand)
+
+As for mail's home station: this one transmits a picture only when a station of
+your own callsign asks it to (over DMR data, your other station's radio), one
+picture for one request, and stops: your own station under your remote control
+(condition 7). A request from anyone else is ignored, and nothing is sent. An
+SSTV picture has your callsign on it and as its FSK ID, and a photo as data
+goes as everything else does over DMR data and the 70 cm link, each piece
+under your callsign (condition 2).
+
 ## The GPS copy
 
 Plug the programming cable into the radio and switch it on: the GPS tab's
