@@ -6,6 +6,7 @@
 #   python3 -m unittest discover -s tests
 
 import io
+import json
 import os
 import stat
 import sys
@@ -204,6 +205,67 @@ class TestPanelMail(unittest.TestCase):
         r = self.post("/api/mail/settings", {"password": "short"})
         self.assertEqual(r.status_code, 400)
         self.post("/api/mail/settings", {"role": "off"})
+
+    def test_power(self):
+        """The power mail goes at: the radio's own setting until a level is picked, on the Mail page for every role
+        and in More > Mail, with what the bridge says of the radio (pi/radio_power.py)"""
+        def bridge(**mail_power):
+            with open(tropo_pi.BRIDGE_STATUS, "w") as f:
+                json.dump({"mail_power": mail_power} if mail_power else {}, f)
+            tropo_pi._bridge_cache = (0.0, None)
+        self.addCleanup(bridge)
+        bridge()
+        st = self.field()
+        self.assertIsNone(st["power"])
+        p = self.get("/api/mail").get_json()["power"]
+        self.assertEqual(p, {"way": "fm", "names": ["0.5 W", "1 W", "2.5 W", "5 W", "9 W"], "level": None, "own": None,
+                             "held": False, "note": None})        # the mail channel is on 2 m: full power is 9 W
+        r = self.post("/api/mail/settings", {"power": 3}).get_json()
+        self.assertEqual((r["settings"]["power"], r["power"]["level"]), (3, 3))
+        for path, key in (("/api/mail", None), ("/api/mail/settings", None), ("/api/status", "mail")):
+            j = self.get(path).get_json()
+            self.assertEqual((j[key] if key else j)["power"]["level"], 3, path)
+        for bad in (5, -1, "full"):
+            r = self.post("/api/mail/settings", {"power": bad})
+            self.assertEqual((r.status_code, r.get_json()["error"]), (400, "That isn't one of the radio's power levels"))
+        # The radio as the bridge reads it: what it sends at by itself, mail's level on it now, a radio that can't
+        bridge(radio=True, count=5, own=1, tx_hz=144650000, held={"how": "aprs", "level": 3}, note=None)
+        p = self.get("/api/status").get_json()["mail"]["power"]
+        self.assertEqual((p["own"], p["held"], p["note"]), (1, True, None))
+        bridge(radio=True, count=5, own=1, tx_hz=144650000, held=None, note="This radio's firmware can't")
+        self.assertEqual(self.get("/api/mail").get_json()["power"]["note"], "This radio's firmware can't")
+        bridge(radio=False, own=1, held={"how": "aprs", "level": 3})    # the cable out: nothing is known of the radio
+        p = self.get("/api/mail").get_json()["power"]
+        self.assertEqual((p["own"], p["held"]), (None, False))
+        # At home and as a relay the same setting, on the page for each
+        for role, extra in (("home", {}), ("relay", {"home_call": "ZL1ABC-10"})):
+            r = self.post("/api/mail/settings", dict({"role": role}, **extra)).get_json()
+            self.assertEqual((r["settings"]["role"], r["power"]["level"]), (role, 3))
+            self.assertEqual(self.get("/api/mail").get_json()["power"]["level"], 3)
+        # Over DMR data the channel is the radio's: full power is 8 W or 9 W by its band, when the bridge knows it
+        self.post("/api/mail/settings", {"role": "field", "link": "dmr"})
+        self.assertEqual(self.get("/api/mail").get_json()["power"]["names"][-1], "8 or 9 W")
+        bridge(radio=True, own=2, tx_hz=438500000)
+        self.assertEqual(self.get("/api/mail").get_json()["power"]["names"][-1], "8 W")
+        r = self.post("/api/mail/settings", {"power": None, "link": "fm"}).get_json()
+        self.assertEqual((r["settings"]["power"], r["power"]["level"]), (None, None))
+        self.post("/api/mail/settings", {"role": "off"})
+
+    def test_the_page_has_the_picker_for_every_role(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(tropo_pi.__file__)), "panel.html"), encoding="utf-8") as f:
+            page = f.read()
+        html = page.split("<script>", 1)[0]
+        for block, pick in (("ml-field", "ml-power"), ("ml-relay", "mr-power"), ("ml-home", "mh-power")):
+            at = html.index('<div id="%s"' % block)
+            nxt = min(html.index('<div id="%s"' % b, at + 1) if b != block and html.find('<div id="%s"' % b, at + 1) > 0
+                      else len(html) for b in ("ml-field", "ml-relay", "ml-home", "ml-pick"))
+            self.assertIn('<select class="pw" id="%s">' % pick, html[at:nxt], block)
+        # More > Mail: one card, shown for every role but off
+        at = html.index('<section id="s-mailset"')
+        card = html.index('id="ms-powercard"', at)
+        self.assertLess(card, html.index('<div id="ms-field"', at))     # outside the roles' own cards: for each of them
+        self.assertIn('<select id="ms-power">', html[card:html.index('<div id="ms-field"', at)])
+        self.assertIn('hid($("ms-powercard"), role === "off")', page)
 
 
 if __name__ == "__main__":

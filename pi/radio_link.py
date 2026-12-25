@@ -34,6 +34,10 @@
 # panel's Satellites page or by itself as one rises, and what it follows read for the page. The radio sets the
 # frequencies and corrects them for Doppler itself.
 #
+# Mail's transmit power through the cable (radio_power.py): with a level picked on the Mail page, it goes on the radio
+# while mail has the radio (a check-in in the field; a home station or a relay while it answers), mail's frames wait
+# until it is there, and the radio's own setting is put back after.
+#
 # The radio's debug link (docs/spec/debuglink.md in the firmware): frames A5 5A cmd seq len16 payload crc16. The radio
 # takes a frame where a request may begin, so a frame never follows a weather sentence without a short gap, and
 # nothing is sent while a reply is due (request and answer in turn: on this radio the cable's line is its PTT too,
@@ -321,6 +325,14 @@ class RadioLink(threading.Thread):
                                      fix=self._sat_fix, busy=self._sat_busy)
         if self.packet is not None:
             self.packet.other_cmd = self.sat.command
+        import radio_power
+        # The power mail goes at, when the Mail page picks one: put on the radio while mail has it, the radio's own
+        # put back after. The drivers hold mail's frames until it is there
+        self.mail_ways = [d for d in (self.packet, self.dgram, self.tlink) if d is not None]    # each carries mail
+        self.power = radio_power.Control(self._request, status, log, self._mail_use, self._mail_service,
+                                         link_error=LinkError, no_answer=NoAnswer)
+        for d in self.mail_ways:
+            d.power_wait = self.power.waiting
         self.gps_now = None             # the radio's GPS fix as last read: (lat, lon, alt, its time, when read)
         self.data_turn = 0              # whose turn it is when more than one of them is due
         self.dry_run, self.clock = dry_run, clock
@@ -429,10 +441,30 @@ class RadioLink(threading.Thread):
         if radio is None:
             self.gps_now = None
         self.sat.reset(radio, self.features if radio is not None else None)
+        self.power.reset(radio)
+
+    def _mail_use(self):
+        """The way mail has the radio now ("fm", "dmr" or "70cm"), for radio_power; None when it doesn't"""
+        for d in self.mail_ways:
+            if d.mail_has_radio():
+                return d.mail.link
+        return None
+
+    def _mail_service(self):
+        """Mail's settings and its store, for radio_power: any of the drivers' (they share one mail store)"""
+        return self.mail_ways[0].mail if self.mail_ways else None
 
     def _data_step(self, now):
         """Packet radio's turn with the radio, DMR data's, the 70 cm link's or the satellites': whichever is due,
-        in turn when more than one is. True if one had it"""
+        in turn when more than one is. True if one had it. Mail's power goes first: its frames wait for it"""
+        try:
+            if self.power.due(now):
+                self.power.step(now)
+                return True
+        except LinkError:
+            raise
+        except Exception as e:      # mail's power is an extra: a fault of its own stops it, not the cable's work
+            self.power.fail(e)
         each = (self.packet, self.dgram, self.tlink, self.sat)
         for i in range(len(each)):
             k = (self.data_turn + i) % len(each)
@@ -509,7 +541,7 @@ class RadioLink(threading.Thread):
                     self._where()
                 fast = self.hearing is not None or (self.packet is not None and self.packet.busy()) or \
                     (self.dgram is not None and self.dgram.busy()) or \
-                    (self.tlink is not None and self.tlink.busy()) or self.sat.busy()
+                    (self.tlink is not None and self.tlink.busy()) or self.sat.busy() or self.power.busy()
                 time.sleep(0.02 if fast else 0.1)
             except NoAnswer:
                 self.misses += 1

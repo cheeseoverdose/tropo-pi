@@ -54,6 +54,8 @@ DEFAULTS = {
                                 # data, on the DMR channel the radio is on) or "70cm" (the 70 cm link, on the
                                 # link's channel). Both stations say the same
     "mhz": 144.650,             # the mail channel: the radio has to be on it
+    "power": None,              # the transmit power mail goes at: None, the radio's own setting; else one of the
+                                # radio's levels, 0 its lowest (radio_power.py puts it on the radio while mail has it)
     "answer": True,             # home: answer check-ins (off: it only listens)
     "address": "",              # home: the radio's mailbox (a Gmail address)
     "name": "",                 # home: your name, on what the field sends
@@ -64,6 +66,7 @@ DEFAULTS = {
     "email_s": mf.EMAIL_AIR_S,
     "checkin_s": mf.CHECKIN_AIR_S,
 }
+POWER_LEVELS = 5            # the DM-32UV's power levels: 0.5, 1, 2.5 and 5 W, and its full power
 PHOTO_SIZES = {"small": 300, "medium": 380, "large": 440}
 CALL_RE = re.compile(r"^[A-Z0-9]{3,6}(-(\d|1[0-5]))?$")
 
@@ -136,6 +139,13 @@ class Store:
                 v = round(float(v), 4)
                 if not 144.0 <= v <= 148.0 and not 430.0 <= v <= 440.0:
                     raise ValueError("The mail channel is a 2 m or 70 cm frequency, like 144.650")
+            elif k == "power":
+                try:
+                    v = None if v in (None, "", "radio") else int(v)
+                except (TypeError, ValueError):
+                    v = -1
+                if v is not None and not 0 <= v < POWER_LEVELS:
+                    raise ValueError("That isn't one of the radio's power levels")
             elif k == "answer":
                 v = bool(v)
             elif k == "address":

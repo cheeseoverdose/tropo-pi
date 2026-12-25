@@ -63,6 +63,7 @@ import pi_update    # noqa: E402
 import places_store  # noqa: E402
 import radio_aprs  # noqa: E402
 import radio_panel  # noqa: E402
+import radio_power  # noqa: E402
 import sea3d_store  # noqa: E402
 import tlink        # noqa: E402
 import usb_choice   # noqa: E402
@@ -865,6 +866,13 @@ def mail_public(st, db):
     return out
 
 
+def mail_power(st):
+    """The Mail page's power picker (radio_power.py): the radio's levels by name for the way mail goes, the one picked
+    (None: the radio's own setting), and what the bridge says of the radio: the level it sends at by itself, whether
+    mail's is on it now"""
+    return radio_power.page(st, bridge_status().get("mail_power"))
+
+
 def mail_status_kw():
     """For /api/status: how mail stands, in a few words"""
     with mail_lock:
@@ -876,6 +884,7 @@ def mail_status_kw():
         if st["role"] == "home":
             out.update(ready=bool(st["address"]) and bool(db.secret()), answer=st["answer"],
                        mailbox=db.get("mailbox"), waiting=len(db.box("wait")))
+    out["power"] = mail_power(st)       # (the bridge's status is read outside mail's lock)
     return {"mail": out}
 
 
@@ -920,6 +929,7 @@ def api_mail():
                        sent=db.box("sent", limit=30), waiting=db.waiting(), want=db.get("want", []),
                        rest=db.get("rest", []), book=mail_book(db),
                        draft=bool(d and (d["subject"] or d["body"] or d["rcpt"] or d["atts"])))
+    out["power"] = mail_power(st)
     return jsonify(out)
 
 
@@ -1236,7 +1246,9 @@ def api_mail_cancel():
 def api_mail_settings():
     with mail_lock:
         db = mail()
-        return jsonify(settings=mail_public(db.settings(), db), approved=db.approved())
+        st = db.settings()
+        pub, approved = mail_public(st, db), db.approved()
+    return jsonify(settings=pub, approved=approved, power=mail_power(st))
 
 
 @app.route("/api/mail/settings", methods=["POST"])
@@ -1250,7 +1262,8 @@ def api_mail_settings_save():
                 raise ValueError("That isn't an app password: Gmail's are 16 letters")
             db.set_secret(pw)
         st = db.set_settings({k: v for k, v in j.items() if k in mail_store.DEFAULTS})
-        return ok(settings=mail_public(st, db))
+        pub = mail_public(st, db)
+    return ok(settings=pub, power=mail_power(st))
 
 
 @app.route("/api/mail/approved", methods=["POST"])

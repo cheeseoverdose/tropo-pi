@@ -912,6 +912,37 @@ waits for the next one. **Stop the check-in** stops it at any time. When the
 home station doesn't answer, the field station calls three more times, then
 gives up.
 
+### Power
+
+Each station's Mail page has **Power**, and More > Mail has it again: the
+power its radio sends mail at. **The radio's setting** leaves the radio
+alone: FM packet and the 70 cm link go at the radio's own Tools > APRS > Power
+("As channel" unless you changed it there), DMR data at the power of the
+channel the radio is on, and the page says what that comes to now. Or pick a
+level: 0.5, 1, 2.5 or 5 W, or full power (8 W on 70 cm, 9 W on 2 m). The Pi
+then puts that level on the radio, and takes it off again:
+
+- In the field, as a check-in starts, before its first frame goes. A few
+  seconds after its last frame the radio has its own setting back.
+- At a home station or a relay, for as long as it answers on its channel.
+  Take the radio off the channel or turn **Answer check-ins** off, and its
+  own setting comes back.
+
+By FM packet and over the 70 cm link the level goes into the radio's Tools >
+APRS > Power, so the radio's own APRS beacons go at it too meanwhile. Over DMR
+data it is the power of the channel the radio is on, as the radio's own power
+key changes it, so anything else sent on that channel goes at it meanwhile.
+The Pi writes down what the radio had before it changes anything: a Pi that
+loses power in the middle puts it back when it runs again, and a radio whose
+cable came out in the middle gets it back when the cable is in again. And if
+you change the power on the radio yourself while mail has it, yours is what
+comes back.
+
+Pick the lowest level that gets a check-in through: it is kinder to the
+battery and to everyone else on the band. A radio whose Tropo is too old to
+take the level keeps its own power, the check-in goes on, and the page says
+to update.
+
 ### Through a relay
 
 Where the field and home stations can't hear each other, a third Tropo Pi

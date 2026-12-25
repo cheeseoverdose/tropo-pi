@@ -213,6 +213,8 @@ class Driver:
         self.aprs_ctl = radio_aprs.Control(request, status, log, now=now, wall=wall, link_error=link_error,
                                            no_answer=no_answer)
         self.mail_pending = None            # a check-in asked for: packet mode coming on, the channel to check
+        self.mail_wants = False             # mail has packet mode on (a check-in, a home station or a relay answering)
+        self.power_wait = lambda way: False     # radio_power's: mail's power isn't on the radio yet (frames wait)
         self.user_want = False              # packet on for the owner (the setting, a KISS app), not only for mail
         self.kiss = None
         self.settings = None
@@ -315,8 +317,14 @@ class Driver:
     def _want(self):
         self.user_want = bool(self.settings and (self.settings["on"] or (self.kiss is not None and self.kiss.count())))
         self.engine.beacon_on = self.user_want      # no ID beacon when packet is on only for mail
-        self.want = self.user_want or self.mail_pending is not None or self.mail.wants_packet() or \
+        self.mail_wants = self.mail.wants_packet()
+        self.want = self.user_want or self.mail_pending is not None or self.mail_wants or \
             self.memos.wants_packet()
+
+    def mail_has_radio(self):
+        """Mail has the radio now (radio_power.py asks: its power for mail belongs on the radio): packet mode is on,
+        on the mail channel, for a check-in under way or its last frames, or for a home station or a relay to answer"""
+        return bool(self.st and self.st["on"]) and self.mail.on_channel and (self.mail.busy() or self.mail_wants)
 
     # --- mail: a check-in asked for on the panel ---
     def _mail_command(self, kind, arg):
@@ -436,7 +444,7 @@ class Driver:
         if now >= self.next_poll or self.msgs_due:
             return True
         if self.st and self.st["on"]:
-            if now >= self.next_read or (self.out and now >= self.next_send):
+            if now >= self.next_read or (self.out and now >= self.next_send and not self.power_wait("fm")):
                 return True
         return self.aprs_work or self.aprs_ctl.due(now)
 
@@ -451,8 +459,8 @@ class Driver:
                 self.aprs_ctl.step(now)     # a beacon asked for on the page: before the routine
             elif self.st and self.st["on"] and now >= self.next_read:
                 self._read(now)
-            elif self.st and self.st["on"] and self.out and now >= self.next_send:
-                self._send(now)
+            elif self.st and self.st["on"] and self.out and now >= self.next_send and not self.power_wait("fm"):
+                self._send(now)             # (not before mail's power is on the radio, when one is picked)
             elif self.aprs_work:
                 self._aprs(now)
             elif self.aprs_ctl.due(now):

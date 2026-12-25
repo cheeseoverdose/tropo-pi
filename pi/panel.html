@@ -110,6 +110,7 @@ pre { white-space:pre-wrap; word-break:break-all; font-size:12px; color:var(--di
   text-decoration:none; border-top:1px solid var(--line); }
 .rows > :first-child, .rows > div.r:first-child { border-top:0; }
 .rows input[type=checkbox] { width:24px; height:24px; margin:0; flex:none; accent-color:var(--accent); }
+.rows select.pw { width:auto; flex:none; max-width:54%; font-size:16px; padding:9px 8px; }
 svg.ic { width:20px; height:20px; flex:none; stroke:var(--dim); fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 svg.chev { width:16px; height:16px; flex:none; stroke:var(--dim); fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .grow { flex:1; min-width:0; }
@@ -601,6 +602,9 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
         <div id="ml-field">
           <div class="row"><button class="primary" id="ml-checkin" data-dm32>Check in now</button><button id="ml-write">Write</button></div>
           <p class="note center" id="ml-last" style="margin:6px 0 14px"></p>
+          <div class="card" style="padding:2px 14px"><div class="rows" style="padding:0">
+            <label><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="ml-pownote"></small></span><select class="pw" id="ml-power"></select></label>
+          </div></div>
           <div class="card" id="ml-progress" hidden>
             <div class="hd"><h2 id="ml-pt" style="margin:0">Check-in</h2><span><b id="ml-pclock" style="font-size:20px"></b> <span class="note" style="margin:0">on the air so far</span></span></div>
             <div class="big" id="ml-pstep" style="font-size:19px;margin-top:6px"></div>
@@ -622,6 +626,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
               <div class="r"><span class="grow">This station</span><span class="val" id="mr-call"></span></div>
               <div class="r"><span class="grow">Between</span><span class="val" id="mr-pair"></span></div>
               <div class="r"><span class="grow">Mail channel</span><span class="val" id="mr-mhz"></span></div>
+              <label><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="mr-pownote"></small></span><select class="pw" id="mr-power"></select></label>
               <div class="r"><span class="grow">Last check-in</span><span class="val" id="mr-last"></span></div>
             </div>
             <p class="note">It passes on only your field and home stations' mail, and only inside a check-in your field station starts: it never transmits on its own.</p>
@@ -640,6 +645,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
             <div class="rows" style="padding:0">
               <div class="r"><span class="grow">This station</span><span class="val" id="mh-call"></span></div>
               <div class="r"><span class="grow">Mail channel</span><span class="val" id="mh-mhz"></span></div>
+              <label><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="mh-pownote"></small></span><select class="pw" id="mh-power"></select></label>
               <div class="r"><span class="grow">Last check-in</span><span class="val" id="mh-heard"></span></div>
               <label><span class="grow" style="padding:8px 0">Answer check-ins<small class="note" style="display:block;margin:2px 0 0" id="mh-anote"></small></span><input type="checkbox" id="mh-answer"></label>
             </div>
@@ -1417,6 +1423,11 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="seg three" id="ms-link"><button data-v="fm">FM packet</button><button data-v="dmr">DMR data</button><button data-v="70cm">70 cm link</button></div>
     <label class="field" id="ms-peerbox" hidden><span>Your other station's radio: its DMR ID</span><input id="ms-peer" type="text" inputmode="numeric" placeholder="5300123" autocomplete="off" spellcheck="false"></label>
     <p class="note" id="ms-linknote"></p>
+  </div>
+  <div class="card" id="ms-powercard" hidden>
+    <h2>Power</h2>
+    <label class="field"><span>Mail goes at</span><select id="ms-power"></select></label>
+    <p class="note" id="ms-pownote"></p>
   </div>
   <div id="ms-field" hidden>
     <div class="card">
@@ -4291,6 +4302,7 @@ function drawMore(j) {
 // the mailbox, what waits for the field, what's held, what the field sent. Settings in More > Mail
 const ML = { j: null, revs: {}, pane: "list", open: null, d: null, saveT: 0, saving: 0, busy: false };
 const ML_LIVE = ["asked", "starting", "calling", "exchanging", "hello", "relaying"];
+const PW = { p: null, role: "off", busy: false };      // the power mail goes at, as the page last heard it (drawPower)
 const kb = n => n >= 10240 ? Math.round(n / 1024) + " KB" : n < 1000 ? n + " bytes" : (n / 1024).toFixed(1) + " KB";
 const mmss = s => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 const BPS = 112;            // an email's bytes on the air a second, in full pieces at 1200 baud
@@ -4311,6 +4323,7 @@ function mailLast(m) {
 }
 function mailStatus(m) {
   if (!m) return;
+  if (m.power && !PW.busy) drawPower(m.power, m.role);
   const b = $("m-b-mail"); hid(b, !m.unread); txt(b, m.unread || "");
   const r = m.revs || {}, live = !!(m.checkin && ML_LIVE.includes(m.checkin.state));
   hid($("u-checkin"), live);
@@ -4349,6 +4362,7 @@ function drawMail() {
   const ready = role === "field" || relay ? !!st.home_call : home;
   hid($("ml-off"), ready); hid($("ml-on"), !ready);
   hid($("ml-field"), home || relay); hid($("ml-home"), !home); hid($("ml-relay"), !relay);
+  if (!PW.busy) drawPower(j.power, role);
   if (!ready) return;
   if (home) return drawHomeMail(j);
   if (relay) return drawRelayMail(j);
@@ -4676,13 +4690,14 @@ async function mailSetLoad() {
   ssidOptions($("ms-fssid")); ssidOptions($("ms-hssid")); ssidOptions($("ms-rssid"));
   // Over DMR data a check-in goes to the other station's radio: its DMR ID is DMR data's setting, shown here too
   try { MS.peer = (await api("/api/dmr")).settings.peer_id || ""; } catch (e) { MS.peer = ""; }
-  try { const j = await api("/api/mail/settings"); MS.st = j.settings; MS.approved = j.approved; drawMailSet(); } catch (e) { toast(e.message); }
+  try { const j = await api("/api/mail/settings"); MS.st = j.settings; MS.approved = j.approved; MS.power = j.power; drawMailSet(); } catch (e) { toast(e.message); }
 }
 function drawMailSet() {
   const st = MS.st, role = st.role;
   for (const b of $("ms-role").children) b.classList.toggle("on", b.dataset.r === role);
   hid($("ms-field"), role !== "field"); hid($("ms-home"), role !== "home"); hid($("ms-relayset"), role !== "relay");
-  hid($("ms-limits"), role === "off");
+  hid($("ms-limits"), role === "off"); hid($("ms-powercard"), role === "off");
+  if (!PW.busy) drawPower(MS.power, role);
   // How a check-in travels: the field and the home say the same. The relay passes packets on, on FM alone
   const dmr = st.link === "dmr", l70 = st.link === "70cm";
   hid($("ms-linkcard"), role !== "field" && role !== "home");
@@ -4734,7 +4749,7 @@ function drawMailSet() {
   }
 }
 async function mailSave(body) {
-  try { const j = await api("/api/mail/settings", { body }); MS.st = j.settings; drawMailSet(); poll(); return true; }
+  try { const j = await api("/api/mail/settings", { body }); MS.st = j.settings; MS.power = j.power; drawMailSet(); poll(); return true; }
   catch (e) { toast(e.message); mailSetLoad(); return false; }
 }
 for (const b of $("ms-role").children) b.onclick = async () => {
@@ -4766,6 +4781,49 @@ $("ms-addappb").onclick = async () => {
   try { const r = await api("/api/mail/approved", { body: { addr: $("ms-addapp").value } }); MS.approved = r.approved; $("ms-addapp").value = "";
     drawMailSet(); toast(r.addr + " approved" + (r.let ? ": " + r.let + " held " + (r.let === 1 ? "email goes" : "emails go") + " to the field" : "")); }
   catch (e) { toast(e.message); } };
+
+// The power mail goes at (radio_power.py): the radio's own setting, or one of its levels, which the Pi puts on the
+// radio while mail has it (in the field for a check-in; at a home station or a relay for as long as it answers) and
+// takes off again after. One setting, picked on the Mail page in each role's view or in More > Mail
+function powerSay(p, role) {
+  if (p.level === null) return (p.way === "dmr" ? "Its channel's power" : "Its own APRS power") + (p.own === null ? "" : ": " + p.names[p.own] + " now");
+  return p.note || (p.held ? "On the radio now" : role === "field" ? "Set for each check-in" : "Set while it answers");
+}
+function drawPower(p, role) {
+  if (!p) return;
+  PW.p = p; PW.role = role;
+  const key = p.names.join("|"), v = p.level === null ? "" : String(p.level), warn = p.level !== null && !!p.note, dmr = p.way === "dmr";
+  for (const sel of [$("ml-power"), $("mr-power"), $("mh-power"), $("ms-power")]) {
+    if (sel.dataset.k !== key) {        // the level names follow the way mail goes: the top one is 9 W on 2 m
+      sel.dataset.k = key; sel.textContent = "";
+      const add = (val, t) => { const o = document.createElement("option"); o.value = val; o.textContent = t; sel.appendChild(o); };
+      add("", "The radio's setting"); p.names.forEach((n, i) => add(i, n));
+    }
+    if (document.activeElement !== sel) sel.value = v;
+  }
+  for (const el of [$("ml-pownote"), $("mr-pownote"), $("mh-pownote")]) { txt(el, powerSay(p, role)); el.classList.toggle("warn", warn); }
+  const own = p.own === null ? "" : " (" + p.names[p.own] + " now)";
+  txt($("ms-pownote"), p.level === null ?
+    "The Pi leaves the radio's power alone: mail goes at " + (dmr ? "the power of the channel the radio is on" : "the radio's Tools > APRS > Power") + own + "." :
+    (role === "field" ? "The Pi puts it on the radio as a check-in starts, and puts the radio's own setting back when the check-in ends. " :
+      "The Pi keeps it on the radio while this station answers on its channel, and puts the radio's own setting back when it stops. ") +
+    (dmr ? "It is the power of the channel the radio is on: anything else the radio sends there goes at it meanwhile." :
+      "It is the radio's Tools > APRS > Power: the radio's own APRS beacons go at it meanwhile.") +
+    (p.note ? " " + p.note + "." : p.held ? " On the radio now." : ""));
+  $("ms-pownote").classList.toggle("warn", warn);
+}
+for (const sel of [$("ml-power"), $("mr-power"), $("mh-power"), $("ms-power")]) sel.onchange = async () => {
+  const v = sel.value === "" ? null : +sel.value;
+  PW.busy = true;
+  try {
+    const j = await api("/api/mail/settings", { body: { power: v } });
+    if (ML.j) { ML.j.settings = j.settings; ML.j.power = j.power; }
+    if (MS.st) { MS.st = j.settings; MS.power = j.power; }
+    sel.blur(); drawPower(j.power, j.settings.role);
+    toast(v === null ? "Mail goes at the radio's own power" : "Mail goes at " + j.power.names[v]);
+  } catch (e) { toast(e.message); sel.blur(); drawPower(PW.p, PW.role); }
+  PW.busy = false;
+};
 
 // --- Satellites (More > Satellites): the amateur satellites the Pi keeps (sat_store.py): their frequencies, tones and
 // modes, which are working by AMSAT's status page, and their passes over where you are, worked out on this device

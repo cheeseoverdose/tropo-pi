@@ -93,6 +93,8 @@ class Driver:
         self.mail = mail_link.Service(self.mail_out.append, mail_dir or os.path.join(
             os.path.dirname(os.path.abspath(store.folder)), "mail"), now=now, wall=wall, log=log, link="70cm",
             frame_air=tlink.mail_air_s, frame_s=tlink.MAIL_FRAME_S)
+        self.mail_wants = False     # mail has data mode on (a check-in, a home station answering)
+        self.power_wait = lambda way: False     # radio_power's: mail's power isn't on the radio yet (frames wait)
         self.user_on = False        # the link is on for the owner (the setting), not only for mail
         self.hz_ask = None          # the link's channel to set on the radio, asked for on the panel
         self.radio = None
@@ -189,7 +191,13 @@ class Driver:
 
     def _want(self):
         """Data mode has to be on: for the owner's link, or for mail (a check-in, or a home station that answers)"""
-        self.want = self.user_on or self.mail_pending is not None or self.mail.wants_packet()
+        self.mail_wants = self.mail.wants_packet()
+        self.want = self.user_on or self.mail_pending is not None or self.mail_wants
+
+    def mail_has_radio(self):
+        """Mail has the radio now (radio_power.py asks: its power for mail belongs on the radio): the link's data mode
+        is on, on the link's channel, for a check-in under way or its last frames, or for a home station to answer"""
+        return bool(self.st and self.st["on"]) and self.mail.on_channel and (self.mail.busy() or self.mail_wants)
 
     # --- mail over the link: a check-in asked for on the panel, its frames out and in ---
     def _mail_command(self, kind, arg):
@@ -311,6 +319,8 @@ class Driver:
         if self.engine.busy() or not (self.st and self.st["on"]):
             return
         if self.mail_out:
+            if self.power_wait("70cm"):
+                return              # mail's power isn't on the radio yet: its frames wait (asked again next look)
             return self._next_mail()
         if not self.user_on or self.mail.busy() or self.mail_pending is not None:
             return                  # a check-in under way: messages and files wait for it

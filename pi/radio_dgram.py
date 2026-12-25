@@ -61,6 +61,7 @@ ORPHAN_S = 1.5              # the radio has nothing queued and no end waiting, t
 CANCELED = 6                # the air queue's reason for one dropped when data mode ended (airqResult_t)
 START_S = 10.0              # DMR data turned on: data mode on within this, or it is said why not
 MAIL_START_S = 10.0         # a check-in asked for: data mode on within this, or it didn't start
+POWER_WAIT_S = 0.05         # mail's frames wait for its power on the radio (radio_power.py): looked at this often
 
 
 class Unsupported(Exception):
@@ -120,6 +121,8 @@ class Driver:
             os.path.dirname(os.path.abspath(store.folder)), "mail"), now=now, wall=wall, log=log, link="dmr",
             frame_air=dmr_link.mail_air_s)
         self.link.on_mail = self._mail_heard
+        self.mail_wants = False     # mail has data mode on (a check-in, a home station answering)
+        self.power_wait = lambda way: False     # radio_power's: mail's power isn't on the radio yet (frames wait)
         self.user_on = False        # DMR data is on for the owner (the setting), not only for mail
         self.radio = None
         self.supported = None       # None: not asked yet; False: the radio's firmware has no data mode
@@ -205,7 +208,13 @@ class Driver:
 
     def _want(self):
         """Data mode has to be on: for the owner's DMR data, or for mail (a check-in, or a home station that answers)"""
-        self.want = self.user_on or self.mail_pending is not None or self.mail.wants_packet()
+        self.mail_wants = self.mail.wants_packet()
+        self.want = self.user_on or self.mail_pending is not None or self.mail_wants
+
+    def mail_has_radio(self):
+        """Mail has the radio now (radio_power.py asks: its power for mail belongs on the radio): data mode is on, on
+        a channel that takes data, for a check-in under way or its last frames, or for a home station to answer"""
+        return bool(self.st and self.st["on"]) and self.mail.on_channel and (self.mail.busy() or self.mail_wants)
 
     def _ended(self, ref, how, detail=0):
         """How one the radio took ended: a mail frame's, or one of the link's"""
@@ -444,6 +453,9 @@ class Driver:
 
     def _send(self, now):
         if self.mail_out:
+            if self.power_wait("dmr"):
+                self.next_send = now + POWER_WAIT_S     # mail's power isn't on the radio yet: its frames wait
+                return
             return self._send_mail(now)
         if self.mail.busy() or self.mail_pending is not None:
             self.next_send = now + READ_S       # a check-in under way: messages and files wait for it
