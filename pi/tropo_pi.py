@@ -68,6 +68,7 @@ import sea3d_store  # noqa: E402
 import tlink        # noqa: E402
 import usb_choice   # noqa: E402
 import voice_memo   # noqa: E402
+import wifi_adapter  # noqa: E402
 DATA = os.environ.get("TROPO_PI_DATA", "/var/lib/tropo-pi")
 RUN = os.environ.get("TROPO_PI_RUN", "/run/tropo-pi")
 PHOTOS = os.path.join(DATA, "photos")
@@ -1395,6 +1396,14 @@ def card_read_only(mounts="/proc/mounts"):
 
 HOTSPOT = "tropo-hotspot"
 _wifi = {"error": None, "t": 0.0}
+# The shack Pi with a USB Wi-Fi adapter plugged in: the hotspot on the Pi's own Wi-Fi and the home network on the
+# adapter, by themselves (wifi_adapter.py). Started below, on the shack Pi only
+WIFI = wifi_adapter.Watch(run)
+
+
+def shack_pi():
+    """Whether this is the shack Pi (install.sh --desktop), as its updates know it"""
+    return "--desktop" in pi_update.options()
 
 
 def hotspot_name():
@@ -1465,6 +1474,10 @@ def pi_status():
         st["power_error"] = ("Didn't restart: " if _power["action"] == "reboot" else "Didn't shut down: ") + _power["error"]
     if _wifi["error"] and time.time() - _wifi["t"] < 300:
         st["wifi_error"] = "The hotspot didn't start again: " + _wifi["error"]
+    st["wifi_adapter"] = WIFI.done == "both"        # a USB Wi-Fi adapter is in, and the Pi is on both
+    if WIFI.done == "left" and WIFI.why:
+        st["wifi_adapter_error"] = WIFI.why + ", so the Pi's own Wi-Fi stays on it and the hotspot stays off. " \
+            "Take the adapter out and plug it in again to try once more."
     return st
 
 
@@ -3072,6 +3085,8 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=80)
     a = ap.parse_args()
     os.makedirs(PHOTOS, exist_ok=True)
+    if shack_pi():
+        WIFI.start()
     try:
         from waitress import serve
         serve(app, host=a.host, port=a.port, threads=6)

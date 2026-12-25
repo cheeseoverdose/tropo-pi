@@ -117,7 +117,7 @@ install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_s
 	radio_panel.py codeplug_store.py pi_link.js voice_memo.py radio_voice.py mail_link.py mail_store.py \
 	mail_format.py mail_filter.py map.js map_packs.py codeplug_edit.py aprs.py radio_aprs.py radio_dgram.py dmr_link.py \
 	dmr_store.py radio_tlink.py tlink.py link_store.py usb_choice.py sat.js sat_catalog.json radio_sat.py \
-	sat_calc.py places_store.py radio_power.py /opt/tropo-pi/
+	sat_calc.py places_store.py radio_power.py wifi_adapter.py /opt/tropo-pi/
 install -m 755 tropo-usb.sh /usr/local/bin/tropo-usb    # names the radio's cable and sound card (usb_choice.py)
 install -d /opt/tropo-pi/maps             # the GPS page's map: the radio's own basemap and height map
 install -m 644 maps/basemap.bin maps/north-island.topo maps/sea3d.json /opt/tropo-pi/maps/
@@ -161,7 +161,9 @@ raspi-config nonint do_wifi_country NZ 2>/dev/null || true
 rfkill unblock wifi 2>/dev/null || true
 # The shack Pi on your home Wi-Fi (set in Imager, or joined from the desktop): there the hotspot never starts by
 # itself, since starting it takes the Pi's Wi-Fi off the home network, and Pi Connect with it. Without one (the Pi on
-# Ethernet) it starts at boot as on the kit, below any Wi-Fi network you add later
+# Ethernet) it starts at boot as on the kit, below any Wi-Fi network you add later. With a USB Wi-Fi adapter plugged
+# in the shack Pi has both, by itself: the panel puts the hotspot on the Pi's own Wi-Fi and leaves the home network
+# to the adapter, as soon as it starts again below, and puts this back when the adapter is taken out (wifi_adapter.py)
 HOME_WIFI=
 AUTO=yes
 PRIO=0
@@ -185,8 +187,9 @@ if [ -n "$HOME_WIFI" ]; then
 	HOME_SSID=$(nmcli -e no -g 802-11-wireless.ssid connection show "$HOME_WIFI" 2>/dev/null || true)
 	[ -n "$HOME_SSID" ] || HOME_SSID=$HOME_WIFI
 	echo "The Pi is on your Wi-Fi \"$HOME_SSID\", so the hotspot starts only when you start it:"
-	echo "sudo nmcli connection up tropo-hotspot (down to stop it). That takes the Pi's Wi-Fi off \"$HOME_SSID\";"
-	echo "on Ethernet, or with a USB Wi-Fi adapter for the hotspot, it can have both."
+	echo "sudo nmcli connection up tropo-hotspot (down to stop it). That takes the Pi's Wi-Fi off \"$HOME_SSID\"."
+	echo "Plug in a USB Wi-Fi adapter and it has both by itself: the hotspot on the Pi's own Wi-Fi, always on, and"
+	echo "the adapter on \"$HOME_SSID\" whenever it is in range (README.md: The shack Pi)."
 elif nmcli connection up tropo-hotspot >/dev/null 2>&1; then
 	echo "Hotspot up. A phone that joined it before the update: forget $SSID on it, then join again."
 else

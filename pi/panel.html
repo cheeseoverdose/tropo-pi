@@ -1525,6 +1525,10 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="btns"><input type="text" id="p-wifi-new" maxlength="32" placeholder="A new name" autocomplete="off"
       autocapitalize="off" spellcheck="false"><button id="p-wifi-go">Rename</button></div>
     <p class="note warn" id="p-wifi-err" hidden></p>
+    <p class="note" id="p-wifi-usb" hidden>A USB Wi-Fi adapter is plugged in, so the Pi is on both: this Wi-Fi stays on,
+      at home and away, and the adapter joins your home Wi-Fi whenever it is in range. Take the adapter out and the
+      Pi's own Wi-Fi goes back to your home network, with this Wi-Fi off.</p>
+    <p class="note warn" id="p-wifi-usb-err" hidden></p>
     <p class="note warn" id="p-wifi-ro" hidden>The SD card is read-only: a new name lasts until the Pi restarts, then
       the old one is back.</p>
     <p class="note">The phone drops off as the Pi's Wi-Fi starts again under the new name: join it (the password stays
@@ -4153,6 +4157,8 @@ function drawPi(p) {
   txt($("p-power"), p.power_error || ""); hid($("p-power"), !p.power_error);     // systemctl said no: why
   txt($("p-wifi"), p.wifi_name || "–");
   txt($("p-wifi-err"), p.wifi_error || ""); hid($("p-wifi-err"), !p.wifi_error);
+  hid($("p-wifi-usb"), !p.wifi_adapter);                                          // the shack Pi's USB Wi-Fi adapter
+  txt($("p-wifi-usb-err"), p.wifi_adapter_error || ""); hid($("p-wifi-usb-err"), !p.wifi_adapter_error);
   hid($("p-wifi-ro"), !p.read_only);
 }
 // --- Updates (pi_update.py): what is installed, the newest on GitHub, and updating to it. Asked when the page opens

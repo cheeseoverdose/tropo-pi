@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+# test_wifi_adapter.py - a USB Wi-Fi adapter beside the shack Pi's own Wi-Fi (pi/wifi_adapter.py): which radios there
+# are and which is the Pi's own; a radio's real address behind the made-up one NetworkManager scans with; a Pi that
+# never has an adapter left exactly as it was; the adapter plugged in at home (the hotspot tied to the Pi's own Wi-Fi,
+# started, and set to start at every boot, the home network freed from the radio it was joined on and moved to the
+# adapter), taken out (all back as install.sh made it, the hotspot stopped), knocked for a moment (nothing), there
+# from boot (nothing to do), pulled while the Pi was off (put back); an adapter that can't join the home network
+# (everything back, and left until it is plugged in again); a hotspot that doesn't start (tried again later, and by
+# the radio's name when its address doesn't take); NetworkManager not answering; and what the Pi page is told.
+# NetworkManager is a stand-in here.
+#
+#   python3 -m unittest discover -s tests
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
+if "tropo_pi" not in sys.modules:                 # alone: the panel's own places in a folder of ours
+    _TMP = tempfile.TemporaryDirectory()
+    os.environ.setdefault("TROPO_PI_DATA", _TMP.name)
+    os.environ.setdefault("TROPO_PI_RUN", os.path.join(_TMP.name, "run"))
+    os.environ.setdefault("KESTREL_STATUS", os.path.join(_TMP.name, "status.json"))
+import tropo_pi  # noqa: E402
+import wifi_adapter as wa  # noqa: E402
+
+OWN_MAC = "2C:CF:67:0A:0B:0C"
+HOT, HOME = "tropo-hotspot", "Home: WiFi"       # (a colon in a name: nmcli's lines are split at the right one)
+
+
+class Sys:
+    """A /sys/class/net of ours: radio() puts a Wi-Fi radio in it, gone() takes one out"""
+
+    def __init__(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.net = os.path.join(self.tmp.name, "net")
+        os.makedirs(self.net)
+
+    def radio(self, name, index, bus, mark="phy80211"):
+        d = os.path.join(self.net, name)
+        os.makedirs(os.path.join(d, mark))
+        os.makedirs(os.path.join(d, "device"))
+        os.makedirs(os.path.join(self.tmp.name, "bus", bus), exist_ok=True)
+        os.symlink(os.path.join(self.tmp.name, "bus", bus), os.path.join(d, "device", "subsystem"))
+        with open(os.path.join(d, "ifindex"), "w") as f:
+            f.write("%d\n" % index)
+
+    def other(self, name):
+        os.makedirs(os.path.join(self.net, name))      # Ethernet, lo: no Wi-Fi in it
+
+    def gone(self, name):
+        for root, dirs, files in os.walk(os.path.join(self.net, name), topdown=False):
+            for f in files:
+                os.remove(os.path.join(root, f))
+            for d in dirs:
+                path = os.path.join(root, d)
+                os.remove(path) if os.path.islink(path) else os.rmdir(path)
+        os.rmdir(os.path.join(self.net, name))
+
+
+class Nm:
+    """NetworkManager behind nmcli, and ip, as wifi_adapter.py asks them: the profiles, what is up on which radio,
+    and every command that changed something (changes)"""
+
+    def __init__(self, home=True, hotspot_up=False):
+        self.profiles = {"uuid-hot": {wa.ID: HOT, "type": "802-11-wireless", wa.AUTO: "no" if home else "yes",
+                                      wa.PRIO: "-10", wa.IFNAME: "", wa.ADDRESS: "", wa.MODE: "ap"},
+                         "uuid-eth": {wa.ID: "Wired connection 1", "type": "802-3-ethernet", wa.AUTO: "yes",
+                                      wa.PRIO: "-999", wa.IFNAME: "eth0"}}
+        self.up = {"eth0": "Wired connection 1"}
+        if home:        # joined with nmcli, raspi-config or the desktop's menu: kept to the radio it was joined on
+            self.profiles["uuid-home"] = {wa.ID: HOME, "type": "802-11-wireless", wa.AUTO: "yes", wa.PRIO: "0",
+                                          wa.IFNAME: "wlan0", wa.ADDRESS: "", wa.MODE: "infrastructure"}
+            self.up["wlan0"] = HOME
+        if hotspot_up:
+            self.up["wlan0"] = HOT
+        self.links = {"wlan0": {"address": "7a:01:02:03:04:05", "permaddr": OWN_MAC.lower()},   # scanning: made up
+                      "wlan1": {"address": "1c:61:b4:aa:bb:cc"}}
+        self.changes, self.asked = [], 0
+        self.refuse = set()             # (network, radio) that won't come up; "modify" for a profile that won't change
+        self.answering = True
+
+    def find(self, which):
+        for uuid, p in self.profiles.items():
+            if which in (uuid, p[wa.ID]):
+                return p
+        return None
+
+    def hot(self, *names):
+        p = self.find(HOT)
+        return tuple(p[n] for n in names)
+
+    def __call__(self, *cmd, timeout=10):
+        self.asked += 1
+        if cmd[0] == "ip":
+            name = cmd[-1]
+            if name not in self.links:
+                return 1, 'Device "%s" does not exist.' % name
+            return 0, json.dumps([dict(self.links[name], ifname=name)])
+        assert cmd[0] == "nmcli", cmd
+        if not self.answering:
+            return 8, "Error: NetworkManager is not running."
+        if cmd[1:6] == ("-t", "-e", "no", "-f", "NAME,DEVICE"):
+            return 0, "\n".join("%s:%s" % (n, d) for d, n in self.up.items())
+        if cmd[1:5] == ("-t", "-e", "no", "-f") and cmd[-2:] == ("connection", "show"):
+            first = wa.ID if cmd[5].startswith("NAME") else None
+            return 0, "\n".join("%s:%s" % (p[first] if first else u, p["type"]) for u, p in self.profiles.items())
+        if cmd[1:5] == ("-t", "-e", "no", "-f"):
+            p = self.find(cmd[-1])
+            if p is None:
+                return 10, "Error: %s - no such connection profile." % cmd[-1]
+            return 0, "\n".join("%s:%s" % (f, p.get(f, "")) for f in cmd[5].split(","))
+        self.changes.append(cmd[1:])
+        if cmd[1:3] == ("connection", "modify"):
+            p = self.find(cmd[3])
+            if p is None or "modify" in self.refuse or ("modify", p[wa.ID]) in self.refuse:
+                return 1, "Error: Failed to modify connection: no"
+            p.update(zip(cmd[4::2], cmd[5::2]))
+            return 0, ""
+        if cmd[1] == "-w" and cmd[3:5] == ("connection", "up"):
+            p, radio = self.find(cmd[5]), cmd[7]
+            perm = (self.links.get(radio, {}).get("permaddr") or self.links.get(radio, {}).get("address") or "").upper()
+            if p is None or radio not in self.links or (p[wa.ID], radio) in self.refuse:
+                return 4, "Error: Connection activation failed."
+            if (p.get(wa.ADDRESS) and p[wa.ADDRESS].upper() != perm) or p.get(wa.IFNAME) not in ("", None, radio):
+                return 4, "Error: device '%s' not compatible with connection '%s'." % (radio, p[wa.ID])
+            self.up = {d: n for d, n in self.up.items() if n != p[wa.ID]}      # one place at a time
+            self.up[radio] = p[wa.ID]
+            return 0, "Connection successfully activated"
+        if cmd[1:3] == ("connection", "down"):
+            was = [d for d, n in self.up.items() if n == cmd[3]]
+            for d in was:
+                del self.up[d]
+            return (0, "Connection '%s' successfully deactivated" % cmd[3]) if was else (10, "Error: not active")
+        raise AssertionError("not expected: %r" % (cmd,))
+
+
+class TestRadios(unittest.TestCase):
+    def setUp(self):
+        self.sys = Sys()
+        self.addCleanup(self.sys.tmp.cleanup)
+
+    def test_which_is_which(self):
+        self.assertEqual(wa.radios(self.sys.net), ([], []))
+        self.sys.other("eth0")
+        self.sys.other("lo")
+        self.sys.radio("wlan0", 3, "sdio")
+        self.assertEqual(wa.radios(self.sys.net), (["wlan0"], []))
+        self.sys.radio("wlan1", 5, "usb")
+        self.assertEqual(wa.radios(self.sys.net), (["wlan0"], ["wlan1"]))
+        self.sys.gone("wlan1")
+        self.assertEqual(wa.radios(self.sys.net), (["wlan0"], []))
+
+    def test_by_what_they_are_on_not_by_name(self):
+        self.sys.radio("wlan0", 6, "usb")                   # the names swapped at this boot
+        self.sys.radio("wlan1", 3, "sdio")
+        self.assertEqual(wa.radios(self.sys.net), (["wlan1"], ["wlan0"]))
+
+    def test_the_first_made_first(self):
+        self.sys.radio("uap0", 9, "sdio")                   # a second interface on the Pi's own radio, made later
+        self.sys.radio("wlan0", 3, "sdio")
+        self.sys.radio("wlan2", 8, "usb", mark="wireless")  # an older driver's mark
+        self.sys.radio("wlan1", 5, "usb")
+        self.assertEqual(wa.radios(self.sys.net), (["wlan0", "uap0"], ["wlan1", "wlan2"]))
+
+    def test_no_such_folder(self):
+        self.assertEqual(wa.radios(os.path.join(self.sys.net, "none")), ([], []))
+
+
+class TestAddress(unittest.TestCase):
+    def ip(self, out, code=0):
+        return lambda *cmd, timeout=10: (code, out)
+
+    def test_the_real_one(self):
+        both = '[{"ifname":"wlan0","address":"7a:01:02:03:04:05","permaddr":"2c:cf:67:0a:0b:0c"}]'
+        self.assertEqual(wa.address("wlan0", self.ip(both)), OWN_MAC)                # behind a made-up one
+        self.assertEqual(wa.address("wlan0", self.ip('[{"address":"2c:cf:67:0a:0b:0c"}]')), OWN_MAC)
+
+    def test_not_told(self):
+        for out, code in (('[{"address":"7a:01:02:03:04:05"}]', 0),         # a made-up one alone
+                          ('[{"address":"2c:cf:67:0a:0b"}]', 0), ("[]", 0), ("{}", 0), ("[7]", 0),
+                          ("Device does not exist", 1), ("not json", 0), ("", 0)):
+            with self.subTest(out=out):
+                self.assertIsNone(wa.address("wlan0", self.ip(out, code)))
+
+
+class TestWatch(unittest.TestCase):
+    def setUp(self):
+        self.sys = Sys()
+        self.addCleanup(self.sys.tmp.cleanup)
+        self.sys.other("eth0")
+        self.sys.radio("wlan0", 3, "sdio")
+        self.said, self.now = [], [0.0]
+
+    def watch(self, nm):
+        return wa.Watch(nm, sys_net=self.sys.net, say=lambda *a: self.said.append(" ".join(str(x) for x in a)),
+                        clock=lambda: self.now[0])
+
+    def plug(self, nm, name="wlan1"):
+        self.sys.radio(name, 5, "usb")
+        nm.links.setdefault(name, {"address": "1c:61:b4:aa:bb:cc"})
+
+    def pull(self, nm, name="wlan1"):
+        self.sys.gone(name)
+        nm.up.pop(name, None)                               # what was on it goes with it
+
+    def test_never_an_adapter(self):
+        """Nothing is changed, and for the first half minute NetworkManager isn't even asked"""
+        nm = Nm()
+        w = self.watch(nm)
+        for _ in range(wa.GONE_AFTER - 1):
+            self.assertIsNone(w.look())
+        self.assertEqual(nm.asked, 0)
+        self.assertEqual(w.look(), "alone")
+        for _ in range(20):
+            self.assertIsNone(w.look())
+        self.assertEqual(nm.changes, [])
+        self.assertEqual(nm.profiles["uuid-home"][wa.IFNAME], "wlan0")      # still kept to its radio: not ours to free
+        self.assertEqual(self.said, [])
+
+    def test_plugged_in_at_home(self):
+        nm = Nm()
+        w = self.watch(nm)
+        self.assertIsNone(w.look())
+        self.plug(nm)
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.changes, [
+            ("connection", "modify", "uuid-home", wa.IFNAME, "", wa.ADDRESS, ""),
+            ("connection", "modify", HOT, wa.ADDRESS, OWN_MAC, wa.IFNAME, "", wa.AUTO, "yes", wa.PRIO, "100"),
+            ("-w", "45", "connection", "up", HOT, "ifname", "wlan0"),
+            ("-w", "45", "connection", "up", HOME, "ifname", "wlan1")])
+        self.assertEqual(nm.up, {"eth0": "Wired connection 1", "wlan0": HOT, "wlan1": HOME})
+        self.assertEqual(w.done, "both")
+        self.assertIn("wlan1", self.said[-1])
+        for _ in range(10):                                 # once: not at every look
+            self.assertIsNone(w.look())
+        self.assertEqual(len(nm.changes), 4)
+
+    def test_taken_out(self):
+        nm = Nm()
+        w = self.watch(nm)
+        self.plug(nm)
+        w.look()
+        del nm.changes[:]
+        self.pull(nm)
+        for _ in range(wa.GONE_AFTER - 1):
+            self.assertIsNone(w.look())
+        self.assertEqual(nm.changes, [])                    # not yet
+        self.assertEqual(w.look(), "alone")
+        self.assertEqual(nm.changes, [
+            ("connection", "modify", HOT, wa.ADDRESS, "", wa.IFNAME, "", wa.AUTO, "no", wa.PRIO, "-10"),
+            ("connection", "down", HOT)])
+        self.assertEqual(nm.hot(wa.AUTO, wa.PRIO, wa.IFNAME, wa.ADDRESS), ("no", "-10", "", ""))  # as install.sh's
+        self.assertNotIn("wlan0", nm.up)                    # free: NetworkManager joins the home network on it
+        self.assertEqual(nm.profiles["uuid-home"][wa.IFNAME], "")
+        self.assertEqual(w.done, "alone")
+        self.plug(nm)                                       # and in again
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.up["wlan0"], HOT)
+
+    def test_knocked_for_a_moment(self):
+        nm = Nm()
+        w = self.watch(nm)
+        self.plug(nm)
+        w.look()
+        del nm.changes[:]
+        self.pull(nm)
+        for _ in range(wa.GONE_AFTER - 1):
+            w.look()
+        self.plug(nm)
+        nm.up["wlan1"] = HOME                               # NetworkManager joins it again by itself
+        for _ in range(10):
+            self.assertIsNone(w.look())
+        self.assertEqual(nm.changes, [])
+        self.assertEqual(w.done, "both")
+
+    def test_on_ethernet_with_no_home_network(self):
+        """The hotspot is up on the Pi's own Wi-Fi already: tied to it, nothing started or stopped, either way"""
+        nm = Nm(home=False, hotspot_up=True)
+        w = self.watch(nm)
+        self.plug(nm)
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.changes, [
+            ("connection", "modify", HOT, wa.ADDRESS, OWN_MAC, wa.IFNAME, "", wa.AUTO, "yes", wa.PRIO, "100")])
+        self.pull(nm)
+        for _ in range(wa.GONE_AFTER):
+            w.look()
+        self.assertEqual(nm.changes[1:], [
+            ("connection", "modify", HOT, wa.ADDRESS, "", wa.IFNAME, "", wa.AUTO, "yes", wa.PRIO, "-10")])
+        self.assertEqual(nm.up["wlan0"], HOT)
+
+    def test_there_from_boot(self):
+        """NetworkManager started both by itself, as the profiles say: nothing left to do"""
+        nm = Nm()
+        w = self.watch(nm)
+        self.plug(nm)
+        w.look()
+        del nm.changes[:]
+        again = self.watch(nm)                              # the panel after a restart of the Pi
+        self.assertEqual(again.look(), "both")
+        self.assertEqual(nm.changes, [])
+
+    def test_pulled_while_the_pi_was_off(self):
+        nm = Nm()
+        w = self.watch(nm)
+        self.plug(nm)
+        w.look()
+        self.pull(nm)
+        del nm.changes[:]
+        again = self.watch(nm)                              # boot: the hotspot came up by itself, no adapter
+        for _ in range(wa.GONE_AFTER - 1):
+            self.assertIsNone(again.look())
+        self.assertEqual(again.look(), "alone")
+        self.assertEqual(nm.hot(wa.AUTO, wa.PRIO, wa.ADDRESS), ("no", "-10", ""))
+        self.assertNotIn("wlan0", nm.up)
+
+    def test_after_an_update(self):
+        """install.sh made the hotspot's profile anew, not started: the panel, started again, gives it its place"""
+        nm = Nm()
+        w = self.watch(nm)
+        self.plug(nm)
+        w.look()
+        nm.find(HOT).update({wa.AUTO: "no", wa.PRIO: "-10", wa.ADDRESS: "", wa.IFNAME: ""})
+        del nm.up["wlan0"]
+        del nm.changes[:]
+        self.assertEqual(self.watch(nm).look(), "both")
+        self.assertEqual(nm.changes, [
+            ("connection", "modify", HOT, wa.ADDRESS, OWN_MAC, wa.IFNAME, "", wa.AUTO, "yes", wa.PRIO, "100"),
+            ("-w", "45", "connection", "up", HOT, "ifname", "wlan0")])
+        self.assertEqual(nm.up, {"eth0": "Wired connection 1", "wlan0": HOT, "wlan1": HOME})
+
+    def test_an_adapter_that_cannot_join(self):
+        nm = Nm()
+        nm.refuse.add((HOME, "wlan1"))
+        w = self.watch(nm)
+        self.plug(nm)
+        self.assertEqual(w.look(), "left")
+        self.assertEqual(nm.up["wlan0"], HOME)              # back where it was
+        self.assertNotIn(HOT, nm.up.values())
+        self.assertEqual(nm.hot(wa.AUTO, wa.PRIO, wa.IFNAME, wa.ADDRESS), ("no", "-10", "", ""))
+        self.assertIn(HOME, w.why)
+        self.assertIn("plug it in again", self.said[-1])
+        n = len(nm.changes)
+        self.now[0] += 3600
+        for _ in range(10):                                 # and left alone: no hourly drop-outs
+            self.assertIsNone(w.look())
+        self.assertEqual(len(nm.changes), n)
+        self.pull(nm)
+        for _ in range(wa.GONE_AFTER):
+            w.look()
+        self.assertEqual((w.done, w.why, len(nm.changes)), ("alone", None, n))
+        nm.refuse.clear()
+        self.plug(nm)                                       # plugged in again: tried once more
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.up, {"eth0": "Wired connection 1", "wlan0": HOT, "wlan1": HOME})
+
+    def test_a_hotspot_that_does_not_start(self):
+        nm = Nm()
+        nm.refuse.add((HOT, "wlan0"))
+        w = self.watch(nm)
+        self.plug(nm)
+        self.assertIs(w.look(), False)
+        self.assertEqual(nm.up["wlan0"], HOME)              # still on the home network
+        n = len(nm.changes)
+        self.assertIsNone(w.look())                         # not at every look
+        self.assertEqual(len(nm.changes), n)
+        self.now[0] += wa.RETRY_S[0]
+        self.assertIs(w.look(), False)                      # then again, and less often
+        self.now[0] += wa.RETRY_S[0]
+        self.assertIsNone(w.look())
+        self.now[0] += wa.RETRY_S[1]
+        nm.refuse.clear()
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.up, {"eth0": "Wired connection 1", "wlan0": HOT, "wlan1": HOME})
+
+    def test_given_up_half_way_then_taken_out(self):
+        """The profile was changed and the hotspot didn't start: taking the adapter out still puts it back"""
+        nm = Nm()
+        nm.refuse.add((HOT, "wlan0"))
+        w = self.watch(nm)
+        for _ in range(wa.GONE_AFTER):
+            w.look()
+        self.assertEqual(w.done, "alone")
+        self.plug(nm)
+        self.assertIs(w.look(), False)
+        self.assertEqual(nm.hot(wa.PRIO), ("100",))
+        self.pull(nm)
+        for _ in range(wa.GONE_AFTER):
+            w.look()
+        self.assertEqual(nm.hot(wa.AUTO, wa.PRIO, wa.IFNAME, wa.ADDRESS), ("no", "-10", "", ""))
+        self.assertEqual(w.done, "alone")
+
+    def test_tied_by_name_when_the_address_is_not_told(self):
+        nm = Nm()
+        nm.links["wlan0"] = {"address": "7a:01:02:03:04:05"}            # made up, and ip says no other
+        w = self.watch(nm)
+        self.plug(nm)
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.hot(wa.AUTO, wa.PRIO, wa.IFNAME, wa.ADDRESS), ("yes", "100", "wlan0", ""))
+        del nm.changes[:]
+        self.assertEqual(self.watch(nm).look(), "both")     # and found right at the next start
+        self.assertEqual(nm.changes, [])
+
+    def test_tied_by_name_when_the_address_does_not_take(self):
+        nm = Nm()
+        w = self.watch(nm)
+        self.plug(nm)
+        real = nm.__call__
+
+        def other_address(*cmd, timeout=10):                # ip and NetworkManager disagree about the radio's own
+            if cmd[0] == "ip":
+                return 0, '[{"address":"2c:cf:67:99:99:99"}]'
+            return real(*cmd, timeout=timeout)
+        w.run = other_address
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.hot(wa.IFNAME, wa.ADDRESS), ("wlan0", ""))
+        self.assertEqual(nm.up, {"eth0": "Wired connection 1", "wlan0": HOT, "wlan1": HOME})
+
+    def test_networkmanager_not_answering(self):
+        nm = Nm()
+        nm.answering = False
+        w = self.watch(nm)
+        self.plug(nm)
+        self.assertIs(w.look(), False)
+        nm.answering = True
+        self.assertIsNone(w.look())
+        self.now[0] += wa.RETRY_S[0]
+        self.assertEqual(w.look(), "both")
+
+    def test_a_network_that_will_not_be_freed(self):
+        nm = Nm()
+        nm.refuse.add(("modify", HOME))
+        w = self.watch(nm)
+        self.plug(nm)
+        self.assertIs(w.look(), False)                      # the adapter couldn't use it: nothing else is touched
+        self.assertEqual(nm.hot(wa.AUTO, wa.PRIO), ("no", "-10"))
+        self.assertEqual(nm.up["wlan0"], HOME)
+
+    def test_no_wifi_of_its_own(self):
+        """A Pi 2, whose USB adapter is all the Wi-Fi it has: the kit's way, nothing here"""
+        self.sys.gone("wlan0")
+        nm = Nm(home=False)
+        w = self.watch(nm)
+        self.plug(nm, "wlan0")
+        for _ in range(10):
+            self.assertIsNone(w.look())
+        self.assertEqual((nm.asked, nm.changes), (0, []))
+
+    def test_the_hotspot_on_the_adapter(self):
+        """Started by hand with the adapter in, it went to the free radio: moved to the Pi's own"""
+        nm = Nm()
+        self.plug(nm)
+        nm.up["wlan1"] = HOT
+        w = self.watch(nm)
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.up, {"eth0": "Wired connection 1", "wlan0": HOT, "wlan1": HOME})
+
+    def test_the_adapter_on_a_network_of_its_own(self):
+        nm = Nm()
+        nm.profiles["uuid-other"] = {wa.ID: "Other", "type": "802-11-wireless", wa.AUTO: "yes", wa.PRIO: "0",
+                                     wa.IFNAME: "wlan1", wa.ADDRESS: "", wa.MODE: "infrastructure"}
+        self.plug(nm)
+        nm.up["wlan1"] = "Other"
+        w = self.watch(nm)
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.up, {"eth0": "Wired connection 1", "wlan0": HOT, "wlan1": "Other"})    # left on it
+        self.assertEqual(nm.profiles["uuid-other"][wa.IFNAME], "")
+
+    def test_a_network_joined_with_the_adapter(self):
+        """Kept to the adapter by the way it was joined: freed as the adapter goes, so the Pi's own Wi-Fi can have it"""
+        nm = Nm(home=False, hotspot_up=True)
+        w = self.watch(nm)
+        self.plug(nm)
+        w.look()
+        nm.profiles["uuid-home"] = {wa.ID: HOME, "type": "802-11-wireless", wa.AUTO: "yes", wa.PRIO: "0",
+                                    wa.IFNAME: "wlan1", wa.ADDRESS: "", wa.MODE: "infrastructure"}
+        nm.up["wlan1"] = HOME
+        self.pull(nm)
+        for _ in range(wa.GONE_AFTER):
+            w.look()
+        self.assertEqual(nm.profiles["uuid-home"][wa.IFNAME], "")
+        self.assertEqual(nm.hot(wa.AUTO, wa.PRIO), ("no", "-10"))       # there is a home network now
+        self.assertNotIn("wlan0", nm.up)
+
+    def test_other_hotspots_and_ethernet_left_alone(self):
+        nm = Nm()
+        nm.profiles["uuid-ap"] = {wa.ID: "My hotspot", "type": "802-11-wireless", wa.AUTO: "no", wa.PRIO: "0",
+                                  wa.IFNAME: "wlan0", wa.ADDRESS: "", wa.MODE: "ap"}
+        w = self.watch(nm)
+        self.plug(nm)
+        self.assertEqual(w.look(), "both")
+        self.assertEqual(nm.profiles["uuid-ap"][wa.IFNAME], "wlan0")
+        self.assertEqual(nm.profiles["uuid-eth"][wa.IFNAME], "eth0")
+
+    def test_a_look_that_goes_wrong_is_not_the_last(self):
+        calls = []
+
+        class Stop(BaseException):
+            pass
+
+        def look():
+            calls.append(1)
+            if len(calls) == 1:
+                raise ValueError("a look gone wrong")
+            raise Stop()
+        w = self.watch(Nm())
+        w.look = look
+        with mock.patch.object(wa.time, "sleep", lambda s: None):
+            self.assertRaises(Stop, w._loop)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("a look gone wrong", self.said[0])
+
+
+class TestPanel(unittest.TestCase):
+    def status(self, done, why=None):
+        with mock.patch.object(tropo_pi.WIFI, "done", done), mock.patch.object(tropo_pi.WIFI, "why", why), \
+                mock.patch.object(tropo_pi, "pi_slow", lambda: {}):
+            return tropo_pi.pi_status()
+
+    def test_the_pi_page(self):
+        for done in (None, "alone"):
+            st = self.status(done)
+            self.assertIs(st["wifi_adapter"], False)
+            self.assertNotIn("wifi_adapter_error", st)
+        self.assertIs(self.status("both")["wifi_adapter"], True)
+        st = self.status("left", "The USB Wi-Fi adapter couldn't join \"Home\"")
+        self.assertIs(st["wifi_adapter"], False)
+        self.assertIn("couldn't join \"Home\", so the Pi's own Wi-Fi stays on it", st["wifi_adapter_error"])
+
+    def test_only_on_the_shack_pi(self):
+        with mock.patch.object(tropo_pi.pi_update, "options", lambda: ["--name", "shack", "--desktop"]):
+            self.assertTrue(tropo_pi.shack_pi())
+        with mock.patch.object(tropo_pi.pi_update, "options", lambda: ["--name", "tropo"]):
+            self.assertFalse(tropo_pi.shack_pi())                # the kit: its hotspot is all its Wi-Fi does
+        with open(tropo_pi.__file__, encoding="utf-8") as f:
+            self.assertIn("    if shack_pi():\n        WIFI.start()\n", f.read())
+
+    def test_it_runs_the_panels_commands(self):
+        self.assertIs(tropo_pi.WIFI.run, tropo_pi.run)
+        self.assertEqual(tropo_pi.HOTSPOT, wa.HOTSPOT)
+
+
+if __name__ == "__main__":
+    unittest.main()

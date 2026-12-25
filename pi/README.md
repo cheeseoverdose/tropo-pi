@@ -251,8 +251,27 @@ tropo-usb stays. Where it differs from the kit:
   starts by itself, since it would take the Pi's Wi-Fi off your home network
   and Pi Connect with it. Start it when you want it: `sudo nmcli connection up
   tropo-hotspot` (`down` to stop it). On Ethernet with no Wi-Fi set up, it
-  starts at boot as on the kit. A USB Wi-Fi adapter for the hotspot gives you
-  both at once.
+  starts at boot as on the kit.
+- **Both at once, with a USB Wi-Fi adapter:** plug one in and the Pi has two
+  Wi-Fi radios, so it gives each a job by itself, within a few seconds. The
+  hotspot goes on the Pi's own Wi-Fi and stays on, now and at every boot; the
+  adapter joins your home Wi-Fi whenever it is in range. At home the Pi is on
+  both; take it out with you and the hotspot is simply there, and back home it
+  is on your network again, with nothing to switch. Take the adapter out and,
+  half a minute on, it is as before: the Pi's own Wi-Fi on your home network,
+  the hotspot started by hand. More > The Pi > **Wi-Fi** says when an adapter
+  is in. Good to know:
+  - The adapter has to work on Raspberry Pi OS without a driver of your own.
+    If it can't join the network the Pi's own Wi-Fi was on, everything is put
+    back as it was and the Pi page says so; take the adapter out and plug it
+    in again to try once more.
+  - As it takes over, the Pi drops off your network for some seconds and comes
+    back with another address: open http://shack.local again (SSH too).
+  - A network joined from the desktop's Wi-Fi menu, raspi-config or nmcli is
+    kept to the radio it was joined on. The Pi takes those ties off, so either
+    radio can use every network you have set up.
+  - A phone that knows both networks may pick the hotspot at home. It gets the
+    internet through the Pi there, a little slower.
 - **Never `--readonly`:** the installer refuses it, since a desktop would lose
   everything at each restart (and the mail's home station has to keep its mail).
 - **The station's programs:** wfview (the Icoms' front panel and waterfall,
