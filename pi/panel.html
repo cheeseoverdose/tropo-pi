@@ -218,6 +218,13 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .dir.tx { background:var(--bad); color:#fff; } .dir.rx { border:2px solid var(--accent); color:var(--accent); padding:0 5px; }
 #rx-img, #rx-vimg, #cam-img { width:100%; border-radius:10px; display:block; background:#000; }
 #cam-img { max-height:70vh; object-fit:contain; }      /* one that stands upright: all of it on the screen */
+/* The live view: with the buttons under it on the screen too, above a phone's bar of tabs, to aim and take a photo */
+.live { position:relative; margin-top:12px; }
+.live canvas { width:100%; max-height:50vh; object-fit:contain; border-radius:10px; display:block; background:#000; }
+@media (min-width: 1000px) { .live canvas { max-height:70vh; } }
+.live + .row button { padding-left:6px; padding-right:6px; }
+.live span { position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); padding:6px 14px; border-radius:10px;
+  background:rgba(0,0,0,.65); white-space:nowrap; } .live span:empty { display:none; }
 .cam-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
 .cam-head h2 { margin:0; }
 .cam-send button { flex-direction:column; gap:1px; padding:9px 8px; } .cam-send small { color:var(--dim); font-weight:400; font-size:13px; }
@@ -786,7 +793,9 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="card">
     <div class="kv"><div>Camera</div><div id="cam-name">–</div></div>
     <p class="note warn" id="cam-none" hidden></p>
-    <button class="primary wide" id="cam-take" style="margin-top:12px">Take a photo</button>
+    <div class="live" id="cam-live" hidden><canvas id="cam-live-c" role="img" aria-label="What the camera sees now"></canvas><span id="cam-live-t" role="status"></span></div>
+    <div class="row" style="margin-top:12px"><button class="primary" id="cam-take">Take a photo</button><button id="cam-live-b">Live view</button></div>
+    <p class="note warn" id="cam-live-err" hidden></p>
     <div class="check" style="margin-top:12px;padding-bottom:0"><span>Turn new photos<small id="cam-turned"></small></span>
       <button class="turn" id="cam-turn-new" aria-label="Turn new photos 90° to the right"><svg class="ic" viewBox="0 0 24 24"><path d="M18.7 8.8A7.5 7.5 0 1 0 19.5 12.5M19 4v5h-5"/></svg>90°</button></div>
   </div>
@@ -1781,7 +1790,7 @@ function go(id, quiet) {
   if (id === "s-sum") sumLoad();
   if (id === "s-sat") satShow();
   if (id === "s-pi") upLoad(true);      // (GitHub is asked now, not what it said up to ten minutes ago)
-  if (id === "s-cam") cmLoad(true).catch(e => toast(e.message));
+  if (id === "s-cam") cmLoad(true).catch(e => toast(e.message)); else if (lv) lvSet(false);
   if (id === "s-mailset" && window.mailSetLoad) mailSetLoad();
   if (S) drawRadioJob(S.radio);         // a cable job's card: on its own pages only
 }
@@ -2021,6 +2030,58 @@ $("cam-take").onclick = async () => {
   catch (e) { toast(e.message); cmLoad(true).catch(() => {}); }
   b.disabled = false; b.textContent = "Take a photo";
 };
+// The live view: what the camera sees, to aim it by, one picture asked for after another and drawn turned as new photos
+// are. The asking is what keeps the camera on (camera.py, Live), so there is none while nobody can see it: the phone
+// locked, or the picture scrolled off the screen. Going to another page turns it off (go)
+let lv = null;                                  // the one that is on
+function lvSet(on) {
+  lv = on ? {} : null;
+  hid($("cam-live"), !on); txt($("cam-live-b"), on ? "Stop live view" : "Live view");
+  if (!on) return;
+  hid($("cam-live-err"), true); txt($("cam-live-t"), "Starting the camera…");
+  $("cam-live-c").width = 0; lvTurned(800, 600);          // an empty one of the right shape, till the first is here
+  lvRun(lv);
+}
+function lvTurned(w, h) {                       // the canvas made ready for a picture that size, its middle in the middle
+  const c = $("cam-live-c"), t = CM ? CM.settings.turn : 0, [cw, ch] = t % 180 ? [h, w] : [w, h];
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  const x = c.getContext("2d"); x.setTransform(1, 0, 0, 1, cw / 2, ch / 2); x.rotate(t * Math.PI / 180);
+  return x;
+}
+async function lvRun(me) {
+  const wait = ms => new Promise(done => setTimeout(done, ms)), im = new Image();
+  let n = "";
+  while (lv === me) {
+    const at = $("cam-live").getBoundingClientRect();
+    if (document.hidden || at.bottom < 0 || at.top > innerHeight) { await wait(300); continue; }
+    const stop = new AbortController(), late = setTimeout(() => stop.abort(), 10000);
+    try {
+      const r = await fetch("/camera/live.jpg?after=" + n, { headers: { "X-Tropo": "1" }, cache: "no-store", signal: stop.signal });
+      const says = r.headers.get("X-Live");
+      if (r.status === 204) {                   // none yet
+        if (lv === me) txt($("cam-live-t"), says === "photo" ? "Taking a photo…" : "Starting the camera…");
+        await wait(150);
+      } else if (!r.ok) {                       // and none to come: why, till it is tried again
+        const j = await r.json().catch(() => ({}));
+        if (lv === me) { lvSet(false); txt($("cam-live-err"), j.error || "HTTP " + r.status); hid($("cam-live-err"), false); }
+      } else {
+        const url = URL.createObjectURL(await r.blob());
+        n = says; im.src = url;
+        await im.decode().then(() => {
+          if (lv !== me) return;
+          lvTurned(im.naturalWidth, im.naturalHeight).drawImage(im, -im.naturalWidth / 2, -im.naturalHeight / 2);
+          txt($("cam-live-t"), "");
+        }, () => {});                           // (one that came broken: the next is on its way)
+        URL.revokeObjectURL(url);
+      }
+    } catch (e) {                               // out of the Wi-Fi's reach, or the Pi is starting again
+      if (lv === me) txt($("cam-live-t"), "No answer from the Pi…");
+      await wait(1000);
+    }
+    clearTimeout(late);
+  }
+}
+$("cam-live-b").onclick = () => lvSet(!lv);
 async function cmSend(via) {
   if (!cmSel) return;
   cmErr("");

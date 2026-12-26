@@ -9,7 +9,8 @@
 #             as packet data or on FM (voice_memo.py, radio_voice.py), and mail through the home station
 #   Pictures  every SSTV picture sent (SENT) and heard on the radio (HEARD, sstv_rx.py), in colour, live while one
 #             comes in; Send a picture: a photo or a test pattern as an SSTV picture with your callsign; Camera: the
-#             Pi's own camera (camera.py), its photos sent on, or asked for over the air by your other station
+#             Pi's own camera (camera.py), what it sees live, its photos sent on, or asked for over the air by your
+#             other station
 #   GPS       the radio's tracks, waypoints and courses, copied whenever the programming cable is in
 #             (radio_link.py, gps_store.py): each day's walk, GPX files to download; the sea floor and the aerial
 #             photos under its map (map_packs.py), and the points of interest you put on it yourself (places_store.py);
@@ -3555,6 +3556,21 @@ def camera_sheet():
 @app.route("/api/camera/take", methods=["POST"])
 def api_camera_take():
     return ok(id=CAM.take())
+
+
+@app.route("/camera/live.jpg")
+def camera_live():
+    """What the camera sees now (camera.Live): the newest picture other than the one numbered ?after=, as soon as there
+    is one, its number in X-Live. With none within a second 204, and why in X-Live: starting, or photo while one is
+    being taken. Asking is what keeps the camera on, so only the panel can (X-Tropo): no other web page open on the
+    phone switches it on"""
+    if request.headers.get("X-Tropo") != "1":
+        return jsonify(ok=False, error="Only from the Tropo Pi panel"), 403
+    n, got = CAM.live.frame(request.args.get("after", type=int))
+    r = Response(status=204) if n is None else Response(got, mimetype="image/jpeg")
+    r.headers["X-Live"] = got if n is None else str(n)
+    r.headers["Cache-Control"] = "no-store"
+    return r
 
 
 @app.route("/camera/<cid>.jpg")

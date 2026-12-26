@@ -28,13 +28,21 @@
 # (sixteen in PD 120), each a photo's own 4 by 3; as data, what its bytes carry at about 900 a thumbnail, from two
 # to twelve. Measured with real photographs: fewer bytes than that and a thumbnail is too small to tell what it is.
 # When most of the photos stand upright, so do its places, 3 by 4 (eight as an SSTV picture, fifteen in PD 120).
+#
+# The live view (Live below) is what the camera sees now, to aim it by: small pictures one after another from the
+# camera's own program (rpicam-vid, or ffmpeg for a webcam), framed as a photo is. The page asks for them one at a
+# time, and that is what keeps the camera on: soon after the last it is off again. One program has the camera at a
+# time, so the live view stops while a photo is taken, one asked for over the air too, and then goes on.
 
+import contextlib
 import io
 import json
 import os
 import re
 import secrets
+import select
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -42,6 +50,7 @@ import time
 DEFAULT_DIR = os.environ.get("TROPO_CAMERA_DIR") or os.path.join(
     os.environ.get("TROPO_PI_DATA", "/var/lib/tropo-pi"), "camera")
 SYS_VIDEO = "/sys/class/video4linux"
+WEBCAM = ["-input_format", "mjpeg", "-video_size", "1280x720"]         # how a webcam is asked, if it can
 KEEP = 100                      # photos kept: the oldest go
 LOG_KEEP = 30
 WIDTH, HEIGHT = 1600, 1200      # 4 by 3, as an SSTV picture is
@@ -59,6 +68,12 @@ THUMB_MIN = 80                  # and no narrower than this for each thumbnail (
 SOFTER = (0.4, 0.6, 0.8, 1.1, 1.5, 2.0, 2.8, 3.8)
 # A sheet as data: the thumbnails across and down, by the bytes it may be (the first it reaches)
 GRIDS = ((10800, (4, 3)), (8100, (3, 3)), (5400, (3, 2)), (3600, (2, 2)), (0, (2, 1)))
+LIVE_W, LIVE_H, LIVE_FPS = 800, 600, 10         # the live view: sharp enough to aim by, about 50 KB a picture
+LIVE_IDLE_S = 5.0               # it stops this long after the last picture was asked for
+LIVE_STUCK_S = 10.0             # a camera that gives none for this long isn't going to
+LIVE_END_S = 3.0                # its program gets this long to let go of the camera once it is told to
+LIVE_TOLD_S = 3.0               # what went wrong is what everybody who asks this soon after is told
+LIVE_WAITING = 3                # as many requests wait for a picture at once: the panel answers only six at a time
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 HOW = {"ROBOT36": "robot36", "ROBOT": "robot36", "SCOTTIE1": "scottie1", "SCOTTIE": "scottie1",
        "MARTIN1": "martin1", "MARTIN": "martin1", "PD120": "pd120", "PD": "pd120",
@@ -202,9 +217,161 @@ def webcams(sys_video=SYS_VIDEO):
     return found
 
 
+def split(data):
+    """The JPEGs in a stream of them, one right after another: ([each whole one], the start of the next)"""
+    whole, at = [], 0
+    while True:
+        a = data.find(b"\xff\xd8\xff", at)
+        if a < 0:
+            return whole, data[max(at, len(data) - 2):]
+        i = a + 2
+        # Its headers, each as long as it says it is: one of them may hold the two bytes that end a picture
+        while i + 4 <= len(data) and data[i] == 0xFF and data[i + 1] != 0xDA:
+            i += 2 + int.from_bytes(data[i + 2:i + 4], "big")
+        z = data.find(b"\xff\xd9", i)
+        if z < 0:
+            return whole, data[a:]
+        at = z + 2
+        whole.append(data[a:at])
+
+
+class Live:
+    """What the camera sees now: a program of the camera's that gives one JPEG after another (Store.live_commands).
+    Asking for one starts it and keeps it going, and LIVE_IDLE_S after the last was asked for it is stopped and the
+    camera off. One program, however many watch. A photo has the camera to itself (aside): the program is stopped for
+    it, and the next picture asked for starts it again"""
+
+    def __init__(self, store, popen=subprocess.Popen):
+        self.store, self.popen = store, popen
+        self._cond = threading.Condition()
+        self._jpeg, self._n = None, 0           # the newest picture, and its number: counted on from run to run
+        self._asked = 0.0                       # when one was last asked for
+        self._on = self._aside = False          # its thread is there; a photo is being taken
+        self._why = ("", 0.0)                   # what went wrong last, and when
+        self._waiting = 0
+
+    def frame(self, after=None, wait=1.0):
+        """The newest picture, as soon as there is another than the one numbered after: (its number, the JPEG). None
+        within wait seconds: (None, "starting"), or (None, "photo") while a photo is taken. ValueError saying why when
+        the camera gives none"""
+        end = time.monotonic() + wait
+        with self._cond:
+            self._asked = time.monotonic()
+            if self._waiting >= LIVE_WAITING:
+                end = self._asked               # enough of them wait: told so at once, and to ask again
+            self._waiting += 1
+            try:
+                while not (self._jpeg and self._n != after):
+                    if self._why[0] and time.monotonic() - self._why[1] < LIVE_TOLD_S:
+                        raise ValueError(self._why[0])
+                    if not (self._on or self._aside):
+                        self._on = True
+                        threading.Thread(target=self._go, daemon=True).start()
+                    left = end - time.monotonic()
+                    if left <= 0:
+                        return None, "photo" if self._aside else "starting"
+                    self._cond.wait(left)
+                self._asked = time.monotonic()
+                return self._n, self._jpeg
+            finally:
+                self._waiting -= 1
+
+    @contextlib.contextmanager
+    def aside(self):
+        """The live view stopped for as long as this lasts: its program lets go of the camera (Store.one)"""
+        with self._cond:
+            self._aside = True
+        try:
+            yield
+        finally:
+            with self._cond:
+                self._aside = False
+                self._cond.notify_all()
+
+    def _wanted(self):
+        """Whether somebody watches: waits for a picture, or asked for one lately; and no photo is being taken"""
+        return not self._aside and bool(self._waiting or time.monotonic() - self._asked < LIVE_IDLE_S)
+
+    def _go(self):
+        try:
+            with self.store.one:
+                why = self._run()
+        except Exception as e:                  # there is no camera (ValueError), or whatever else: told to who asks
+            why = str(e) or repr(e)
+        with self._cond:
+            self._on, self._jpeg, self._why = False, None, (why, time.monotonic())
+            self._cond.notify_all()
+
+    def _run(self):
+        """The camera's program for as long as somebody watches: what went wrong, "" when nothing did"""
+        cam, got, said = self.store.there(), 0, ""
+        for cmd in self.store.live_commands(cam):
+            got, said = self._program(cmd) if self._wanted() else (0, None)
+            if said is None:
+                return ""
+            if got:
+                break                           # it does work this way: the camera went
+        self.store.lost()
+        return "The camera (%s) %s: %s" % (cam["name"], "stopped" if got else "gave no picture", said)
+
+    def _program(self, cmd):
+        """One program, for as long as somebody watches: (how many pictures it gave, None), or what it said last when
+        it ended by itself, or gave none for LIVE_STUCK_S"""
+        got, data, words, last = 0, b"", b"", time.monotonic()
+        try:
+            p = self.popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+        except OSError as e:
+            return 0, str(e)
+        try:
+            pipes = [p.stdout, p.stderr]
+            while self._wanted():
+                for f in select.select(pipes, [], [], 0.25)[0]:
+                    more = os.read(f.fileno(), 1 << 18)
+                    if f is p.stderr:
+                        words = (words + more)[-2000:]
+                    if not more:
+                        pipes.remove(f)         # it has closed it: it is ending
+                    elif f is p.stdout:
+                        whole, data = split(data + more)
+                        if whole:
+                            got, last = got + len(whole), time.monotonic()
+                            with self._cond:
+                                self._jpeg, self._n = whole[-1], self._n + len(whole)
+                                self._cond.notify_all()
+                if not pipes:
+                    said = words.decode("utf-8", "replace").strip().splitlines()
+                    return got, said[-1][:200] if said else "it said nothing"
+                if time.monotonic() - last > LIVE_STUCK_S:
+                    return got, "nothing came from it for %d s" % LIVE_STUCK_S
+            return got, None
+        finally:
+            self._end(p)
+
+    @staticmethod
+    def _end(p):
+        """A program told to stop, and waited for: the camera is free only once it has gone. What it still writes is
+        read, or it would wait for that itself"""
+        if p.poll() is None:
+            p.send_signal(signal.SIGINT)        # (rpicam-vid and ffmpeg both close the camera properly at this one)
+        pipes, end = [p.stdout, p.stderr], time.monotonic() + LIVE_END_S
+        while pipes and time.monotonic() < end:
+            for f in select.select(pipes, [], [], 0.1)[0]:
+                if not os.read(f.fileno(), 1 << 18):
+                    pipes.remove(f)
+        try:
+            p.wait(max(0.1, end - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+        p.stdout.close()
+        p.stderr.close()
+
+
 class Store:
-    def __init__(self, folder=DEFAULT_DIR, run=_run, sys_video=SYS_VIDEO, which=shutil.which):
+    def __init__(self, folder=DEFAULT_DIR, run=_run, sys_video=SYS_VIDEO, which=shutil.which, popen=subprocess.Popen):
         self.folder, self.run, self.sys_video, self.which = folder, run, sys_video, which
+        self.one = threading.RLock()            # the camera: one program has it at a time
+        self.live = Live(self, popen)
         self._busy = threading.Lock()           # one photo taken at a time
         self._lock = threading.RLock()          # the photos' numbers and asked.json: one change at a time
         self._found = (0.0, None)
@@ -213,11 +380,28 @@ class Store:
 
     def camera(self, again=False):
         """The camera a photo would be taken with: {"kind": "module" or "usb", "name", ...}, or {"kind": None, "why"}.
-        A camera module first, a USB webcam when there is none. Asked at most every FIND_S, or again now"""
-        now = time.monotonic()
-        if again or self._found[1] is None or now - self._found[0] > FIND_S:
-            self._found = (now, self._find())
-        return dict(self._found[1])
+        A camera module first, a USB webcam when there is none. Asked at most every FIND_S, or again now; but not while
+        a photo is taken or the live view runs: looking takes the camera for a moment, and it is there"""
+        now, found = time.monotonic(), self._found
+        if (again or found[1] is None or now - found[0] > FIND_S) and self.one.acquire(blocking=found[1] is None):
+            try:
+                found = self._found = (now, self._find())
+            finally:
+                self.one.release()
+        return dict(found[1])
+
+    def there(self):
+        """The camera, looked for again when there was none. ValueError when there still isn't"""
+        cam = self.camera()
+        if cam["kind"] is None:
+            cam = self.camera(again=True)               # plugged in since the last look, perhaps
+        if cam["kind"] is None:
+            raise ValueError(cam["why"])
+        return cam
+
+    def lost(self):
+        """The camera didn't work: it has gone, perhaps, so it is looked for again next time"""
+        self._found = (0.0, None)
 
     def _find(self):
         tool = self.which("rpicam-still") or self.which("libcamera-still")
@@ -405,36 +589,9 @@ class Store:
         if not self._busy.acquire(blocking=False):
             raise ValueError("The camera is taking a photo already")
         try:
-            cam = self.camera()
-            if cam["kind"] is None:
-                cam = self.camera(again=True)           # plugged in since the last look, perhaps
-            if cam["kind"] is None:
-                raise ValueError(cam["why"])
-            os.makedirs(self.folder, exist_ok=True)
             tmp = os.path.join(self.folder, "new.jpg")
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            if cam["kind"] == "module":
-                cmd = [cam["tool"], "--nopreview", "--camera", str(cam["number"]), "--timeout", "1500", "--width",
-                       str(WIDTH), "--height", str(HEIGHT), "--quality", "90", "--output", tmp]
-                # A module that focuses (Camera Module 3) focuses for this photo; one that can't, or a system too
-                # old to know the word, takes it without
-                tries = (cmd + ["--autofocus-on-capture"], cmd)
-            else:
-                head = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "v4l2"]
-                tail = ["-i", cam["device"], "-ss", "1", "-frames:v", "1", "-q:v", "2", tmp]     # a second to settle
-                tries = (head + ["-input_format", "mjpeg", "-video_size", "1280x720"] + tail, head + tail)
-            out = ""
-            for cmd in tries:
-                code, out = self.run(tuple(cmd), 30)
-                if code == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
-                    break
-            else:
-                self._found = (0.0, None)               # gone, perhaps: looked for again next time
-                raise ValueError("The camera (%s) didn't take a photo: %s" % (
-                    cam["name"], (out.strip().splitlines() or ["it said nothing"])[-1][:200]))
+            with self.live.aside(), self.one:           # the live view stopped for it, till the camera is free again
+                cam = self._shoot(tmp)
             try:
                 im = Image.open(tmp)
                 im = im.convert("RGB")
@@ -459,6 +616,52 @@ class Store:
             return cid
         finally:
             self._busy.release()
+
+    def _shoot(self, path):
+        """A photo as the camera gives it, in that file: the camera it was taken with. ValueError saying why not"""
+        cam = self.there()
+        os.makedirs(self.folder, exist_ok=True)
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        if cam["kind"] == "module":
+            cmd = [cam["tool"], "--nopreview", "--camera", str(cam["number"]), "--timeout", "1500", "--width",
+                   str(WIDTH), "--height", str(HEIGHT), "--quality", "90", "--output", path]
+            # A module that focuses (Camera Module 3) focuses for this photo; one that can't, or a system too old to
+            # know the word, takes it without
+            tries = (cmd + ["--autofocus-on-capture"], cmd)
+        else:
+            head = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "v4l2"]
+            tail = ["-i", cam["device"], "-ss", "1", "-frames:v", "1", "-q:v", "2", path]        # a second to settle
+            tries = (head + WEBCAM + tail, head + tail)
+        out = ""
+        for cmd in tries:
+            code, out = self.run(tuple(cmd), 30)
+            if code == 0 and os.path.isfile(path) and os.path.getsize(path) > 0:
+                return cam
+        self.lost()
+        raise ValueError("The camera (%s) didn't take a photo: %s" % (
+            cam["name"], (out.strip().splitlines() or ["it said nothing"])[-1][:200]))
+
+    def live_commands(self, cam):
+        """What the live view runs with that camera, the one to try first first: each gives JPEGs one after another,
+        framed as a photo is"""
+        if cam["kind"] == "module":
+            tool = self.which("rpicam-vid") or self.which("libcamera-vid")
+            if not tool:
+                raise ValueError("The live view needs rpicam-vid, which isn't on the Pi: update it (More > The Pi)")
+            cmd = [tool, "--nopreview", "--camera", str(cam["number"]), "--timeout", "0", "--codec", "mjpeg",
+                   "--quality", "60", "--width", str(LIVE_W), "--height", str(LIVE_H), "--framerate", str(LIVE_FPS),
+                   "--verbose", "0", "--flush", "--output", "-"]
+            # For a picture this small it takes a mode of the sensor that on a Camera Module 3 sees only the middle.
+            # Told the photo's size, it picks the mode it picks for a photo (one too old to pick one: without)
+            return cmd + ["--mode", "%d:%d:12" % (WIDTH, HEIGHT)], cmd
+        head = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-fflags", "nobuffer", "-f", "v4l2"]
+        # From a photo's own picture, made smaller. One thread: more of them hold pictures back, one each
+        tail = ["-i", cam["device"], "-an", "-vf", "fps=%d,scale=min(%d\\,iw):-2" % (LIVE_FPS, LIVE_W), "-c:v",
+                "mjpeg", "-threads", "1", "-q:v", "6", "-flush_packets", "1", "-f", "mjpeg", "-"]
+        return head + WEBCAM + tail, head + tail
 
     # --- Settings, and what was asked for over the air ------------------------------------------------------------
 

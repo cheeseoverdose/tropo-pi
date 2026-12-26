@@ -458,6 +458,15 @@ and can be sent on:
   station, shrunk to the size picked on the page, as from those pages.
 - **In an email:** it goes into the email you are writing (Messages > Mail).
 
+**Live view** shows what the camera sees, about ten pictures a second, to aim
+it by. It is framed as a photo is, and turned as new photos are: **Turn new
+photos** turns it as you watch. It stands still for a few seconds while a photo
+is taken, one asked for over the air too, and then goes on. The camera is on
+only while somebody has the picture on their screen: with the phone locked, the
+picture scrolled away or another page open, it is off a few seconds later.
+Whoever can open the panel can watch, as they can take a photo: anybody on your
+home network, or on the Pi's hotspot.
+
 The page says how big each photo is on the Pi, its pixels and its kilobytes, by
 the photo and in the list, and how big each way sends it: the pixels of an SSTV
 picture, and as data the kilobytes and the time on the air at most, in the size

@@ -2,23 +2,27 @@
 # test_camera.py - the Pi's own camera (pi/camera.py) and its page (pi/tropo_pi.py): which camera there is (a camera
 # module first, a USB webcam when there is none, neither); a photo taken with each (focused for the photo where the
 # module can), kept, listed, served, deleted, the oldest dropped; a photo turned by quarters for a camera on its side
-# or upside down, always from the photo as it was taken, and new photos with it; what a message asks of the
-# camera and what is only talk; the page's settings; a photo sent on by SSTV, over DMR data and the 70 cm link and in
-# an email, each through the panel's own checks, an upright one whole; each photo's number, never used twice, and the
+# or upside down, always from the photo as it was taken, and new photos with it; what a message asks of the camera
+# and what is only talk; the page's settings; a photo sent on by SSTV, over DMR data and the 70 cm link and in an
+# email, each through the panel's own checks, an upright one whole; each photo's number, never used twice, and the
 # sheets of numbered thumbnails: as many to a sheet as each way shows well, upright ones too, and as data made to the
-# way's bytes, photos of nothing but
-# fine detail too; and what is asked for over the air (a photo now, the list, a kept photo by its number): answered only
-# for another station of your own callsign (your other station's DMR ID over DMR data), the way asked or the way the
-# request came, a line back when it can't be done, and nothing at all for what came before asking was switched on,
-# what is old, what is talk, or anyone else. The camera and the radio are stand-ins here.
+# way's bytes, photos of nothing but fine detail too; the live view: one picture after another from a program that is
+# there only while somebody watches, and that lets go of the camera for a photo; and what is asked for over the air
+# (a photo now, the list, a kept photo by its number): answered only for another station of your own callsign (your
+# other station's DMR ID over DMR data), the way asked or the way the request came, a line back when it can't be
+# done, and nothing at all for what came before asking was switched on, what is old, what is talk, or anyone else.
+# The camera and the radio are stand-ins here.
 #
 #   python3 -m unittest discover -s tests
 
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -114,6 +118,40 @@ class Cam:
         with open(out, "wb") as f:
             f.write(self.picture)
         return 0, ""
+
+
+# What rpicam-vid is to the live view: JPEGs one after another on stdout till it is told to stop, then those it had yet
+# to write, and its last words on stderr. How it goes is in its folder (how): well; it won't start; it can't do what is
+# asked first (an older one, or a webcam); it goes after five pictures; it gives none; it won't stop
+PROGRAM = """
+import os, signal, sys, time
+folder = sys.argv[1]
+def note(word):
+    with open(os.path.join(folder, "log"), "a") as f:
+        f.write(word + chr(10))
+with open(os.path.join(folder, "how")) as f:
+    how = f.read()
+pictures = [open(os.path.join(folder, "%d.jpg" % k), "rb").read() for k in range(3)]
+stop = []
+signal.signal(signal.SIGINT, signal.SIG_IGN if how == "deaf" else lambda *a: stop.append(1))
+note("on")
+if how == "broken" or how == "older" and ("--mode" in sys.argv or "-video_size" in sys.argv):
+    sys.exit("something on the way" + chr(10) + "ERROR: *** it won't start ***")
+def give(k):
+    if how != "mute":
+        sys.stdout.buffer.write(pictures[k % 3])
+        sys.stdout.buffer.flush()
+k = 0
+while not stop and not (how == "goes" and k == 5):
+    give(k)
+    k += 1
+    time.sleep(0.02)
+for k in range(3):
+    give(k)
+note("off")
+if how == "goes":
+    sys.exit("ERROR: *** it has gone ***")
+"""
 
 
 def webcam(folder, n, name="GENERAL - UVC", bus="usb", index="0"):
@@ -525,6 +563,272 @@ class TestCamera(unittest.TestCase):
         self.assertEqual(len(st.asked()), camera.LOG_KEEP)
 
 
+class TestLive(unittest.TestCase):
+    """The live view: PROGRAM in the place of rpicam-vid or ffmpeg"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = self.tmp.name
+        # Each longer than a pipe holds (64 KB), as a real one can be: the program waits in the middle of writing it
+        filler = 2 * (b"\xff\xfe" + (65000).to_bytes(2, "big") + b"." * 64998)
+        self.pictures = [data[:2] + filler + data[2:] for data in (jpeg(80, 60, top=c) for c in (RED, GREEN, WHITE))]
+        for k, data in enumerate(self.pictures):
+            with open(os.path.join(self.dir, "%d.jpg" % k), "wb") as f:
+                f.write(data)
+        self.how("well")
+        self.have = {"rpicam-still", "rpicam-vid", "ffmpeg"}
+        self.cam, self.ran = Cam(PI5), []
+        self.st = camera.Store(os.path.join(self.dir, "camera"), run=self.cam, popen=self.popen,
+                               sys_video=os.path.join(self.dir, "video4linux"),
+                               which=lambda n: "/usr/bin/" + n if n in self.have else None)
+        self.live = self.st.live
+        self.set(LIVE_IDLE_S=0.5, LIVE_STUCK_S=5.0, LIVE_END_S=2.0, LIVE_TOLD_S=0.2)
+        self.addCleanup(self.over)
+
+    def set(self, **times):
+        for name, value in times.items():
+            p = mock.patch.object(camera, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def how(self, how):
+        with open(os.path.join(self.dir, "how"), "w") as f:
+            f.write(how)
+
+    def popen(self, cmd, **kw):
+        p = subprocess.Popen([sys.executable, "-I", "-c", PROGRAM, self.dir] + list(cmd[1:]), **kw)
+        self.ran.append((list(cmd), p))
+        return p
+
+    def log(self):
+        try:
+            with open(os.path.join(self.dir, "log")) as f:
+                return f.read().split()
+        except OSError:
+            return []
+
+    def until(self, what):
+        end = time.monotonic() + 10
+        while not what():
+            self.assertLess(time.monotonic(), end, "it didn't come to that")
+            time.sleep(0.01)
+
+    def over(self):
+        self.until(lambda: not self.live._on)
+
+    def first(self, after=None):
+        """The next picture, however long the program takes to start"""
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
+            n, got = self.live.frame(after)
+            if n is not None:
+                return n, got
+            self.assertEqual(got, "starting")
+        self.fail("no picture came")
+
+    def test_one_picture_after_another(self):
+        n, data = self.first()
+        self.assertIn(data, self.pictures)
+        for _ in range(5):
+            m, data = self.live.frame(n)
+            self.assertGreater(m, n)
+            self.assertIn(data, self.pictures)
+            n = m
+        for behind in (n - 1, 100000):                              # one picture back, or from before a restart
+            self.assertGreaterEqual(self.live.frame(behind, 0)[0], n)       # the newest, at once
+        cmd = self.ran[0][0]
+        self.assertEqual(cmd[0], "/usr/bin/rpicam-vid")
+        for word, value in (("--codec", "mjpeg"), ("--output", "-"), ("--timeout", "0"), ("--camera", "0"),
+                            ("--width", "800"), ("--height", "600"), ("--mode", "1600:1200:12")):       # (as a photo)
+            self.assertEqual(cmd[cmd.index(word) + 1], value, word)
+        for word in ("--nopreview", "--flush"):
+            self.assertIn(word, cmd)
+        self.have = {"rpicam-still", "libcamera-vid"}
+        self.assertEqual(self.st.live_commands(self.st.camera())[0][0], "/usr/bin/libcamera-vid")
+
+    def test_one_program_however_many_watch(self):
+        got = []
+
+        def watch():
+            n = None
+            for _ in range(8):
+                n = self.first(n)[0]
+            got.append(n)
+        threads = [threading.Thread(target=watch) for _ in range(5)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        self.assertEqual(len(got), 5)
+        self.assertEqual(self.log(), ["on"])
+
+    def test_few_wait_at_once(self):
+        self.how("mute")
+        threads = [threading.Thread(target=self.live.frame, args=(None, 1.5)) for _ in range(camera.LIVE_WAITING)]
+        for t in threads:
+            t.start()
+        self.until(lambda: self.live._waiting == camera.LIVE_WAITING)
+        t0 = time.monotonic()
+        self.assertEqual(self.live.frame(None, 1.5), (None, "starting"))     # one more is told so at once
+        self.assertLess(time.monotonic() - t0, 0.5)
+        for t in threads:
+            t.join(5)
+        self.assertEqual(self.live._waiting, 0)
+
+    def test_off_when_nobody_watches(self):
+        n = self.first()[0]
+        self.assertEqual(self.log(), ["on"])
+        self.until(lambda: self.log() == ["on", "off"])
+        self.over()
+        self.assertIsNotNone(self.ran[0][1].poll())
+        self.assertIsNone(self.live._jpeg)                          # the last picture isn't shown as what is seen now
+        self.assertGreater(self.first(n)[0], n)                     # on again, its numbers counted on
+        self.assertEqual(self.log(), ["on", "off", "on"])
+
+    def test_a_photo_has_the_camera_to_itself(self):
+        inside, go_on, got = threading.Event(), threading.Event(), []
+
+        def taking(cmd):
+            got.append((self.log(), self.ran[0][1].poll() is not None))
+            inside.set()
+            go_on.wait(10)
+            return False
+        self.cam.fail = taking
+        n = self.first()[0]
+        t = threading.Thread(target=lambda: got.append(self.st.take(by="asked", who="ZL1ABC-7")))
+        t.start()
+        self.assertTrue(inside.wait(10))
+        self.assertEqual(got, [(["on", "off"], True)])              # the live view's program had gone by then
+        self.assertEqual(self.live.frame(n, 0.1), (None, "photo"))
+        self.assertEqual(self.log(), ["on", "off"])                 # and asking doesn't start it meanwhile
+        go_on.set()
+        self.assertGreater(self.first_after_a_photo(n), n)          # it goes on for who watches
+        t.join(10)
+        self.assertEqual(got[1], self.st.list()[0]["id"])
+        self.assertEqual(self.log(), ["on", "off", "on"])
+        self.cam.fail = lambda cmd: True
+        with self.assertRaises(ValueError):
+            self.st.take()
+        self.assertGreater(self.first_after_a_photo(n), n)          # after one that didn't work too
+
+    def first_after_a_photo(self, n):
+        got = (None, "photo")
+        end = time.monotonic() + 10
+        while got[0] is None and time.monotonic() < end:
+            got = self.live.frame(n)
+        return got[0]
+
+    def test_the_camera_is_not_looked_for_meanwhile(self):
+        def looks():
+            return sum("--list-cameras" in c for c in self.cam.calls)
+        self.first()
+        n = looks()
+        self.assertEqual(self.st.camera(again=True)["name"], "imx708_noir")     # as it was: looking would need it
+        self.assertEqual(looks(), n)
+        self.over()
+        self.st.camera(again=True)
+        self.assertEqual(looks(), n + 1)
+
+    def test_one_that_will_not_start(self):
+        self.how("broken")
+        with self.assertRaises(ValueError) as e:
+            self.first()
+        self.assertEqual(str(e.exception), "The camera (imx708_noir) gave no picture: ERROR: *** it won't start ***")
+        self.assertEqual(["--mode" in cmd for cmd, _ in self.ran], [True, False])
+        with self.assertRaises(ValueError):
+            self.live.frame()                                       # somebody else who watches is told the same
+        self.assertEqual(len(self.ran), 2)
+        self.how("well")
+        time.sleep(0.25)
+        self.first()                                                # tried again later
+
+    def test_one_too_old_for_the_mode(self):
+        self.how("older")
+        self.first()
+        self.assertEqual(["--mode" in cmd for cmd, _ in self.ran], [True, False])
+
+    def test_one_that_goes(self):
+        self.how("goes")
+        n = self.first()[0]
+        with self.assertRaises(ValueError) as e:
+            while True:
+                n = self.live.frame(n)[0] or n
+        self.assertEqual(str(e.exception), "The camera (imx708_noir) stopped: ERROR: *** it has gone ***")
+        self.assertEqual(len(self.ran), 1)                          # it worked as it was asked: not tried otherwise
+
+    def test_one_that_gives_nothing(self):
+        self.set(LIVE_STUCK_S=1.0)
+        self.how("mute")
+        with self.assertRaises(ValueError) as e:
+            self.first()
+        self.assertIn("gave no picture: nothing came from it for 1 s", str(e.exception))
+        self.assertTrue(all(p.poll() is not None for _, p in self.ran))
+
+    def test_one_that_will_not_stop(self):
+        self.set(LIVE_END_S=0.3)
+        self.how("deaf")
+        self.first()
+        self.over()
+        self.assertEqual(self.ran[0][1].poll(), -9)
+
+    def test_no_camera(self):
+        self.cam.listing = "No cameras available!"
+        with self.assertRaises(ValueError) as e:
+            self.first()
+        self.assertIn("No camera found", str(e.exception))
+        self.cam.listing = PI5
+        self.have = {"rpicam-still"}
+        time.sleep(0.25)
+        self.st.camera(again=True)
+        with self.assertRaises(ValueError) as e:
+            self.first()
+        self.assertIn("needs rpicam-vid", str(e.exception))
+        self.assertEqual(self.ran, [])
+
+    def test_a_webcam(self):
+        self.cam.listing = "No cameras available!"
+        webcam(self.dir, 2)
+        self.first()
+        cmd = self.ran[0][0]
+        self.assertEqual((cmd[0], cmd[-1], cmd[cmd.index("-i") + 1]), ("ffmpeg", "-", "/dev/video2"))
+        self.assertEqual(cmd[cmd.index("-video_size") + 1], "1280x720")         # as for a photo: framed the same
+        self.over()
+        self.how("older")
+        self.first()
+        self.assertEqual(["-video_size" in cmd for cmd, _ in self.ran], [True, True, False])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg isn't here")
+    def test_what_ffmpeg_gives(self):
+        def popen(cmd, **kw):               # its own moving picture in the place of the webcam's
+            its = ["-re", "-f", "lavfi", "-i", "testsrc=s=1280x720:r=30"]
+            return subprocess.Popen(cmd[:cmd.index("v4l2") - 1] + its + cmd[cmd.index("-i") + 2:], **kw)
+        self.cam.listing = "No cameras available!"
+        webcam(self.dir, 0)
+        self.live.popen = popen
+        from PIL import Image
+        n, data = self.first()
+        with Image.open(io.BytesIO(data)) as im:
+            im.load()
+            self.assertEqual(im.size, (800, 450))
+        self.assertNotEqual(self.first(n)[1], data)
+
+    def test_a_stream_taken_apart(self):
+        # A comment in one that holds the bytes a picture ends and starts with
+        odd = self.pictures[0][:2] + b"\xff\xfe\x00\x0b\xff\xd9\xff\xd8\xff\xd9\xff\xd8\xff" + self.pictures[0][2:]
+        want = [self.pictures[1], odd, self.pictures[2]]
+        stream = b"\x00\xffsomething else" + b"".join(want)
+        self.assertEqual(camera.split(stream), (want, b""))
+        for size in (1, 2, 3, 7, 1000):                             # however it comes
+            whole, rest = [], b""
+            for k in range(0, len(stream), size):
+                more, rest = camera.split(rest + stream[k:k + size])
+                whole += more
+            self.assertEqual((whole, rest), (want, b""), size)
+        half = self.pictures[0][:-1]
+        self.assertEqual(camera.split(self.pictures[1] + half), ([self.pictures[1]], half))
+
+
 class TestPanel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -622,6 +926,26 @@ class TestPanel(unittest.TestCase):
         j = self.get("/api/camera?again=1").get_json()
         self.assertIsNone(j["camera"]["kind"])
         self.assertIn("No camera found", self.post("/api/camera/take", code=400)["error"])
+
+    def test_the_live_view(self):
+        picture, asked = jpeg(), []
+        answers = [(7, picture), (None, "starting"), (None, "photo")]
+        with mock.patch.object(tropo_pi.CAM.live, "frame", lambda n: (asked.append(n), answers.pop(0))[1]):
+            r = tropo_pi.app.test_client().get("/camera/live.jpg", base_url=BASE)
+            self.assertEqual((r.status_code, asked), (403, []))     # no other page switches the camera on
+            r = self.get("/camera/live.jpg?after=")
+            self.assertEqual((r.status_code, r.mimetype, r.headers["X-Live"], r.headers["Cache-Control"], r.data),
+                             (200, "image/jpeg", "7", "no-store", picture))
+            for why in ("starting", "photo"):
+                r = self.get("/camera/live.jpg?after=7")
+                self.assertEqual((r.status_code, r.headers["X-Live"], r.data), (204, why, b""))
+        self.assertEqual(asked, [None, 7, 7])
+        self.cam.listing = "No cameras available!"
+        end, r = time.monotonic() + 10, None
+        while (r is None or r.status_code == 204) and time.monotonic() < end:
+            r = self.get("/camera/live.jpg")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("No camera found", r.get_json()["error"])
 
     def test_only_from_the_panel(self):
         other = tropo_pi.app.test_client()
