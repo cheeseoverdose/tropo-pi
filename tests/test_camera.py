@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # test_camera.py - the Pi's own camera (pi/camera.py) and its page (pi/tropo_pi.py): which camera there is (a camera
 # module first, a USB webcam when there is none, neither); a photo taken with each (focused for the photo where the
-# module can, upside down when asked), kept, listed, served, deleted, the oldest dropped; what a message asks of the
+# module can), kept, listed, served, deleted, the oldest dropped; a photo turned by quarters for a camera on its side
+# or upside down, always from the photo as it was taken, and new photos with it; what a message asks of the
 # camera and what is only talk; the page's settings; a photo sent on by SSTV, over DMR data and the 70 cm link and in
-# an email, each through the panel's own checks; each photo's number, never used twice, and the sheets of numbered
-# thumbnails: as many to a sheet as each way shows well, and as data made to the way's bytes, photos of nothing but
+# an email, each through the panel's own checks, an upright one whole; each photo's number, never used twice, and the
+# sheets of numbered thumbnails: as many to a sheet as each way shows well, upright ones too, and as data made to the
+# way's bytes, photos of nothing but
 # fine detail too; and what is asked for over the air (a photo now, the list, a kept photo by its number): answered only
 # for another station of your own callsign (your other station's DMR ID over DMR data), the way asked or the way the
 # request came, a line back when it can't be done, and nothing at all for what came before asking was switched on,
@@ -52,6 +54,35 @@ def jpeg(w=640, h=480, top=(200, 30, 30), bottom=(30, 30, 200)):
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=90)
     return buf.getvalue()
+
+
+RED, GREEN, BLUE, WHITE = (220, 30, 30), (30, 200, 30), (30, 30, 220), (240, 240, 240)
+
+
+def corners(w=1600, h=1200):
+    """A photo with a colour in each quarter: red and green above, blue and white below"""
+    from PIL import Image
+    im = Image.new("RGB", (w, h), WHITE)
+    im.paste(RED, (0, 0, w // 2, h // 2))
+    im.paste(GREEN, (w // 2, 0, w, h // 2))
+    im.paste(BLUE, (0, h // 2, w // 2, h))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=95)
+    return buf.getvalue()
+
+
+def seen(im, box=None):
+    """The colours in the quarters of a picture, or of a part of it: upper left, upper right, lower left, lower right"""
+    x0, y0, x1, y1 = box or (0, 0) + im.size
+    out = []
+    for x, y in ((1, 1), (3, 1), (1, 3), (3, 3)):
+        px = im.convert("RGB").getpixel((x0 + (x1 - x0) * x // 4, y0 + (y1 - y0) * y // 4))
+        out.append(min((RED, GREEN, BLUE, WHITE), key=lambda c: sum(abs(a - b) for a, b in zip(px, c))))
+    return tuple(out)
+
+
+AS_TAKEN = (RED, GREEN, BLUE, WHITE)
+TURNED = {0: AS_TAKEN, 90: (BLUE, RED, WHITE, GREEN), 180: (WHITE, BLUE, GREEN, RED), 270: (GREEN, WHITE, RED, BLUE)}
 
 
 def busy(seed, w=1600, h=1200):
@@ -181,7 +212,6 @@ class TestCamera(unittest.TestCase):
         self.assertEqual(take[:3], ("/usr/bin/rpicam-still", "--nopreview", "--camera"))
         for word in ("--autofocus-on-capture", "--width", "1600", "--height", "1200"):
             self.assertIn(word, take)
-        self.assertNotIn("--rotation", take)
         from PIL import Image
         with Image.open(st.path(cid)) as im:
             self.assertEqual(im.size, (1600, 1200))
@@ -191,9 +221,7 @@ class TestCamera(unittest.TestCase):
         self.assertEqual((p["id"], p["n"], p["by"], p["who"], p["camera"]), (cid, 1, "page", None, "imx708_noir"))
         self.assertLess(abs(p["t"] - time.time()), 5)
         self.assertFalse(os.path.exists(os.path.join(st.folder, "new.jpg")))
-        st.set_settings({"flip": True})
         st.take(by="asked", who="ZL1ABC-7")
-        self.assertEqual(cam.calls[-1][cam.calls[-1].index("--rotation") + 1], "180")
         self.assertEqual([(p["by"], p["who"]) for p in st.list()], [("asked", "ZL1ABC-7"), ("page", None)])
 
     def test_a_module_that_cannot_focus(self):
@@ -218,9 +246,70 @@ class TestCamera(unittest.TestCase):
         with Image.open(st.path(cid)) as im:
             self.assertEqual(im.size, (640, 480))
             self.assertGreater(im.getpixel((320, 100))[0], 150)         # red at the top
-        st.set_settings({"flip": True})
-        with Image.open(st.path(st.take())) as im:
-            self.assertGreater(im.getpixel((320, 100))[2], 150)         # upside down: blue at the top
+
+    def stands(self, st, cid, kind="", turn=None):
+        """A photo as it is handed out: its size, and the colours in its quarters"""
+        from PIL import Image
+        with Image.open(io.BytesIO(st.photo(cid, kind, turn))) as im:
+            return im.size, seen(im)
+
+    def test_turned_by_quarters(self):
+        """To the right a tap, always from the photo as it was taken, its thumbnail with it"""
+        for usb in (False, True):
+            with self.subTest(usb=usb):
+                if usb:
+                    webcam(self.tmp.name, 1)
+                cam = Cam("No cameras available!" if usb else PI5, corners())
+                st = self.store(cam)
+                cid = st.take()
+                taken = st.photo(cid)
+                with open(st.path(cid), "rb") as f:
+                    self.assertEqual(f.read(), taken)
+                self.assertEqual(self.stands(st, cid), ((1600, 1200), AS_TAKEN))
+                for turn, size, small in ((90, (1200, 1600), (270, 360)), (180, (1600, 1200), (360, 270)),
+                                          (270, (1200, 1600), (270, 360))):
+                    self.assertEqual(st.turn(cid), turn)
+                    self.assertEqual(self.stands(st, cid), (size, TURNED[turn]))
+                    self.assertEqual(self.stands(st, cid, "_t"), (small, TURNED[turn]))
+                    p = st.list()[0]
+                    self.assertEqual((p["turn"], p["upright"]), (turn, turn != 180))
+                self.assertEqual(st.turn(cid), 0)
+                self.assertEqual(st.photo(cid), taken)                  # all the way round: the very photo
+                self.assertEqual(self.stands(st, cid, turn=270), ((1200, 1600), TURNED[270]))      # or as asked for
+                self.assertEqual(self.stands(st, cid, turn=45), ((1600, 1200), AS_TAKEN))
+                st.delete(cid)
+                with self.assertRaisesRegex(ValueError, "gone"):
+                    st.turn(cid)
+                with self.assertRaisesRegex(ValueError, "gone"):
+                    st.photo(cid)
+        self.assertFalse(any("--rotation" in c for c in cam.calls))
+
+    def test_new_photos_turned(self):
+        st = self.store(Cam(PI5, corners()))
+        first = st.take()
+        st.set_settings({"turn": 270})
+        cid = st.take(by="asked", who="ZL1ABC-7")                       # one asked for over the air too
+        self.assertEqual(self.stands(st, cid), ((1200, 1600), TURNED[270]))
+        self.assertEqual(self.stands(st, first)[1], AS_TAKEN)           # those there were stay as they are
+        self.assertEqual([(p["turn"], p["upright"]) for p in st.list()], [(270, True), (0, False)])
+
+    def test_the_newest_photo_takes_new_ones_with_it(self):
+        """It shows how the camera sits: turned until it stands right, the next one does too"""
+        st = self.store(Cam(PI5, corners()))
+        old, new = st.take(), st.take()
+        st.turn(new)
+        self.assertEqual(st.settings()["turn"], 90)
+        st.turn(old)                                                    # an older one: that photo alone
+        st.turn(old)
+        self.assertEqual((st.settings()["turn"], st.list()[1]["turn"]), (90, 180))
+        for _ in range(3):
+            st.turn(new)
+        self.assertEqual((st.settings()["turn"], st.list()[0]["turn"]), (0, 0))        # all the way round
+        st.set_settings({"turn": 180})                                  # the camera moved since the newest was taken
+        st.turn(new)
+        self.assertEqual((st.settings()["turn"], st.list()[0]["turn"]), (180, 90))     # that photo alone
+        self.assertEqual(st.list()[0]["id"], new)
+        self.assertEqual(self.stands(st, st.take())[1], TURNED[180])
 
     def test_no_photo(self):
         st = self.store(Cam("No cameras available!"))
@@ -342,8 +431,67 @@ class TestCamera(unittest.TestCase):
         self.assertGreater(len(white), 20)                              # the number's own pixels: white in both
         self.assertTrue(all(min(soft.getpixel(xy)) > 240 for xy in white))
 
+    def test_upside_down_from_before(self):
+        """The switch there was, before a photo could be turned by quarters: kept as half a turn"""
+        st = self.store(Cam(PI5, corners()))
+        os.makedirs(st.folder)
+        for flip, turn in ((True, 180), (False, 0)):
+            with open(os.path.join(st.folder, "settings.json"), "w") as f:
+                json.dump({"flip": flip, "ask": True, "ask_mode": "pd120", "ask_size": "small"}, f)
+            self.assertEqual(st.settings(), {"turn": turn, "ask": True, "ask_mode": "pd120", "ask_size": "small"})
+        with open(os.path.join(st.folder, "settings.json"), "w") as f:
+            json.dump({"flip": True}, f)
+        self.assertEqual(self.stands(st, st.take())[1], TURNED[180])
+        st.set_settings({"turn": 90})                                   # and gone once it is set anew
+        with open(os.path.join(st.folder, "settings.json")) as f:
+            self.assertEqual(json.load(f), {"turn": 90, "ask": False, "ask_mode": "robot36", "ask_size": "medium"})
+
+    def test_a_photo_whose_note_is_lost(self):
+        """How far it was turned went with the note: as the camera gave it again, and which way it stands, from it"""
+        st = self.store(Cam(PI5, corners(480, 640)))                    # (a camera whose own picture is upright)
+        cid = st.take()
+        st.turn(cid)
+        self.assertEqual((st.list()[0]["turn"], st.list()[0]["upright"]), (90, False))
+        os.remove(os.path.join(st.folder, cid + ".json"))
+        self.assertEqual((st.list()[0]["turn"], st.list()[0]["upright"]), (0, True))
+        self.assertEqual(self.stands(st, cid), ((480, 640), AS_TAKEN))
+        with open(os.path.join(st.folder, cid + ".json"), "w") as f:
+            json.dump({"n": 1, "turn": "sideways"}, f)
+        self.assertEqual(self.stands(st, cid)[1], AS_TAKEN)
+
+    def test_a_sheet_of_upright_photos(self):
+        """Its places stand upright too, each photo filling its own; one that lies is all there, under its number"""
+        st = self.store(Cam(PI5, corners()))
+        for k in range(9):
+            with mock.patch.object(camera.time, "time", lambda k=k: 1_800_000_000.0 + k):
+                st.set_settings({"turn": 90 if k else 0})               # the first taken lies, the others stand
+                st.take()
+        self.assertTrue(camera.mostly_upright(st.list()))
+        self.assertEqual(camera.grid_sstv(320, True), (4, 2))
+        im, info = st.sheet(1, (320, 240), (4, 2))
+        self.assertEqual(info, {"page": 1, "pages": 2, "numbers": list(range(9, 1, -1))})
+        for x, y in ((0, 0), (240, 113)):                               # places 80 by 113
+            self.assertEqual(seen(im, (x, y, x + 80, y + 113)), TURNED[90])
+        im, info = st.sheet(3, camera.sheet_size(300, (2, 2), True), (2, 2))
+        self.assertEqual((im.size, info["numbers"]), ((300, 414), [1]))         # 150 by 200 each, and the line
+        self.assertEqual(seen(im, (1, 88, 149, 199)), AS_TAKEN)         # the one that lies: at the bottom, whole
+        above = im.crop((0, 0, 150, 86)).convert("L")                   # and nothing above it but its number
+        self.assertGreater(sum(px > 240 for px in above.crop((0, 0, 40, 40)).tobytes()), 50)
+        self.assertLess(max(above.crop((40, 0, 150, 86)).tobytes()), 60)
+        im, _ = st.sheet(1, (320, 240), (3, 3))                         # an upright one in a place that lies: at the
+        self.assertEqual(seen(im, (50, 1, 105, 74)), TURNED[90])        # right, whole, its number beside it
+        self.assertLess(max(im.getpixel((40, 60))), 60)
+
+    def test_mostly_upright(self):
+        def of(*up):
+            return camera.mostly_upright([{"upright": u} for u in up])
+        self.assertEqual([of(), of(True), of(False), of(True, False), of(True, True, False)],
+                         [False, True, False, False, True])
+
     def test_how_many_to_a_sheet(self):
         self.assertEqual([camera.grid_sstv(w) for w in (320, 640)], [(3, 3), (4, 4)])
+        self.assertEqual([camera.grid_sstv(w, True) for w in (320, 640)], [(4, 2), (5, 3)])
+        self.assertEqual(camera.sheet_size(240, (4, 3), True), (240, 254))      # 60 by 80 each: as big as 80 by 60
         self.assertEqual([camera.grid_data(n) for n in (100, 3599, 3600, 5399, 5400, 8099, 8100, 10799, 10800, 99999)],
                          [(2, 1), (2, 1), (2, 2), (2, 2), (3, 2), (3, 2), (3, 3), (3, 3), (4, 3), (4, 3)])
         self.assertEqual(camera.sheet_size(320, (4, 3)), (320, 194))    # 80 by 60 each, and the line under them
@@ -352,15 +500,16 @@ class TestCamera(unittest.TestCase):
 
     def test_settings_and_what_was_asked(self):
         st = self.store(Cam(PI5))
-        self.assertEqual(st.settings(), {"flip": False, "ask": False, "ask_mode": "robot36", "ask_size": "medium"})
+        self.assertEqual(st.settings(), {"turn": 0, "ask": False, "ask_mode": "robot36", "ask_size": "medium"})
         self.assertEqual(st.set_settings({"ask": 1, "ask_mode": "pd120", "ask_size": "small", "other": 5}),
-                         {"flip": False, "ask": True, "ask_mode": "pd120", "ask_size": "small"})
-        for bad in ({"ask_mode": "fax"}, {"ask_size": "huge"}):
+                         {"turn": 0, "ask": True, "ask_mode": "pd120", "ask_size": "small"})
+        for bad in ({"ask_mode": "fax"}, {"ask_size": "huge"}, {"turn": 45}, {"turn": "90"}, {"turn": None},
+                    {"turn": 360}):
             with self.assertRaises(ValueError):
                 st.set_settings(bad)
         with open(os.path.join(st.folder, "settings.json"), "w") as f:
-            json.dump({"ask_mode": "fax", "ask": True}, f)             # written by hand, wrongly
-        self.assertEqual(st.settings()["ask_mode"], "robot36")
+            json.dump({"ask_mode": "fax", "ask": True, "turn": 45}, f)     # written by hand, wrongly
+        self.assertEqual((st.settings()["ask_mode"], st.settings()["turn"]), ("robot36", 0))
         self.assertIsNone(st.seen())
         st.set_seen({"aprs": 4, "dmr": 0, "tlink": 2})
         self.assertEqual(st.seen(), {"aprs": 4, "dmr": 0, "tlink": 2})
@@ -443,7 +592,7 @@ class TestPanel(unittest.TestCase):
                                        "tlink": {"per": 4, "pages": 0}})
         for how in ("sstv", "dmr", "tlink"):
             self.assertEqual(self.get("/camera/sheet?how=" + how).status_code, 404)     # no photos, no sheet
-        self.assertEqual(j["settings"], {"flip": False, "ask": False, "ask_mode": "robot36", "ask_size": "medium"})
+        self.assertEqual(j["settings"], {"turn": 0, "ask": False, "ask_mode": "robot36", "ask_size": "medium"})
         self.assertEqual(j["ready"], {"sstv": None, "dmr": None, "tlink": None})
         cid = self.post("/api/camera/take")["id"]
         j = self.get("/api/camera").get_json()
@@ -474,15 +623,112 @@ class TestPanel(unittest.TestCase):
 
     def test_only_from_the_panel(self):
         other = tropo_pi.app.test_client()
-        for path in ("/api/camera/take", "/api/camera/settings", "/api/camera/000000000000/send"):
+        for path in ("/api/camera/take", "/api/camera/settings", "/api/camera/000000000000/send",
+                     "/api/camera/000000000000/turn"):
             self.assertEqual(other.post(path, json={}, base_url=BASE).status_code, 403, path)
         self.assertEqual(other.delete("/api/camera/000000000000", base_url=BASE).status_code, 403)
         self.assertEqual(self.cam.calls, [])
 
     def test_settings(self):
-        s = self.post("/api/camera/settings", {"flip": True, "ask_mode": "martin1", "ask_size": "large"})["settings"]
-        self.assertEqual(s, {"flip": True, "ask": False, "ask_mode": "martin1", "ask_size": "large"})
+        s = self.post("/api/camera/settings", {"turn": 180, "ask_mode": "martin1", "ask_size": "large"})["settings"]
+        self.assertEqual(s, {"turn": 180, "ask": False, "ask_mode": "martin1", "ask_size": "large"})
         self.assertIn("PD 120", self.post("/api/camera/settings", {"ask_mode": "fax"}, 400)["error"])
+        self.assertIn("270 degrees", self.post("/api/camera/settings", {"turn": 45}, 400)["error"])
+
+    def test_a_photo_turned(self):
+        from PIL import Image
+        self.cam.picture = corners()
+        cid = self.post("/api/camera/take")["id"]
+
+        def shown(path):
+            r = self.get(path)
+            self.assertEqual((r.status_code, r.mimetype), (200, "image/jpeg"))
+            self.assertIn("max-age=86400", r.headers["Cache-Control"])
+            with Image.open(io.BytesIO(r.data)) as im:
+                return im.size, seen(im)
+        j = self.post("/api/camera/%s/turn" % cid)
+        self.assertEqual((j["turn"], j["settings"]["turn"]), (90, 90))
+        p = self.get("/api/camera").get_json()["photos"][0]
+        self.assertEqual((p["id"], p["turn"], p["upright"]), (cid, 90, True))
+        self.assertEqual(shown("/camera/%s.jpg" % cid), ((1200, 1600), TURNED[90]))
+        self.assertEqual(shown("/camera/%s/thumb.jpg" % cid), ((270, 360), TURNED[90]))
+        # What the browser keeps under an address is that picture, however far the photo has been turned since
+        for turn in camera.TURNS:
+            for path in ("/camera/%s.jpg?turn=%d", "/camera/%s/thumb.jpg?turn=%d"):
+                self.assertEqual(shown(path % (cid, turn))[1], TURNED[turn])
+        self.assertEqual(shown("/camera/%s.jpg?turn=x" % cid)[1], TURNED[90])
+        self.assertIn("gone", self.post("/api/camera/aaaaaaaaaaaa/turn", code=400)["error"])
+
+    def strip(self, pid, mode, **settings):
+        """A photo as the mode's picture, and how wide the strip beside it is"""
+        im = tropo_pi.picture(pid, mode, dict(self.settings, **settings))
+        w, h = im.size
+        dark = next(x for x in range(w) if max(im.getpixel((x, h - 3))) > 60)
+        return im, dark
+
+    def test_an_upright_photo_by_sstv(self):
+        """All of it, at the right, and the words in the strip beside it, none of them over it"""
+        self.cam.picture = corners()
+        self.post("/api/camera/settings", {"turn": 90})
+        cid = self.post("/api/camera/take")["id"]
+        pid = self.post("/api/camera/%s/send" % cid, {"via": "sstv"})["photo"]
+        bare = dict(callsign="", caption="", add_weather=False)
+        full = dict(callsign="ZL1ABC", caption="The camera at the hut by the river", add_weather=True)
+        with mock.patch.object(tropo_pi, "weather_caption", lambda: "-14.2°C  71%  1016 hPa"):
+            for mode, size, strip in (("robot36", (320, 240), 140), ("scottie1", (320, 256), 128),
+                                      ("martin1", (320, 256), 128), ("pd120", (640, 496), 268)):
+                with self.subTest(mode=mode):
+                    im, wide = self.strip(pid, mode, **full)
+                    self.assertEqual((im.size, wide), (size, strip))
+                    self.assertEqual(seen(im, (strip, 0) + size), TURNED[90])
+                    photo = (strip, 0) + size
+                    self.assertEqual(im.crop(photo).tobytes(), self.strip(pid, mode, **bare)[0].crop(photo).tobytes())
+                    words = im.crop((0, 0, strip, size[1])).convert("L")
+                    self.assertGreater(sum(1 for px in words.tobytes() if px > 240), 500)
+                    self.assertLess(max(words.crop((0, size[1] * 9 // 10, strip, size[1])).tobytes()), 60)  # it ends
+        # One that lies, and a photo from the phone, fill the picture as ever
+        self.post("/api/camera/settings", {"turn": 0})
+        lying = self.post("/api/camera/%s/send" % self.post("/api/camera/take")["id"], {"via": "sstv"})["photo"]
+        phone = tropo_pi.add_photo(io.BytesIO(corners(1200, 1600)))
+        for other in (lying, phone):
+            im, wide = self.strip(other, "robot36", **bare)
+            self.assertEqual((wide, seen(im)[2:]), (0, AS_TAKEN[2:]))
+
+    def test_words_that_fit_a_strip(self):
+        from PIL import Image, ImageDraw, ImageFont
+        d = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+
+        def fit(*lines, room=126):
+            got = tropo_pi.in_strip(d, list(lines), room)
+            for text, size in got:
+                self.assertLessEqual(d.textlength(text, font=ImageFont.truetype(tropo_pi.FONT, size)), room, text)
+            return got
+        self.assertEqual(fit(("ZL1ABC", 20)), [("ZL1ABC", 20)])
+        (call, size), = fit(("ZL1ABC", 34))                             # a word too wide: smaller
+        self.assertEqual((call, 26 < size < 34), ("ZL1ABC", True))
+        got = fit(("Hut camera at the river", 18))
+        self.assertEqual((" ".join(t for t, _ in got), len(got) > 1, {z for _, z in got}),
+                         ("Hut camera at the river", True, {18}))
+        got = [t for t, _ in fit(("-14.2°C  71%  1016 hPa", 18))]
+        self.assertEqual(("  ".join(got), "1016 hPa" in got[-1]), ("-14.2°C  71%  1016 hPa", True))     # never torn
+        self.assertEqual(fit(("14.2°C  71%  1016 hPa", 18), room=400), [("14.2°C  71%  1016 hPa", 18)])
+        self.assertEqual(fit((" ", 18), (" Hut ", 18), ("", 18)), [("Hut", 18)])        # a caption of spaces
+
+    def test_an_upright_photo_as_data(self):
+        """Upright at the other end as well: turned before it is shrunk"""
+        from PIL import Image
+        self.cam.picture = corners()
+        cid = self.post("/api/camera/take")["id"]
+        self.post("/api/camera/%s/turn" % cid)
+        for via, db, lock in (("dmr", tropo_pi.dmr(), tropo_pi.dmr_lock),
+                              ("tlink", tropo_pi.tlink_db(), tropo_pi.tlink_lock)):
+            self.post("/api/camera/%s/send" % cid, {"via": via, "size": "small"})
+            (_, blob), = self.queued(db, lock)
+            with Image.open(io.BytesIO(blob)) as im:
+                self.assertEqual((round(im.width * 4 / im.height, 2), seen(im)), (3, TURNED[90]))
+        j = self.post("/api/camera/%s/send" % cid, {"via": "mail"})
+        self.addCleanup(self.c.delete, "/api/mail/draft", base_url=BASE)
+        self.assertGreater(j["draft"]["atts"][-1]["h"], j["draft"]["atts"][-1]["w"])
 
     def test_sent_on(self):
         cid = self.post("/api/camera/take")["id"]
@@ -569,6 +815,16 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(self.answers(), [])                                # the picture is the answer
         self.assertEqual(tropo_pi.cam_look(), 0)                            # once
         self.assertEqual(len(self.sent), 1)
+
+    def test_a_photo_asked_for_from_a_camera_on_its_side(self):
+        """Turned with nobody at the Pi: as the page's newest photo was turned last"""
+        self.cam.picture = corners()
+        self.post("/api/camera/%s/turn" % self.post("/api/camera/take")["id"])
+        self.on()
+        self.aprs("PHOTO")
+        self.assertEqual(tropo_pi.cam_look(), 1)
+        im, wide = self.strip(self.sent[0][1], "robot36")
+        self.assertEqual((wide, seen(im, (140, 0, 320, 240))), (140, TURNED[90]))
 
     def test_the_mode_asked_for(self):
         self.on()
@@ -754,6 +1010,16 @@ class TestPanel(unittest.TestCase):
         self.assertEqual([per("sstv", m) for m in ("robot36", "scottie1", "martin1", "pd120")], [9, 9, 9, 16])
         self.assertEqual([per("dmr", size=z) for z in camera.SIZES], [4, 6, 12])
         self.assertEqual([per("tlink", size=z) for z in camera.SIZES], [2, 4, 9])
+        self.post("/api/camera/settings", {"turn": 90})                 # most of them upright: eight as a picture
+        for n, sstv in ((1, 8), (2, 8)):
+            self.post("/api/camera/take")
+            j = self.get("/api/camera").get_json()["sheets"]
+            self.assertEqual([j[via]["per"] for via in ("sstv", "dmr", "tlink")], [sstv, 6, 4])
+        self.post("/api/camera/settings", {"ask_mode": "pd120", "turn": 0})
+        self.assertEqual(self.get("/api/camera").get_json()["sheets"]["sstv"]["per"], 15)
+        for _ in range(2):
+            self.post("/api/camera/take")
+        self.assertEqual(self.get("/api/camera").get_json()["sheets"]["sstv"]["per"], 16)       # half of them: no
 
     def test_a_sheet_of_nothing_but_fine_detail(self):
         """Photos whose bytes don't shrink away (grass, gravel): the sheet still goes, within the size's bytes,
@@ -763,16 +1029,20 @@ class TestPanel(unittest.TestCase):
         for k in range(13):
             self.cam.picture = busy(k)
             tropo_pi.CAM.take()
-        for via, size in (("dmr", "small"), ("dmr", "large"), ("tlink", "small"), ("tlink", "medium")):
-            with self.subTest(via=via, size=size):
+        for via, size, up in (("dmr", "small", False), ("dmr", "large", False), ("tlink", "small", False),
+                              ("tlink", "medium", False), ("dmr", "small", True), ("tlink", "small", True)):
+            if up and not tropo_pi.CAM.list()[0]["upright"]:
+                for p in tropo_pi.CAM.list():                               # the same photos, upright
+                    tropo_pi.CAM.turn(p["id"])
+            with self.subTest(via=via, size=size, upright=up):
                 room, widths = tropo_pi.cam_room(via, size)
-                across = tropo_pi.cam_per(via, None, size)[0]
+                grid = tropo_pi.cam_per(via, None, size, up)
                 blob, info = tropo_pi.cam_sheet(1, via, None, size)
                 self.assertLessEqual(len(blob), room)
                 self.assertGreater(len(blob), room // 3)                    # and uses its room
                 with Image.open(io.BytesIO(blob)) as im:
-                    self.assertGreaterEqual(im.width, across * camera.THUMB_MIN)
-                    self.assertEqual(im.size, camera.sheet_size(im.width, tropo_pi.cam_per(via, None, size)))
+                    self.assertGreaterEqual(im.width, grid[0] * camera.THUMB_MIN * (3 if up else 4) // 4)
+                    self.assertEqual(im.size, camera.sheet_size(im.width, grid, up))
                     self.assertEqual(mail_filter.webp_ready(blob, im, room, widths[0]), (blob, im.width, im.height))
                 self.assertEqual((info["type"], info["numbers"][0]), ("image/webp", 13))
 

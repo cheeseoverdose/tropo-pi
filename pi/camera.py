@@ -4,12 +4,19 @@
 # mode among them). A photo taken from the page, or asked for over the air by another of your own stations, is kept
 # here and sent like any other picture: as an SSTV picture, as a photo over DMR data or the 70 cm link, or in an email.
 #
-#   /var/lib/tropo-pi/camera/<id>.jpg      the photo, 1600 px at most (<id>_t.jpg its thumbnail, <id>.json when,
-#                                          for whom and with which camera)
-#   /var/lib/tropo-pi/camera/settings.json upside down or not, and photos asked for over the air: on or off, the SSTV
-#                                          mode an APRS message is answered in, the size of a photo sent as data
+#   /var/lib/tropo-pi/camera/<id>.jpg      the photo as the camera gave it, 1600 px at most (<id>_t.jpg its thumbnail,
+#                                          <id>.json when, for whom, with which camera and how far it is turned)
+#   /var/lib/tropo-pi/camera/settings.json how far new photos are turned, and photos asked for over the air: on or
+#                                          off, the SSTV mode an APRS message is answered in, the size of one sent as
+#                                          data
 #   /var/lib/tropo-pi/camera/asked.json    what was asked for over the air and what came of it, the newest 30, the
 #                                          last message of each kind looked at, and the next photo's number
+#
+# A camera may sit on its side or upside down, so a photo is turned by quarters. The camera's programs turn one by a
+# half at most (rpicam-still --rotation takes 0 or 180), so it is done here: the photo is kept as the camera gave it,
+# with how far it is turned in its note, and handed out turned (photo()), each time from that original, so turning it
+# round and round takes nothing from it. New photos start as the setting says, and the newest one, turned, takes the
+# setting with it (turn()): the next comes out the same way, also one asked for over the air.
 #
 # Every photo has a number, counted up from 1 and never used twice, so a number asked for over the air means the
 # photo it meant when its list was sent. Asking over the air is one short message from a station of your own callsign
@@ -20,7 +27,9 @@
 # A sheet holds as many thumbnails as the way it goes shows well (grid_sstv, grid_data): nine as an SSTV picture
 # (sixteen in PD 120), each a photo's own 4 by 3; as data, what its bytes carry at about 900 a thumbnail, from two
 # to twelve. Measured with real photographs: fewer bytes than that and a thumbnail is too small to tell what it is.
+# When most of the photos stand upright, so do its places, 3 by 4 (eight as an SSTV picture, fifteen in PD 120).
 
+import io
 import json
 import os
 import re
@@ -40,11 +49,12 @@ FIND_S = 20.0                   # which camera there is: asked this often at mos
 ID_RE = re.compile(r"^[0-9a-f]{12}$")
 MODES = ("robot36", "scottie1", "martin1", "pd120")
 SIZES = ("small", "medium", "large")
-DEFAULTS = {"flip": False, "ask": False, "ask_mode": "robot36", "ask_size": "medium"}
+TURNS = (0, 90, 180, 270)       # how far a photo is turned, to the right, from how the camera gave it
+DEFAULTS = {"turn": 0, "ask": False, "ask_mode": "robot36", "ask_size": "medium"}
 ASK = ("PHOTO", "PIC", "PICTURE")
 LIST = ("LIST",)                # (not PHOTOS: one letter from PHOTO, which with a number is something else)
 SHEET_MAX = 640                 # a sheet as data is this wide at most: its thumbnails are no sharper than that
-THUMB_MIN = 80                  # and no narrower than this for each thumbnail: smaller says nothing
+THUMB_MIN = 80                  # and no narrower than this for each thumbnail (4 by 3): smaller says nothing
 # A sheet too big for its bytes even so: its thumbnails blurred this much, in turn (the least that fits)
 SOFTER = (0.4, 0.6, 0.8, 1.1, 1.5, 2.0, 2.8, 3.8)
 # A sheet as data: the thumbnails across and down, by the bytes it may be (the first it reaches)
@@ -81,9 +91,22 @@ def parse(text):
     return what, (n or 1) if what == "list" else n, how
 
 
-def grid_sstv(width):
+def turned(im, turn):
+    """A picture turned that far to the right (TURNS)"""
+    return im.rotate(-turn, expand=True) if turn else im
+
+
+def mostly_upright(photos):
+    """Whether most of these photos (Store.list) stand upright: a sheet's places do too then"""
+    return 2 * sum(p["upright"] for p in photos) > len(photos)
+
+
+def grid_sstv(width, upright=False):
     """A sheet as an SSTV picture that wide: its thumbnails across and down. As many each way, so each keeps a
-    photo's 4 by 3: three (nine thumbnails), four in a mode 600 px wide or more (PD 120: sixteen)"""
+    photo's 4 by 3: three (nine thumbnails), four in a mode 600 px wide or more (PD 120: sixteen). For upright photos
+    four by two, or five by three"""
+    if upright:
+        return (5, 3) if width >= 600 else (4, 2)
     return (4, 4) if width >= 600 else (3, 3)
 
 
@@ -93,10 +116,12 @@ def grid_data(room):
     return next(g for most, g in GRIDS if room >= most)
 
 
-def sheet_size(width, grid):
-    """A sheet that wide whose thumbnails are 4 by 3: its (width, height), the line at the bottom included"""
+def sheet_size(width, grid, upright=False):
+    """A sheet that wide whose thumbnails are 4 by 3 (upright: 3 by 4): its (width, height), the line at the bottom
+    included"""
     cols, rows = grid
-    return width, rows * ((width // cols) * 3 // 4) + _band(width)
+    cell = width // cols
+    return width, rows * (cell * 4 // 3 if upright else cell * 3 // 4) + _band(width)
 
 
 def _band(width):
@@ -218,6 +243,50 @@ class Store:
             raise ValueError("That photo has gone")
         return p
 
+    def photo(self, cid, kind="", turn=None):
+        """A photo as it stands, turned as its note says, or that far ("_t": its thumbnail): the JPEG's bytes.
+        ValueError when there is none"""
+        from PIL import Image
+        path, turn = self.path(cid, kind), turn if turn in TURNS else self._turn(self.meta(cid))
+        with open(path, "rb") as f:
+            data = f.read()
+        if not turn:
+            return data
+        buf = io.BytesIO()
+        with Image.open(io.BytesIO(data)) as im:
+            turned(im, turn).save(buf, "JPEG", quality=92)
+        return buf.getvalue()
+
+    def turn(self, cid):
+        """A kept photo turned a quarter further to the right: how far it is turned now. The newest photo shows how the
+        camera sits, so while it stands as new ones do it takes the setting with it: they come out the same way"""
+        self.path(cid)
+        with self._lock:
+            m, setting = self.meta(cid), self.settings()["turn"]
+            was = self._turn(m)
+            now = (was + 90) % 360
+            newest = [p["id"] for p in self.list()[:1]] == [cid]
+            self._write(cid + ".json", dict(m, turn=now))
+            if newest and was == setting:
+                self.set_settings({"turn": now})
+        return now
+
+    @staticmethod
+    def _turn(m):
+        return int(m["turn"]) if m.get("turn") in TURNS else 0
+
+    def _upright(self, cid, m):
+        """Whether a photo, turned as its note says, is higher than it is wide"""
+        w, h = m.get("w"), m.get("h")
+        if not (w and h):                       # its note was lost: as the picture itself says
+            from PIL import Image
+            try:
+                with Image.open(self.path(cid)) as im:
+                    w, h = im.size
+            except (OSError, ValueError):
+                return False
+        return w > h if self._turn(m) in (90, 270) else h > w
+
     def meta(self, cid):
         try:
             with open(os.path.join(self.folder, cid + ".json")) as f:
@@ -227,7 +296,8 @@ class Store:
             return {}
 
     def list(self):
-        """The photos, the newest first: [{"id", "n" (its number), "t", "by", "who", "camera"}]"""
+        """The photos, the newest first: [{"id", "n" (its number), "t", "by", "who", "camera", "turn" (how far it is
+        turned), "upright" (whether it stands so, turned)}]"""
         try:
             ids = [n[:-4] for n in os.listdir(self.folder) if n.endswith(".jpg") and ID_RE.match(n[:-4])]
         except OSError:
@@ -241,7 +311,8 @@ class Store:
                 continue
             n = m.get("n")
             out.append({"id": cid, "n": n if isinstance(n, int) and n > 0 else None, "t": t,
-                        "by": m.get("by") or "page", "who": m.get("who"), "camera": m.get("camera")})
+                        "by": m.get("by") or "page", "who": m.get("who"), "camera": m.get("camera"),
+                        "turn": self._turn(m), "upright": self._upright(cid, m)})
         if any(p["n"] is None for p in out):
             with self._lock:                    # those whose note was lost: numbered now, the oldest first
                 for p in sorted((p for p in out if p["n"] is None), key=lambda p: p["t"]):
@@ -276,8 +347,9 @@ class Store:
         "pages", "numbers": those on it}). size: its (width, height); grid: the thumbnails across and down. The line
         at the bottom says which photos, which sheet of how many, and the title (your callsign), as much of that as
         fits. soft: the thumbnails blurred that much (fewer bytes as data: photos that are all fine detail, grass or
-        gravel, otherwise don't fit), the numbers as sharp as ever. ValueError when there are no photos, or no such
-        sheet"""
+        gravel, otherwise don't fit), the numbers as sharp as ever. A photo that stands the other way than the sheet's
+        places is all there too, smaller, at the right or the bottom of its place, its number beside it. ValueError
+        when there are no photos, or no such sheet"""
         from PIL import Image, ImageDraw, ImageFilter, ImageOps
         photos = self.list()
         if not photos:
@@ -291,16 +363,21 @@ class Store:
         cw, ch = w // cols, (h - band) // rows
         im = Image.new("RGB", (w, h), (16, 20, 24))
         d = ImageDraw.Draw(im)
-        font = _font(max(12, ch // 4))
+        high = min(cw, ch)
+        font = _font(max(12, high // 4))
         for k, p in enumerate(shown):
             x, y = (k % cols) * cw, (k // cols) * ch
             try:
                 with Image.open(self.path(p["id"], "_t")) as t:
-                    t = ImageOps.fit(t.convert("RGB"), (cw - 2, ch - 2), Image.LANCZOS)
-                im.paste(t.filter(ImageFilter.GaussianBlur(soft)) if soft else t, (x + 1, y + 1))
+                    t = turned(t.convert("RGB"), p["turn"])
+                # Of its place's shape it fills it (a sliver of two sides goes), else all of it
+                fit = ImageOps.fit if (t.height > t.width) == (ch > cw) else ImageOps.contain
+                t = fit(t, (cw - 2, ch - 2), Image.LANCZOS)
+                im.paste(t.filter(ImageFilter.GaussianBlur(soft)) if soft else t,
+                         (x + cw - 1 - t.width, y + ch - 1 - t.height))
             except (OSError, ValueError):
                 pass                            # its thumbnail has gone: its number on an empty place
-            d.text((x + 4, y + 1), str(p["n"]), font=font, fill=(255, 255, 255), stroke_width=max(2, ch // 40),
+            d.text((x + 4, y + 1), str(p["n"]), font=font, fill=(255, 255, 255), stroke_width=max(2, high // 40),
                    stroke_fill=(0, 0, 0))
         first, last, of = shown[0]["n"], shown[-1]["n"], len(photos)
         lines = ("%s %d to %d of %d, sheet %d/%d" % (title, first, last, of, page, pages),
@@ -334,7 +411,6 @@ class Store:
                 raise ValueError(cam["why"])
             os.makedirs(self.folder, exist_ok=True)
             tmp = os.path.join(self.folder, "new.jpg")
-            flip = bool(self.settings()["flip"])
             try:
                 os.remove(tmp)
             except OSError:
@@ -342,7 +418,6 @@ class Store:
             if cam["kind"] == "module":
                 cmd = [cam["tool"], "--nopreview", "--camera", str(cam["number"]), "--timeout", "1500", "--width",
                        str(WIDTH), "--height", str(HEIGHT), "--quality", "90", "--output", tmp]
-                cmd += ["--rotation", "180"] if flip else []
                 # A module that focuses (Camera Module 3) focuses for this photo; one that can't, or a system too
                 # old to know the word, takes it without
                 tries = (cmd + ["--autofocus-on-capture"], cmd)
@@ -364,8 +439,6 @@ class Store:
                 im = im.convert("RGB")
             except Exception:
                 raise ValueError("The camera (%s) gave something that isn't a photo" % cam["name"])
-            if flip and cam["kind"] == "usb":
-                im = im.rotate(180)
             im.thumbnail((WIDTH, WIDTH))
             cid = secrets.token_hex(6)
             t = im.copy()
@@ -374,7 +447,8 @@ class Store:
             with self._lock:
                 top = max([p["n"] for p in self.list()] or [0])
                 self._write(cid + ".json", {"n": self._number(top), "t": time.time(), "by": by, "who": who,
-                                            "camera": cam["name"], "w": im.width, "h": im.height})
+                                            "camera": cam["name"], "w": im.width, "h": im.height,
+                                            "turn": self.settings()["turn"]})
             part = os.path.join(self.folder, cid + ".part")
             im.save(part, "JPEG", quality=90)
             os.replace(part, os.path.join(self.folder, cid + ".jpg"))      # in the list only once it is all there
@@ -403,20 +477,27 @@ class Store:
         os.replace(tmp, os.path.join(self.folder, name))
 
     def settings(self):
-        s = dict(DEFAULTS)
-        s.update({k: v for k, v in self._load("settings.json", {}).items() if k in DEFAULTS})
+        s, kept = dict(DEFAULTS), self._load("settings.json", {})
+        s.update({k: v for k, v in kept.items() if k in DEFAULTS})
+        if "turn" not in kept and kept.get("flip"):
+            s["turn"] = 180                     # "Upside down", from before a photo could be turned by quarters
+        if s["turn"] not in TURNS:
+            s["turn"] = 0
         if s["ask_mode"] not in MODES:
             s["ask_mode"] = DEFAULTS["ask_mode"]
         if s["ask_size"] not in SIZES:
             s["ask_size"] = DEFAULTS["ask_size"]
-        s["flip"], s["ask"] = bool(s["flip"]), bool(s["ask"])
+        s["ask"] = bool(s["ask"])
         return s
 
     def set_settings(self, new):
         s = self.settings()
-        for k in ("flip", "ask"):
-            if k in new:
-                s[k] = bool(new[k])
+        if "ask" in new:
+            s["ask"] = bool(new["ask"])
+        if "turn" in new:
+            if new["turn"] not in TURNS:
+                raise ValueError("Turned by 0, 90, 180 or 270 degrees")
+            s["turn"] = int(new["turn"])
         if "ask_mode" in new:
             if new["ask_mode"] not in MODES:
                 raise ValueError("Robot 36, Scottie 1, Martin 1 or PD 120")

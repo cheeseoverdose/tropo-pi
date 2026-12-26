@@ -242,10 +242,11 @@ def photo_path(pid, kind=""):
     return os.path.join(PHOTOS, pid + kind + ".jpg")
 
 
-def add_photo(stream, text_at="top", temp=False):
+def add_photo(stream, text_at="top", temp=False, whole=False):
     """A photo kept for sending; text_at says where its callsign goes (a picture heard already has the sender's
     at the top; "none": it has its own). temp: made to answer a request over the air (the camera's), so not among
-    Send a picture's photos, and gone again soon"""
+    Send a picture's photos, and gone again soon. whole: one that stands upright goes whole, with the words beside it,
+    not cropped to the picture's shape"""
     try:
         im = Image.open(stream)
         im = ImageOps.exif_transpose(im)        # an iPhone photo stands the way it was taken
@@ -259,9 +260,14 @@ def add_photo(stream, text_at="top", temp=False):
     t = im.copy()
     t.thumbnail((360, 360))
     t.save(photo_path(pid, "_t"), quality=80)
-    if text_at != "top" or temp:
+    note = {"text_at": text_at}
+    if temp:
+        note["temp"] = time.time()
+    if whole:
+        note["whole"] = True
+    if note != {"text_at": "top"}:
         with open(os.path.join(PHOTOS, pid + ".json"), "w") as f:
-            json.dump(dict({"text_at": text_at}, **({"temp": time.time()} if temp else {})), f)
+            json.dump(note, f)
     return pid
 
 
@@ -385,15 +391,47 @@ def make_pattern(pid, w, h, s):
     return im
 
 
+def in_strip(d, lines, room):
+    """The words of a picture (each line's text and size) as they fit a strip that wide: broken at their spaces, the
+    weather's readings each kept whole, and smaller where one word alone is too wide"""
+    out = []
+    for text, size in lines:
+        gap = "  " if "  " in text.strip() else " "
+        words = [w.strip() for w in text.split(gap) if w.strip()]
+        if not words:
+            continue
+        font = ImageFont.truetype(FONT, size)
+        while size > 8 and max(d.textlength(w, font=font) for w in words) > room:
+            size -= 1
+            font = ImageFont.truetype(FONT, size)
+        line = words[0]
+        for w in words[1:]:
+            if d.textlength(line + gap + w, font=font) <= room:
+                line += gap + w
+            else:
+                out.append((line, size))
+                line = w
+        out.append((line, size))
+    return out
+
+
 def picture(pid, mode, s):
     """The photo as the mode's picture, with the callsign, the caption and the weather on it (a test pattern as
-    it is)."""
+    it is). An upright photo of the Pi's camera (add_photo's whole) goes at the right, all of it, with the words in
+    the strip beside it: cropped to the picture's shape it would lose nearly half, the top and the bottom."""
     cls = MODES[mode][0]
     if is_pattern(pid):
         return make_pattern(pid, cls.WIDTH, cls.HEIGHT, s)
+    meta, strip = photo_meta(pid), 0
     im = Image.open(photo_path(pid)).convert("RGB")
-    im = ImageOps.fit(im, (cls.WIDTH, cls.HEIGHT), Image.LANCZOS)
-    if photo_meta(pid).get("text_at") == "none":
+    if meta.get("whole") and im.height > im.width:
+        up = ImageOps.contain(im, (cls.WIDTH, cls.HEIGHT), Image.LANCZOS)
+        strip = cls.WIDTH - up.width
+        im = Image.new("RGB", (cls.WIDTH, cls.HEIGHT), (16, 20, 24))
+        im.paste(up, (strip, 0))
+    else:
+        im = ImageOps.fit(im, (cls.WIDTH, cls.HEIGHT), Image.LANCZOS)
+    if meta.get("text_at") == "none":
         return im                       # the camera's sheet of thumbnails: your callsign is in its own bottom line
     d = ImageDraw.Draw(im)
     h = cls.HEIGHT
@@ -404,8 +442,10 @@ def picture(pid, mode, s):
         wx = weather_caption()
         if wx:
             lines.append((wx, h // 13))
+    if strip:
+        lines = in_strip(d, lines, strip - 2 * max(5, h // 32))
     y = max(4, h // 40)
-    if photo_meta(pid).get("text_at") == "bottom":
+    if meta.get("text_at") == "bottom":
         y = h - max(4, h // 40) - sum(int(size * 1.2) for _, size in lines)
     for text, size in lines:
         font = ImageFont.truetype(FONT, size)
@@ -3229,13 +3269,14 @@ def inner(method, path, **kw):
     return j
 
 
-def cam_put(data, name, via, mode=None, size="medium", to=None, text_at="top", temp=False):
-    """A JPEG on its way. sstv: among the photos to send (its id there), and sent now when a mode is given; dmr,
-    tlink: queued as a photo for the other station, shrunk to the size; mail: in the email being written"""
+def cam_put(data, name, via, mode=None, size="medium", to=None, text_at="top", temp=False, whole=False):
+    """A JPEG on its way. sstv: among the photos to send (its id there; whole: add_photo's), and sent now when a mode
+    is given; dmr, tlink: queued as a photo for the other station, shrunk to the size; mail: in the email being
+    written"""
     if via == "sstv":
         if mode is not None and mode not in SEND_MODES:
             raise ValueError("Unknown mode")
-        pid = add_photo(io.BytesIO(data), text_at, temp)
+        pid = add_photo(io.BytesIO(data), text_at, temp, whole)
         if mode is not None:
             sender.start("picture", pid, mode)
         return {"photo": pid}
@@ -3251,11 +3292,10 @@ def cam_put(data, name, via, mode=None, size="medium", to=None, text_at="top", t
 
 
 def cam_send(cid, via, mode=None, size="medium", to=None, temp=False):
-    """A kept camera photo on its way (cam_put)"""
-    with open(CAM.path(cid), "rb") as f:
-        data = f.read()
+    """A kept camera photo on its way (cam_put), turned as it stands, and all of it when that is upright"""
+    data = CAM.photo(cid)
     name = "camera-%s.jpg" % time.strftime("%H%M%S", time.localtime(CAM.meta(cid).get("t") or time.time()))
-    return cam_put(data, name, via, mode, size, to, temp=temp)
+    return cam_put(data, name, via, mode, size, to, temp=temp, whole=True)
 
 
 def cam_room(via, size):
@@ -3263,9 +3303,11 @@ def cam_room(via, size):
     return (dict(DMR_PHOTO)[size], DMR_WIDTHS) if via == "dmr" else (dict(TLINK_PHOTO)[size], TLINK_WIDTHS)
 
 
-def cam_per(via, mode=None, size="medium"):
-    """The thumbnails across and down on a sheet that goes that way (camera.grid_sstv, grid_data)"""
-    return camera.grid_sstv(MODES[mode][0].WIDTH) if via == "sstv" else camera.grid_data(cam_room(via, size)[0])
+def cam_per(via, mode=None, size="medium", upright=False):
+    """The thumbnails across and down on a sheet that goes that way (camera.grid_sstv, grid_data); upright: most of
+    the photos stand so (camera.mostly_upright)"""
+    return camera.grid_sstv(MODES[mode][0].WIDTH, upright) if via == "sstv" else \
+        camera.grid_data(cam_room(via, size)[0])
 
 
 def cam_sheet(page, via, mode=None, size="medium"):
@@ -3275,7 +3317,8 @@ def cam_sheet(page, via, mode=None, size="medium"):
     as fits at the shrinker's best quality, but no narrower than its thumbnails stay worth looking at; there, a
     lower quality (which costs the eye far less than a blur); and only for photos that are all fine detail (grass,
     gravel), the thumbnails blurred as well. The numbers stay as sharp as they were drawn"""
-    grid, title = cam_per(via, mode, size), load_settings()["callsign"]
+    upright = camera.mostly_upright(CAM.list())
+    grid, title = cam_per(via, mode, size, upright), load_settings()["callsign"]
     if via == "sstv":
         im, info = CAM.sheet(page, (MODES[mode][0].WIDTH, MODES[mode][0].HEIGHT), grid, title)
         buf = io.BytesIO()
@@ -3283,10 +3326,12 @@ def cam_sheet(page, via, mode=None, size="medium"):
         return buf.getvalue(), dict(info, per=grid[0] * grid[1], type="image/jpeg")
     room, widths = cam_room(via, size)
     widths = [w for w in widths if grid[0] * camera.THUMB_MIN <= w <= camera.SHEET_MAX]
+    if upright:                 # places 3 by 4: the sheet narrower by as much as they are higher, so as many bytes
+        widths = [w * 3 // 4 for w in widths]
     best = mail_filter.QUALITIES[0]
 
     def made(width, soft=0, quality=best):
-        im, info = CAM.sheet(page, camera.sheet_size(width, grid), grid, title, soft)
+        im, info = CAM.sheet(page, camera.sheet_size(width, grid, upright), grid, title, soft)
         return mail_filter.webp(im, width, quality)[0], info
 
     k = 0
@@ -3464,7 +3509,8 @@ def api_camera():
     with pkt_lock:
         mine = pkt().get("mycall") or load_settings()["callsign"]
     photos, st = CAM.list(), CAM.settings()
-    per = {via: cam_per(via, st["ask_mode"], st["ask_size"]) for via in ("sstv", "dmr", "tlink")}
+    up = camera.mostly_upright(photos)
+    per = {via: cam_per(via, st["ask_mode"], st["ask_size"], up) for via in ("sstv", "dmr", "tlink")}
     return jsonify(ok=True, camera=cam, photos=photos, settings=st, asked=CAM.asked(), ready=cam_ready(), mine=mine,
                    sheets={via: {"per": g[0] * g[1], "pages": camera.sheets(len(photos), g) if photos else 0}
                            for via, g in per.items()})
@@ -3493,10 +3539,19 @@ def api_camera_take():
 @app.route("/camera/<cid>.jpg")
 @app.route("/camera/<cid>/thumb.jpg", defaults={"kind": "_t"})
 def camera_photo(cid, kind=""):
+    """A photo, or its thumbnail, as it stands, or turned as far as the address says (?turn=90: the page's, so that
+    what the browser keeps under an address is always that picture)"""
     try:
-        return send_file(CAM.path(cid, kind), mimetype="image/jpeg", max_age=86400)
+        return send_file(io.BytesIO(CAM.photo(cid, kind, request.args.get("turn", type=int))), mimetype="image/jpeg",
+                         max_age=86400)
     except ValueError:
         abort(404)
+
+
+@app.route("/api/camera/<cid>/turn", methods=["POST"])
+def api_camera_turn(cid):
+    """A photo turned a quarter further to the right (and new photos with it, when it is the newest: camera.py)"""
+    return ok(turn=CAM.turn(cid), settings=CAM.settings())
 
 
 @app.route("/api/camera/<cid>", methods=["DELETE"])
@@ -3518,7 +3573,8 @@ def api_camera_send(cid):
 
 @app.route("/api/camera/settings", methods=["POST"])
 def api_camera_settings():
-    """Upside down or not, and photos asked for over the air. Switched on, only what comes from then on counts"""
+    """How far new photos are turned, and photos asked for over the air. Switched on, only what comes from then on
+    counts"""
     was = CAM.settings()["ask"]
     s = CAM.set_settings(request.get_json(force=True) or {})
     if s["ask"] and not was:

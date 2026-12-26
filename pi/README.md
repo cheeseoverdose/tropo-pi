@@ -444,9 +444,25 @@ and can be sent on:
 - **In an email:** it goes into the email you are writing (Messages > Mail).
 
 A camera module: a Pi 5 and a Pi Zero take the narrow 22-pin cable, the other
-models the 15-pin one, and the Pi finds the camera when it next starts.
-**Upside down** turns the photo for a camera fitted the other way up. A NoIR
+models the 15-pin one, and the Pi finds the camera when it next starts. A NoIR
 module has no infrared filter, so its colours in daylight are off.
+
+**Turning a photo.** A camera may sit on its side, or upside down. The **90°**
+button by the photo turns it a quarter to the right a tap, and the fourth tap
+has it as it was. Nothing is lost by it: the Pi keeps the photo as the camera
+took it, and turns it whenever it is shown or sent.
+
+- **The newest photo** takes new photos with it. Turn it until it stands
+  right, and from then on they all come out that way, those asked for over the
+  air too. When the camera is moved again, do the same with the next photo.
+- **An older photo** turned changes only itself.
+- **Turn new photos**, under Take a photo, changes only the new ones, and says
+  how they are turned now.
+
+An upright photo goes out upright, and all of it. An SSTV picture is always
+wider than it is high, so there the photo goes at the right, with your
+callsign, the caption and the weather in the strip beside it instead of over
+it.
 
 **The list.** Every photo has a number, counted up from 1 and never used
 twice, so a number keeps meaning the same photo for as long as the Pi has it.
@@ -466,13 +482,17 @@ that one, and the answer comes back the same way.
 | `PHOTO 17` | Photo 17 off the list is sent again, in the most detail the way it comes can carry: the large size as data, PD 120 as an SSTV picture |
 
 How many small pictures a sheet holds goes by what the way carries, each kept
-big enough to tell what it is (80 by 60 pixels at the least):
+big enough to tell what it is (80 by 60 pixels at the least, an upright one 60
+by 80):
 
 | The sheet goes | It holds |
 |---|---|
 | Over DMR data | 4, 6 or 12: the page's size small, medium or large (about 30 s, 1 minute and 2 minutes on the air) |
 | Over the 70 cm link | 2, 4 or 9, by the same sizes: about as long on the air, which carries fewer bytes there |
-| As an SSTV picture | 9, or 16 in PD 120 |
+| As an SSTV picture | 9, or 16 in PD 120 (8, or 15, when most of the photos are upright) |
+
+When most of the photos kept are upright, so are the places on the sheet. A
+photo that stands the other way is all there too, only smaller.
 
 As data a sheet is made to the size's bytes: as wide as fits, then at a lower
 picture quality, and for photos of nothing but fine detail (grass, gravel)

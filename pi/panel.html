@@ -217,9 +217,13 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 .dir { display:inline-block; font-size:13px; font-weight:800; padding:2px 7px; border-radius:6px; margin-right:8px; vertical-align:3px; }
 .dir.tx { background:var(--bad); color:#fff; } .dir.rx { border:2px solid var(--accent); color:var(--accent); padding:0 5px; }
 #rx-img, #rx-vimg, #cam-img { width:100%; border-radius:10px; display:block; background:#000; }
+#cam-img { max-height:70vh; object-fit:contain; }      /* one that stands upright: all of it on the screen */
+.cam-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+.cam-head h2 { margin:0; }
+.turn { flex:none; min-height:40px; padding:6px 14px; font-size:15px; font-weight:500; } .turn svg.ic { stroke:currentColor; }
 .camlist > div { display:flex; gap:12px; align-items:center; padding:6px; border-radius:12px; border:2px solid transparent; cursor:pointer; }
 .camlist > div.sel { border-color:var(--accent); background:#1c2a1e; }
-.camlist img { width:88px; aspect-ratio:4/3; object-fit:cover; border-radius:8px; background:#000; flex:none; display:block; }
+.camlist img { width:88px; aspect-ratio:4/3; object-fit:contain; border-radius:8px; background:#000; flex:none; display:block; }
 .camlist b { font-size:19px; font-variant-numeric:tabular-nums; } .camlist small { display:block; color:var(--dim); font-size:13px; margin-top:2px; }
 .asked div { padding:8px 0; border-top:1px solid var(--line); } .asked small { display:block; color:var(--dim); font-size:13px; margin-bottom:2px; }
 /* GPS: a card that folds to its heading and one line of what it holds; the day shown, with a step to the day before
@@ -780,11 +784,14 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="kv"><div>Camera</div><div id="cam-name">–</div></div>
     <p class="note warn" id="cam-none" hidden></p>
     <button class="primary wide" id="cam-take" style="margin-top:12px">Take a photo</button>
-    <div class="check" style="margin-top:12px;padding-bottom:0"><span>Upside down<small>For a camera fitted the other way up</small></span><input id="cam-flip" type="checkbox"></div>
+    <div class="check" style="margin-top:12px;padding-bottom:0"><span>Turn new photos<small id="cam-turned"></small></span>
+      <button class="turn" id="cam-turn-new" aria-label="Turn new photos 90° to the right"><svg class="ic" viewBox="0 0 24 24"><path d="M18.7 8.8A7.5 7.5 0 1 0 19.5 12.5M19 4v5h-5"/></svg>90°</button></div>
   </div>
   <div class="card" id="cam-pick" hidden>
-    <h2 id="cam-when"></h2>
+    <div class="cam-head"><h2 id="cam-when"></h2>
+      <button class="turn" id="cam-turn" aria-label="Turn this photo 90° to the right"><svg class="ic" viewBox="0 0 24 24"><path d="M18.7 8.8A7.5 7.5 0 1 0 19.5 12.5M19 4v5h-5"/></svg>90°</button></div>
     <a id="cam-full" target="_blank"><img id="cam-img" alt=""></a>
+    <p class="note" id="cam-along" hidden>New photos come out turned like this one.</p>
     <p class="note">Tap it to open it full size. Send it on:</p>
     <div class="btns" style="margin-top:0">
       <button id="cam-sstv">By SSTV</button><button id="cam-dmr">Over DMR data</button><button id="cam-tlk">Over the 70 cm link</button><button id="cam-mail">In an email</button>
@@ -1900,25 +1907,39 @@ $("del").onclick = async () => {
 
 // --- The camera (camera.py): the Pi's own, on its page under Pictures. A photo taken, picked, sent on; and what
 // was asked for over the air. Asked again every 5 s while the page is open ---
-let CM = null, cmSel = null, cmBusy = false;
+let CM = null, cmSel = null, cmRun = null, cmTap = 0, cmNew = 0;
 const CM_HOW = { aprs: "APRS", dmr: "DMR data", tlink: "70 cm link" };
+const CM_TURNED = { 0: "As the camera sees them", 90: "Turned 90° to the right", 180: "Turned upside down", 270: "Turned 90° to the left" };
 function cmErr(t) { txt($("cam-err"), t || ""); hid($("cam-err"), !t); }
 async function cmLoad(again) {
-  if (cmBusy) return;
-  cmBusy = true;
-  try { CM = await api("/api/camera" + (again ? "?again=1" : "")); cmDraw(); } finally { cmBusy = false; }
+  while (cmRun) await cmRun.catch(() => {});    // one on its way may have been asked before what this one is to show
+  const n = cmNew;
+  cmRun = api("/api/camera" + (again ? "?again=1" : "")).then(j => {
+    if (n === cmNew) { CM = j; cmDraw(); }      // (else something was changed here meanwhile: this is how it was)
+  }).finally(() => { cmRun = null; });
+  return cmRun;
+}
+async function cmTell(path, body) {             // something changed here: the answer, null when a later tap overtook it
+  const n = ++cmTap; cmNew++;
+  const j = await api(path, { body });
+  cmNew++;
+  return n === cmTap ? j : null;
+}
+function cmShow(p) {                            // the photo picked, turned as far as its address says
+  const src = "/camera/" + p.id + ".jpg?turn=" + p.turn;
+  if ($("cam-img").getAttribute("src") !== src) { $("cam-img").src = src; $("cam-full").href = src; }
 }
 function cmDraw() {
   const c = CM.camera, st = CM.settings;
   txt($("cam-name"), c.kind ? c.name + (c.kind === "usb" ? " (USB)" : "") : "none");
   txt($("cam-none"), c.why || ""); hid($("cam-none"), !!c.kind);
-  $("cam-flip").checked = st.flip; $("cam-ask").checked = st.ask;
+  txt($("cam-turned"), CM_TURNED[st.turn]); $("cam-ask").checked = st.ask;
   if (!CM.photos.some(p => p.id === cmSel)) cmSel = CM.photos.length ? CM.photos[0].id : null;   // the newest, to begin with
   const g = $("cam-grid"); g.textContent = "";
   for (const p of CM.photos) {                  // the list: each photo's number, as it is asked for over the air
     const row = document.createElement("div"), im = document.createElement("img"), t = document.createElement("span"),
       n = document.createElement("b"), w = document.createElement("small");
-    im.src = "/camera/" + p.id + "/thumb.jpg"; im.alt = "";
+    im.src = "/camera/" + p.id + "/thumb.jpg?turn=" + p.turn; im.alt = "";
     n.textContent = p.n; w.textContent = when(p.t) + (p.by === "asked" ? " · asked for by " + (p.who || "your other station") : "");
     t.append(n, w); row.append(im, t);
     row.onclick = () => { cmSel = p.id; cmErr(""); cmDraw(); scrollToEl($("cam-pick")); };
@@ -1935,8 +1956,8 @@ function cmDraw() {
   hid($("cam-pick"), !p);
   if (p) {
     txt($("cam-when"), "Photo " + p.n + " · " + when(p.t) + (p.by === "asked" ? ", asked for by " + (p.who || "your other station") : ""));
-    const src = "/camera/" + p.id + ".jpg";
-    if ($("cam-img").getAttribute("src") !== src) { $("cam-img").src = src; $("cam-full").href = src; }
+    cmShow(p);
+    hid($("cam-along"), !(p === CM.photos[0] && p.turn && p.turn === st.turn));
   }
   const m = $("cam-mode"); m.textContent = "";
   for (const { id: k, name } of (S ? S.modes : [])) {
@@ -1965,16 +1986,27 @@ function cmDraw() {
   hid($("cam-noasked"), CM.asked.length > 0);
 }
 async function cmSet(change) {
-  try { CM.settings = (await api("/api/camera/settings", { body: change })).settings; cmDraw(); }
+  if (!CM) return;
+  Object.assign(CM.settings, change); cmDraw();        // at once, so the next tap goes on from here
+  try { const j = await cmTell("/api/camera/settings", change); if (j) { CM.settings = j.settings; cmDraw(); } }
   catch (e) { toast(e.message); }
   cmLoad().catch(() => {});        // what follows from the settings: how many to a sheet
 }
-$("cam-flip").onchange = () => cmSet({ flip: $("cam-flip").checked });
+// A quarter to the right a tap: the photo picked (the newest takes new photos with it, camera.py), or new photos alone
+$("cam-turn").onclick = async () => {
+  const p = CM && CM.photos.find(x => x.id === cmSel);
+  if (!p) return;
+  p.turn = (p.turn + 90) % 360; cmShow(p);
+  try { const j = await cmTell("/api/camera/" + p.id + "/turn", {}); if (j) { p.turn = j.turn; CM.settings = j.settings; cmDraw(); } }
+  catch (e) { toast(e.message); }
+  cmLoad().catch(() => {});
+};
+$("cam-turn-new").onclick = () => cmSet({ turn: CM && (CM.settings.turn + 90) % 360 });
 $("cam-ask").onchange = () => cmSet({ ask: $("cam-ask").checked });
 $("cam-size").querySelectorAll("button").forEach(b => b.onclick = () => cmSet({ ask_size: b.dataset.z }));
 $("cam-take").onclick = async () => {
   const b = $("cam-take"); b.disabled = true; b.textContent = "Taking it…"; cmErr("");
-  try { cmSel = (await api("/api/camera/take", { body: {} })).id; await cmLoad(); scrollToEl($("cam-pick")); }
+  try { const j = await api("/api/camera/take", { body: {} }); cmNew++; await cmLoad(); cmSel = j.id; cmDraw(); scrollToEl($("cam-pick")); }
   catch (e) { toast(e.message); cmLoad(true).catch(() => {}); }
   b.disabled = false; b.textContent = "Take a photo";
 };
@@ -1995,7 +2027,7 @@ $("cam-del").onclick = async () => {
   if (!cmSel || !await ask("Delete this photo from the Pi?", "Delete", true)) return;
   try { await api("/api/camera/" + cmSel, { method: "DELETE" }); cmSel = null; await cmLoad(); } catch (e) { toast(e.message); }
 };
-setInterval(() => { if (cur === "s-cam" && !document.hidden) cmLoad().catch(() => {}); }, 5000);
+setInterval(() => { if (cur === "s-cam" && !document.hidden && !cmRun) cmLoad().catch(() => {}); }, 5000);
 
 // --- Sending overlay ---
 $("tx-stop").onclick = () => api("/api/stop", { body: {} }).catch(e => toast(e.message));
