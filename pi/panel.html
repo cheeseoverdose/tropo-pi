@@ -220,10 +220,13 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
 #cam-img { max-height:70vh; object-fit:contain; }      /* one that stands upright: all of it on the screen */
 .cam-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
 .cam-head h2 { margin:0; }
+.cam-send button { flex-direction:column; gap:1px; padding:9px 8px; } .cam-send small { color:var(--dim); font-weight:400; font-size:13px; }
 .turn { flex:none; min-height:40px; padding:6px 14px; font-size:15px; font-weight:500; } .turn svg.ic { stroke:currentColor; }
 .camlist > div { display:flex; gap:12px; align-items:center; padding:6px; border-radius:12px; border:2px solid transparent; cursor:pointer; }
 .camlist > div.sel { border-color:var(--accent); background:#1c2a1e; }
 .camlist img { width:88px; aspect-ratio:4/3; object-fit:contain; border-radius:8px; background:#000; flex:none; display:block; }
+.camlist span { min-width:0; overflow-wrap:anywhere; }
+.camlist .sz { flex:none; margin-left:auto; text-align:right; font-size:15px; font-variant-numeric:tabular-nums; }
 .camlist b { font-size:19px; font-variant-numeric:tabular-nums; } .camlist small { display:block; color:var(--dim); font-size:13px; margin-top:2px; }
 .asked div { padding:8px 0; border-top:1px solid var(--line); } .asked small { display:block; color:var(--dim); font-size:13px; margin-bottom:2px; }
 /* GPS: a card that folds to its heading and one line of what it holds; the day shown, with a step to the day before
@@ -792,10 +795,12 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <button class="turn" id="cam-turn" aria-label="Turn this photo 90° to the right"><svg class="ic" viewBox="0 0 24 24"><path d="M18.7 8.8A7.5 7.5 0 1 0 19.5 12.5M19 4v5h-5"/></svg>90°</button></div>
     <a id="cam-full" target="_blank"><img id="cam-img" alt=""></a>
     <p class="note" id="cam-along" hidden>New photos come out turned like this one.</p>
-    <p class="note">Tap it to open it full size. Send it on:</p>
-    <div class="btns" style="margin-top:0">
-      <button id="cam-sstv">By SSTV</button><button id="cam-dmr">Over DMR data</button><button id="cam-tlk">Over the 70 cm link</button><button id="cam-mail">In an email</button>
+    <p class="note"><span id="cam-big"></span>Tap it to open it full size. Send it on:</p>
+    <div class="btns cam-send" style="margin-top:0">
+      <button id="cam-sstv">By SSTV<small>up to 640 × 496</small></button><button id="cam-dmr">Over DMR data<small id="cam-dmr-z"></small></button>
+      <button id="cam-tlk">Over the 70 cm link<small id="cam-tlk-z"></small></button><button id="cam-mail">In an email<small>shrunk to fit it</small></button>
     </div>
+    <p class="note">Over DMR data and the 70 cm link it goes in <span id="cam-z"></span> size. <a href="#" id="cam-toz" style="color:var(--accent)">Change it</a></p>
     <p class="note warn" id="cam-err" hidden></p>
     <div class="row" style="margin-top:10px"><button class="danger" id="cam-del">Delete photo</button></div>
   </div>
@@ -1936,12 +1941,14 @@ function cmDraw() {
   txt($("cam-turned"), CM_TURNED[st.turn]); $("cam-ask").checked = st.ask;
   if (!CM.photos.some(p => p.id === cmSel)) cmSel = CM.photos.length ? CM.photos[0].id : null;   // the newest, to begin with
   const g = $("cam-grid"); g.textContent = "";
-  for (const p of CM.photos) {                  // the list: each photo's number, as it is asked for over the air
+  for (const p of CM.photos) {      // the list: each photo's number, as it is asked for over the air, and how big it is
     const row = document.createElement("div"), im = document.createElement("img"), t = document.createElement("span"),
-      n = document.createElement("b"), w = document.createElement("small");
+      n = document.createElement("b"), w = document.createElement("small"), z = document.createElement("span"),
+      zk = document.createElement("small");
     im.src = "/camera/" + p.id + "/thumb.jpg?turn=" + p.turn; im.alt = "";
     n.textContent = p.n; w.textContent = when(p.t) + (p.by === "asked" ? " · asked for by " + (p.who || "your other station") : "");
-    t.append(n, w); row.append(im, t);
+    z.className = "sz"; z.textContent = p.w ? p.w + " × " + p.h : ""; zk.textContent = kb(p.bytes);
+    t.append(n, w); z.append(zk); row.append(im, t, z);
     row.onclick = () => { cmSel = p.id; cmErr(""); cmDraw(); scrollToEl($("cam-pick")); };
     if (p.id === cmSel) row.classList.add("sel");
     g.appendChild(row);
@@ -1957,6 +1964,7 @@ function cmDraw() {
   if (p) {
     txt($("cam-when"), "Photo " + p.n + " · " + when(p.t) + (p.by === "asked" ? ", asked for by " + (p.who || "your other station") : ""));
     cmShow(p);
+    txt($("cam-big"), p.w ? p.w + " × " + p.h + ", " + kb(p.bytes) + " on the Pi. " : "");
     hid($("cam-along"), !(p === CM.photos[0] && p.turn && p.turn === st.turn));
   }
   const m = $("cam-mode"); m.textContent = "";
@@ -1967,6 +1975,9 @@ function cmDraw() {
     m.appendChild(b);
   }
   $("cam-size").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.z === st.ask_size));
+  // How big it is sent: as data, shrunk to at most so many bytes, which take about that long on the air
+  for (const [id, d] of [["cam-dmr-z", CM.data.dmr], ["cam-tlk-z", CM.data.tlink]]) txt($(id), "up to " + kb(d.bytes) + ", " + dur2(d.air_s));
+  txt($("cam-z"), st.ask_size);
   // What can ask this station right now: the radio is in one mode at a time, and hears only that one
   const r = CM.ready, ways = [!r.dmr && "over DMR data", !r.tlink && "over the 70 cm link"].filter(Boolean);
   const now = ways.length ? "A request reaches this station now " + ways.join(" and ") + "." :
@@ -1996,7 +2007,7 @@ async function cmSet(change) {
 $("cam-turn").onclick = async () => {
   const p = CM && CM.photos.find(x => x.id === cmSel);
   if (!p) return;
-  p.turn = (p.turn + 90) % 360; cmShow(p);
+  p.turn = (p.turn + 90) % 360; [p.w, p.h] = [p.h, p.w]; cmShow(p);
   try { const j = await cmTell("/api/camera/" + p.id + "/turn", {}); if (j) { p.turn = j.turn; CM.settings = j.settings; cmDraw(); } }
   catch (e) { toast(e.message); }
   cmLoad().catch(() => {});
@@ -2021,6 +2032,7 @@ async function cmSend(via) {
     else toast("It is in the email you are writing: Messages > Mail");
   } catch (e) { cmErr(e.message); }
 }
+$("cam-toz").onclick = e => { e.preventDefault(); scrollToEl($("cam-size")); };
 $("cam-sstv").onclick = () => cmSend("sstv"); $("cam-dmr").onclick = () => cmSend("dmr");
 $("cam-tlk").onclick = () => cmSend("tlink"); $("cam-mail").onclick = () => cmSend("mail");
 $("cam-del").onclick = async () => {

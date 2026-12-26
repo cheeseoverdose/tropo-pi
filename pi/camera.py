@@ -275,8 +275,8 @@ class Store:
     def _turn(m):
         return int(m["turn"]) if m.get("turn") in TURNS else 0
 
-    def _upright(self, cid, m):
-        """Whether a photo, turned as its note says, is higher than it is wide"""
+    def _size(self, cid, m):
+        """How wide and how high a photo is, turned as its note says: (0, 0) when that can't be told"""
         w, h = m.get("w"), m.get("h")
         if not (w and h):                       # its note was lost: as the picture itself says
             from PIL import Image
@@ -284,8 +284,8 @@ class Store:
                 with Image.open(self.path(cid)) as im:
                     w, h = im.size
             except (OSError, ValueError):
-                return False
-        return w > h if self._turn(m) in (90, 270) else h > w
+                return 0, 0
+        return (h, w) if self._turn(m) in (90, 270) else (w, h)
 
     def meta(self, cid):
         try:
@@ -297,7 +297,7 @@ class Store:
 
     def list(self):
         """The photos, the newest first: [{"id", "n" (its number), "t", "by", "who", "camera", "turn" (how far it is
-        turned), "upright" (whether it stands so, turned)}]"""
+        turned), "w", "h" (its pixels, turned so), "upright" (higher than it is wide), "bytes" (as it is kept)}]"""
         try:
             ids = [n[:-4] for n in os.listdir(self.folder) if n.endswith(".jpg") and ID_RE.match(n[:-4])]
         except OSError:
@@ -306,13 +306,14 @@ class Store:
         for cid in ids:
             m = self.meta(cid)
             try:
-                t = float(m.get("t") or os.path.getmtime(os.path.join(self.folder, cid + ".jpg")))
+                kept = os.stat(os.path.join(self.folder, cid + ".jpg"))
+                t = float(m.get("t") or kept.st_mtime)
             except (OSError, TypeError, ValueError):
                 continue
-            n = m.get("n")
+            n, (w, h) = m.get("n"), self._size(cid, m)
             out.append({"id": cid, "n": n if isinstance(n, int) and n > 0 else None, "t": t,
                         "by": m.get("by") or "page", "who": m.get("who"), "camera": m.get("camera"),
-                        "turn": self._turn(m), "upright": self._upright(cid, m)})
+                        "turn": self._turn(m), "w": w, "h": h, "upright": h > w, "bytes": kept.st_size})
         if any(p["n"] is None for p in out):
             with self._lock:                    # those whose note was lost: numbered now, the oldest first
                 for p in sorted((p for p in out if p["n"] is None), key=lambda p: p["t"]):

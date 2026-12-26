@@ -272,7 +272,8 @@ class TestCamera(unittest.TestCase):
                     self.assertEqual(self.stands(st, cid), (size, TURNED[turn]))
                     self.assertEqual(self.stands(st, cid, "_t"), (small, TURNED[turn]))
                     p = st.list()[0]
-                    self.assertEqual((p["turn"], p["upright"]), (turn, turn != 180))
+                    self.assertEqual((p["turn"], (p["w"], p["h"]), p["upright"]), (turn, size, turn != 180))
+                    self.assertEqual(p["bytes"], len(taken))
                 self.assertEqual(st.turn(cid), 0)
                 self.assertEqual(st.photo(cid), taken)                  # all the way round: the very photo
                 self.assertEqual(self.stands(st, cid, turn=270), ((1200, 1600), TURNED[270]))      # or as asked for
@@ -454,6 +455,7 @@ class TestCamera(unittest.TestCase):
         self.assertEqual((st.list()[0]["turn"], st.list()[0]["upright"]), (90, False))
         os.remove(os.path.join(st.folder, cid + ".json"))
         self.assertEqual((st.list()[0]["turn"], st.list()[0]["upright"]), (0, True))
+        self.assertEqual((st.list()[0]["w"], st.list()[0]["h"]), (480, 640))
         self.assertEqual(self.stands(st, cid), ((480, 640), AS_TAKEN))
         with open(os.path.join(st.folder, cid + ".json"), "w") as f:
             json.dump({"n": 1, "turn": "sideways"}, f)
@@ -713,6 +715,41 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(("  ".join(got), "1016 hPa" in got[-1]), ("-14.2°C  71%  1016 hPa", True))     # never torn
         self.assertEqual(fit(("14.2°C  71%  1016 hPa", 18), room=400), [("14.2°C  71%  1016 hPa", 18)])
         self.assertEqual(fit((" ", 18), (" Hut ", 18), ("", 18)), [("Hut", 18)])        # a caption of spaces
+
+    def test_how_big_it_is(self):
+        """On the Pi, and each way: what the page says before a photo is sent"""
+        self.post("/api/camera/%s/turn" % self.post("/api/camera/take")["id"])
+        j = self.get("/api/camera").get_json()
+        p = j["photos"][0]
+        self.assertEqual((p["w"], p["h"], p["bytes"]), (1200, 1600, os.path.getsize(tropo_pi.CAM.path(p["id"]))))
+        for size in camera.SIZES:
+            self.post("/api/camera/settings", {"ask_size": size})
+            data = self.get("/api/camera").get_json()["data"]
+            for via, page in (("dmr", "/api/dmr"), ("tlink", "/api/tlink")):        # the same as that way's own page
+                self.assertEqual(data[via], self.get(page).get_json()["limits"]["photo"][size])
+        with open(os.path.join(os.path.dirname(tropo_pi.__file__), "panel.html"), encoding="utf-8") as f:
+            page = f.read()
+        biggest = max((tropo_pi.MODES[m][0].WIDTH, tropo_pi.MODES[m][0].HEIGHT) for m in tropo_pi.SEND_MODES)
+        self.assertIn("By SSTV<small>up to %d × %d</small>" % biggest, page)
+
+    def test_a_photo_of_nothing_but_fine_detail_goes_at_every_size(self):
+        """Leaves, gravel: small, but never refused, upright or lying (an upright one was, for being as wide)"""
+        from PIL import Image
+        self.cam.picture = busy(3)
+        cid = self.post("/api/camera/take")["id"]
+        for upright in (False, True):
+            for via, sizes in (("dmr", tropo_pi.DMR_PHOTO), ("tlink", tropo_pi.TLINK_PHOTO)):
+                for size, most in sizes:
+                    with self.subTest(via=via, size=size, upright=upright):
+                        self.wipe()
+                        sent = self.post("/api/camera/%s/send" % cid, {"via": via, "size": size})
+                        self.assertLessEqual(sent["bytes"], most)
+                        db, lock = (tropo_pi.dmr(), tropo_pi.dmr_lock) if via == "dmr" else \
+                            (tropo_pi.tlink_db(), tropo_pi.tlink_lock)
+                        with Image.open(io.BytesIO(self.queued(db, lock)[0][1])) as im:
+                            self.assertEqual(im.height > im.width, upright)
+                            self.assertGreaterEqual(max(im.size), 120)
+            self.post("/api/camera/%s/turn" % cid)
 
     def test_an_upright_photo_as_data(self):
         """Upright at the other end as well: turned before it is shrunk"""

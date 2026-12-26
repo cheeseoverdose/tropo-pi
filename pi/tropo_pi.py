@@ -2828,7 +2828,8 @@ dmr_lock = threading.Lock()     # one connection, shared by the server's threads
 # A photo over DMR data, by the size picked: its bytes at most (about 30 s, 1 minute and 2 minutes on the air at rate
 # 1/2, as the DM-32UV sends data)
 DMR_PHOTO = (("small", 4000), ("medium", 8000), ("large", dmr_link.FILE_MAX - 200))
-DMR_WIDTHS = (800, 720, 640, 560) + mail_filter.WIDTHS
+# (the last two for a photo that is all fine detail, leaves or gravel, at a small size: small, but it goes)
+DMR_WIDTHS = (800, 720, 640, 560) + mail_filter.WIDTHS + (140, 120)
 DMR_UPLOAD_MAX = 30 << 20       # what the phone may send the Pi to shrink or pack
 
 
@@ -2944,7 +2945,8 @@ def api_dmr_file():
             raise ValueError("Small, medium or large")
         try:
             im = mail_filter.open_image(data)
-            got = mail_filter.webp_ready(data, im, most, DMR_WIDTHS[0]) or mail_filter.fit_photo(im, most, DMR_WIDTHS)
+            got = mail_filter.webp_ready(data, im, most, DMR_WIDTHS[0]) or \
+                mail_filter.fit_photo(im, most, DMR_WIDTHS, camera.SOFTER)
         except ValueError as ex:
             raise ValueError("That photo: %s" % ex)
         if got is None:
@@ -3039,7 +3041,7 @@ tlink_lock = threading.Lock()   # one connection, shared by the server's threads
 # A photo over the link through an FM radio, by the size picked: its bytes at most (about half a minute, a minute and
 # a minute and a half on the air when nothing is lost)
 TLINK_PHOTO = (("small", 2400), ("medium", 5000), ("large", link_store.FILE_MAX - 200))
-TLINK_WIDTHS = (640, 560) + mail_filter.WIDTHS
+TLINK_WIDTHS = (640, 560) + mail_filter.WIDTHS + (140, 120)
 TLINK_UPLOAD_MAX = 30 << 20     # what the phone may send the Pi to shrink
 
 
@@ -3198,7 +3200,7 @@ def api_tlink_file():
         try:
             im = mail_filter.open_image(data)
             got = mail_filter.webp_ready(data, im, most, TLINK_WIDTHS[0]) or \
-                mail_filter.fit_photo(im, most, TLINK_WIDTHS)
+                mail_filter.fit_photo(im, most, TLINK_WIDTHS, camera.SOFTER)
         except ValueError as ex:
             raise ValueError("That photo: %s" % ex)
         if got is None:
@@ -3524,9 +3526,13 @@ def api_camera():
     with pkt_lock:
         mine = pkt().get("mycall") or load_settings()["callsign"]
     photos, st = CAM.list(), CAM.settings()
-    up = camera.mostly_upright(photos)
-    per = {via: cam_per(via, st["ask_mode"], st["ask_size"], up) for via in ("sstv", "dmr", "tlink")}
+    up, size = camera.mostly_upright(photos), st["ask_size"]
+    per = {via: cam_per(via, st["ask_mode"], size, up) for via in ("sstv", "dmr", "tlink")}
+    # A photo sent as data in that size: its bytes at most, and how long those take on the air
+    most = {via: cam_room(via, size)[0] for via in ("dmr", "tlink")}
+    air = {"dmr": dmr_link.air_s(most["dmr"], dmr_block()), "tlink": tlink.least_air_s(most["tlink"])}
     return jsonify(ok=True, camera=cam, photos=photos, settings=st, asked=CAM.asked(), ready=cam_ready(), mine=mine,
+                   data={via: {"bytes": n, "air_s": round(air[via])} for via, n in most.items()},
                    sheets={via: {"per": g[0] * g[1], "pages": camera.sheets(len(photos), g) if photos else 0}
                            for via, g in per.items()})
 

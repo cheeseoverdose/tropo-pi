@@ -239,9 +239,15 @@ def webp(im, width, quality=40):
     return buf.getvalue(), scaled.width, scaled.height
 
 
-def fit_photo(im, budget, widths=WIDTHS):
+def fit_photo(im, budget, widths=WIDTHS, soft=()):
     """The photo as a WebP of at most budget bytes, as wide as that allows (at most 480 px, or the widest of widths),
-    the best quality first: (bytes, width, height), or None if even the smallest is too big"""
+    the best quality first: (bytes, width, height), or None if even the smallest is too big. The smallest of an
+    upright photo is as high as the least of widths, not as wide: no more to send than one that lies has. soft: with
+    nothing small enough (a photo that is all fine detail), the smallest blurred by each of these in turn, until it is"""
+    low = widths[-1]
+    least = low * im.width // im.height if im.height > im.width else low
+    if least < low:
+        widths = tuple(widths) + tuple(range(low - 20, least, -20)) + (max(1, least),)
     widths = [w for w in widths if w <= max(im.width, im.height // 2, widths[-1])]
     probe = webp(im, widths[0], QUALITIES[0])
     if len(probe[0]) <= budget:
@@ -255,6 +261,14 @@ def fit_photo(im, budget, widths=WIDTHS):
             if len(got[0]) <= budget:
                 return got
         start = max(0, start - 2)       # a lower quality: a little wider may fit
+    if soft:
+        from PIL import ImageFilter
+        small = im.copy()
+        small.thumbnail((widths[-1], widths[-1] * 2))
+        for blur in soft:
+            got = webp(small.filter(ImageFilter.GaussianBlur(blur)), widths[-1], QUALITIES[-1])
+            if len(got[0]) <= budget:
+                return got
     return None
 
 

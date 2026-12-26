@@ -458,6 +458,14 @@ and can be sent on:
   station, shrunk to the size picked on the page, as from those pages.
 - **In an email:** it goes into the email you are writing (Messages > Mail).
 
+The page says how big each photo is on the Pi, its pixels and its kilobytes, by
+the photo and in the list, and how big each way sends it: the pixels of an SSTV
+picture, and as data the kilobytes and the time on the air at most, in the size
+picked at the bottom of the page. How many pixels that makes goes by the photo:
+the plainer it is, the more. Over DMR data in medium an ordinary one is about
+440 by 330. A photo that is all fine detail (leaves, gravel) goes small at the
+smallest sizes, but it goes.
+
 A camera module: a Pi 5 and a Pi Zero take the narrow 22-pin cable, the other
 models the 15-pin one, and the Pi finds the camera when it next starts. A NoIR
 module has no infrared filter, so its colours in daylight are off.

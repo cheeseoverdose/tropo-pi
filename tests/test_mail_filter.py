@@ -128,6 +128,27 @@ class TestAttachments(unittest.TestCase):
         self.assertLessEqual(r["air_s"], mf.EMAIL_AIR_S)
         self.assertGreater(r["air_s"], 20)      # it uses its room: a bigger photo, not a tiny one
 
+    def test_an_upright_photo_may_be_as_small_as_one_that_lies(self):
+        """The least width there is made an upright photo's smallest nearly twice the bytes: it was refused where the
+        same photo on its side went"""
+        import numpy as np
+        from PIL import Image
+        grain = np.random.default_rng(5).integers(0, 256, (60, 80, 3), dtype=np.uint8)
+        lies = Image.fromarray(grain).resize((1200, 900), Image.BICUBIC)
+        stands, tall = lies.rotate(90, expand=True), lies.crop((0, 0, 1200, 675)).rotate(90, expand=True)
+        least = [len(mail_filter.webp(im, w, 42)[0]) for im, w in ((lies, 160), (stands, 160))]
+        self.assertGreater(least[1], 1.4 * least[0])
+        room = int(least[0] * 1.1)
+        self.assertEqual(mail_filter.fit_photo(lies, room)[1:], (160, 120))
+        self.assertEqual(mail_filter.fit_photo(stands, room)[1:], (120, 160))
+        self.assertEqual(mail_filter.fit_photo(tall, int(room * 0.75))[1:], (90, 160))
+        self.assertIsNone(mail_filter.fit_photo(lies, 200))                 # nothing fits: said so, upright too
+        self.assertIsNone(mail_filter.fit_photo(stands, 200))
+        self.assertEqual(mail_filter.fit_photo(stands, 10 ** 6)[1:], (480, 640))        # with room, as wide as ever
+        blob, w, h = mail_filter.fit_photo(stands, 1000, soft=(0.5, 1, 2, 4))           # or blurred until it does fit
+        self.assertEqual((w, h, len(blob) <= 1000), (120, 160, True))
+        self.assertIsNone(mail_filter.fit_photo(stands, 100, soft=(0.5, 1, 2, 4)))
+
     def test_a_photo_ready_as_it_is(self):
         """What the shrinker makes itself isn't made again; anything else is"""
         im = mail_filter.open_image(jpeg())
