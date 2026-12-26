@@ -183,6 +183,21 @@ If the phone sees **TropoPi** but can't join, run the install again (step 2,
 the two GitHub lines, with the Ethernet cable in), then on the phone tap the
 (i) beside TropoPi, **Forget This Network**, and join it again.
 
+**If the phone leaves TropoPi by itself:**
+
+- An iPhone doesn't stay on a Wi-Fi with no internet unless you tell it to.
+  **Cancel** alone, in the panel's pop-up, takes it off: tap **Cancel**, then
+  **Use Without Internet**. With the Pi on the internet (Ethernet at home, or a
+  USB Wi-Fi adapter on your home Wi-Fi) tap **Done**, and it stays.
+- At home it may go back to your own Wi-Fi, which it knows too. While you want
+  it on the Pi's: Settings > Wi-Fi, the (i) beside your own, **Auto-Join** off.
+- A locked phone stays on, as a rule. A hotspot takes a phone it has heard
+  nothing from for five minutes for gone, so the Pi asks a quiet phone every so
+  often whether it is still there. One fast asleep may be slow to answer and
+  still drop off now and then; it joins again when you wake it.
+- To see when phones came and went: `journalctl -u wpa_supplicant --since today
+  | grep AP-STA`.
+
 **Another name for the Wi-Fi:** More > The Pi > **Wi-Fi**: type the new name
 and **Rename**. The Pi's Wi-Fi starts again under it within a few seconds, so
 the phone drops off: join the new name (the password stays the same), then open

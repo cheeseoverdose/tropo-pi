@@ -55,6 +55,7 @@ import dmr_link     # noqa: E402
 import dmr_store    # noqa: E402
 import link_store   # noqa: E402
 import gps_store    # noqa: E402
+import hotspot_awake  # noqa: E402
 import mail_filter  # noqa: E402
 import mail_format as mf  # noqa: E402
 import mail_home    # noqa: E402
@@ -1683,6 +1684,20 @@ def band_loop():
         except Exception as e:                  # a look that went wrong must not be the last
             print("Hotspot band look-out:", repr(e), flush=True)
         time.sleep(5)
+
+
+def awake_loop():
+    """The phones that have gone quiet kept on the hotspot (hotspot_awake.py), as long as the panel runs"""
+    said = None
+    while True:
+        try:
+            hotspot_awake.look(HOTSPOT_IP, run, WIFI.sys_net)
+            said = None
+        except Exception as e:                  # said once, not at every look
+            if repr(e) != said:
+                said = repr(e)
+                print("Hotspot, keeping quiet phones on it:", said, flush=True)
+        time.sleep(hotspot_awake.LOOK_S)
 
 
 @app.route("/api/wifi/band", methods=["POST"])
@@ -3693,6 +3708,7 @@ if __name__ == "__main__":
     if shack_pi():
         WIFI.start()
     threading.Thread(target=band_loop, daemon=True).start()
+    threading.Thread(target=awake_loop, daemon=True).start()
     threading.Thread(target=cam_loop, daemon=True).start()      # photos asked for over the air, when that is on
     try:
         from waitress import serve
