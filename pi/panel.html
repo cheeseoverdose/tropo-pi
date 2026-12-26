@@ -1584,6 +1584,16 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="btns"><input type="text" id="p-wifi-new" maxlength="32" placeholder="A new name" autocomplete="off"
       autocapitalize="off" spellcheck="false"><button id="p-wifi-go">Rename</button></div>
     <p class="note warn" id="p-wifi-err" hidden></p>
+    <div id="p-band-box" hidden>
+      <div class="seg" id="p-band">
+        <button data-band="2.4">2.4 GHz<small>reaches furthest</small></button>
+        <button data-band="5">5 GHz<small>several times faster</small></button>
+      </div>
+      <p class="note" id="p-band-wait" hidden></p>
+      <p class="note warn" id="p-band-note" hidden></p>
+      <p class="note">5 GHz is several times faster up close and doesn't reach as far. A Tropo Deck or a Pico W can't
+        join it there: they have 2.4 GHz alone.</p>
+    </div>
     <p class="note" id="p-wifi-usb" hidden>A USB Wi-Fi adapter is plugged in, so the Pi is on both: this Wi-Fi stays on,
       at home and away, and the adapter joins your home Wi-Fi whenever it is in range. Take the adapter out and the
       Pi's own Wi-Fi goes back to your home network, with this Wi-Fi off.</p>
@@ -4317,14 +4327,29 @@ function drawPi(p) {
   txt($("p-power"), p.power_error || ""); hid($("p-power"), !p.power_error);     // systemctl said no: why
   txt($("p-wifi"), p.wifi_name || "–");
   txt($("p-wifi-err"), p.wifi_error || ""); hid($("p-wifi-err"), !p.wifi_error);
+  // The Wi-Fi's band: offered where the Pi's own Wi-Fi has 5 GHz. On 5 GHz it is on trial until something joins it
+  hid($("p-band-box"), !(p.wifi_band && (p.wifi_5 || p.wifi_band === "5")));
+  $("p-band").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.band === p.wifi_band));
+  const left = p.wifi_band_left;
+  txt($("p-band-wait"), left === undefined ? "" : "On 5 GHz, with nothing on it yet. Join it within " +
+    (left > 90 ? Math.round(left / 60) + " minutes" : left > 0 ? left + " seconds" : "a moment") +
+    " and it stays there; otherwise the Pi goes back to 2.4 GHz.");
+  hid($("p-band-wait"), left === undefined);
+  txt($("p-band-note"), p.wifi_band_note || ""); hid($("p-band-note"), !p.wifi_band_note);
   hid($("p-wifi-usb"), !p.wifi_adapter);                                          // the shack Pi's USB Wi-Fi adapter
-  // What the adapter is joined to and how fast: it and the router settle that between them each time it joins
-  const k = p.wifi_adapter ? p.wifi_adapter_link : null;
-  txt($("p-wifi-usb-link"), !k ? "" : !k.ssid ? "The adapter isn't on a network right now." :
+  // What the adapter is joined to and how fast: it and the router settle that between them each time it joins. On no
+  // network, how to join one: where none is set up, or it was on this Pi's own Wi-Fi and was taken off that
+  const k = p.wifi_adapter ? p.wifi_adapter_link : null, own = !!p.wifi_adapter_own;
+  txt($("p-wifi-usb-link"), !k ? "" : k.ssid ?
     "The adapter is on \"" + k.ssid + "\"" + [k.band, k.wifi && "Wi-Fi " + k.wifi, k.wide && k.wide + " MHz wide",
       k.rate && Math.round(k.rate) + " Mbit/s"].filter(Boolean).map((t, n) => (n ? ", " : ": ") + t).join("") + "." +
-    (k.band === "2.4 GHz" ? " That is the slower band, and this Wi-Fi's own: on your router's 5 GHz, where it has it, " +
-      "the adapter is faster." : ""));
+    (k.band === "2.4 GHz" ? " That is the slower band" + (p.wifi_band === "5" ? "" : ", and this Wi-Fi's own") +
+      ": on your router's 5 GHz, where it has it, the adapter is faster." : "") :
+    k.home !== false && !own ? "The adapter isn't on a network right now." :
+    (own ? "The adapter had joined this Pi's own Wi-Fi, which leads nowhere, so it was taken off it. " :
+      "The adapter isn't on a network yet. ") +
+    "To put it on your home Wi-Fi, click the network icon at the top of the Pi's desktop and pick your home network " +
+    "under the adapter's name, not \"" + (p.wifi_name || "TropoPi") + "\".");
   hid($("p-wifi-usb-link"), !k);
   txt($("p-wifi-usb-err"), p.wifi_adapter_error || ""); hid($("p-wifi-usb-err"), !p.wifi_adapter_error);
   hid($("p-wifi-ro"), !p.read_only);
@@ -4399,6 +4424,18 @@ $("p-wifi-go").onclick = async () => {
     toast("Renamed: join \u201c" + name + "\u201d now");
   } catch (e) { toast(e.message); }
 };
+$("p-band").querySelectorAll("button").forEach(b => b.onclick = async () => {
+  if (b.classList.contains("on")) return;
+  const five = b.dataset.band === "5";
+  if (!await ask("Put the Pi's Wi-Fi on " + (five ? "5 GHz" : "2.4 GHz") + "? It starts again there: this phone drops " +
+    "off and joins again by itself, with the same name and password." + (five ? " If nothing has joined it within " +
+    "5 minutes, it goes back to 2.4 GHz." : ""), five ? "5 GHz" : "2.4 GHz")) return;
+  try {
+    await api("/api/wifi/band", { body: { band: b.dataset.band } });
+    $("p-band").querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    toast("The Wi-Fi is starting again on " + (five ? "5 GHz" : "2.4 GHz"));
+  } catch (e) { toast(e.message); }
+});
 $("reboot").onclick = async () => await ask("Restart the Pi? This page comes back in about a minute.", "Restart") &&
   api("/api/system/reboot", { body: {} }).then(() => toast("Restarting…")).catch(e => toast(e.message));
 $("poweroff").onclick = async () => await ask("Shut the Pi down? Wait for its green light to stop before pulling the power.", "Shut down", true) &&

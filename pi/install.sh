@@ -65,6 +65,9 @@ for c in tropo-hotspot tramper-hotspot; do
 	[ -n "$SSID" ] || SSID=$(nmcli -e no -g 802-11-wireless.ssid connection show "$c" 2>/dev/null || true)
 	[ -n "$PASS" ] || PASS=$(nmcli -s -e no -g 802-11-wireless-security.psk connection show "$c" 2>/dev/null || true)
 done
+# And its band: on 5 GHz where the Pi page put it there (More > The Pi > Wi-Fi), else 2.4 GHz
+FIVE=
+[ "$(nmcli -e no -g 802-11-wireless.band connection show tropo-hotspot 2>/dev/null || true)" != a ] || FIVE=1
 [ -n "$SSID" ] || SSID=TropoPi
 while [ ${#PASS} -lt 8 ]; do
 	[ -n "$PASS" ] && echo "At least 8 characters, please."
@@ -168,12 +171,16 @@ rfkill unblock wifi 2>/dev/null || true
 # Ethernet) it starts at boot as on the kit, below any Wi-Fi network you add later. With a USB Wi-Fi adapter plugged
 # in the shack Pi has both, by itself: the panel puts the hotspot on the Pi's own Wi-Fi and leaves the home network
 # to the adapter, as soon as it starts again below, and puts this back when the adapter is taken out (wifi_adapter.py)
+# (A network of the hotspot's own name is the hotspot itself, once picked for the adapter by mistake: no home network)
 HOME_WIFI=
 AUTO=yes
 PRIO=0
 if [ -n "$DESKTOP" ]; then
-	HOME_WIFI=$(nmcli -t -f NAME,TYPE connection show 2>/dev/null | sed -n 's/:802-11-wireless$//p' |
-		grep -vx -e tropo-hotspot -e tramper-hotspot | head -n 1 || true)
+	HOME_WIFI=$(nmcli -t -e no -f NAME,TYPE connection show 2>/dev/null | sed -n 's/:802-11-wireless$//p' |
+		grep -vx -e tropo-hotspot -e tramper-hotspot | while IFS= read -r c; do
+			s=$(nmcli -e no -g 802-11-wireless.ssid connection show "$c" 2>/dev/null </dev/null || true)
+			[ "$s" = "$SSID" ] || { printf '%s\n' "$c"; break; }
+		done || true)
 	PRIO=-10
 	[ -z "$HOME_WIFI" ] || AUTO=no
 fi
@@ -181,12 +188,21 @@ nmcli connection delete tropo-hotspot >/dev/null 2>&1 || true
 nmcli connection delete tramper-hotspot >/dev/null 2>&1 || true        # Kerchunk's: this one takes its place
 # WPA2 with AES and no protected management frames (pmf): the built-in Wi-Fi of a Pi 3 or newer offers them but can't
 # keep them, so a phone that uses them sees the network and can't join
-nmcli connection add type wifi ifname '*' con-name tropo-hotspot autoconnect "$AUTO" ssid "$SSID" \
-	connection.autoconnect-priority "$PRIO" \
-	802-11-wireless.mode ap 802-11-wireless.band bg 802-11-wireless.channel 6 802-11-wireless.powersave 2 \
-	ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled \
-	wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp wifi-sec.pmf disable \
-	wifi-sec.psk "$PASS" >/dev/null
+hotspot() {		# "$@": its band and channel
+	nmcli connection add type wifi ifname '*' con-name tropo-hotspot autoconnect "$AUTO" ssid "$SSID" \
+		connection.autoconnect-priority "$PRIO" \
+		802-11-wireless.mode ap "$@" 802-11-wireless.powersave 2 \
+		ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method disabled \
+		wifi-sec.key-mgmt wpa-psk wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp wifi-sec.pmf disable \
+		wifi-sec.psk "$PASS" >/dev/null
+}
+# On 2.4 GHz, channel 6: everything can join it. Or on 5 GHz where the Pi page put it there (tropo_pi.py): channel 36,
+# 80 MHz wide where NetworkManager knows widths (1.50 on), 20 MHz where it doesn't
+if [ -z "$FIVE" ] ||
+	! { hotspot 802-11-wireless.band a 802-11-wireless.channel 36 802-11-wireless.channel-width 80 2>/dev/null ||
+		hotspot 802-11-wireless.band a 802-11-wireless.channel 36 2>/dev/null; }; then
+	hotspot 802-11-wireless.band bg 802-11-wireless.channel 6
+fi
 if [ -n "$HOME_WIFI" ]; then
 	HOME_SSID=$(nmcli -e no -g 802-11-wireless.ssid connection show "$HOME_WIFI" 2>/dev/null || true)
 	[ -n "$HOME_SSID" ] || HOME_SSID=$HOME_WIFI

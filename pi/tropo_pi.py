@@ -1383,7 +1383,8 @@ def pi_slow():
         code, out = run("timedatectl", "show", "-p", "NTPSynchronized", "--value")
         _slow.update(at=now, v={"addresses": run("hostname", "-I")[1].split(), "clock_synced": out.strip() == "yes",
                                 "card": sound_card()[1], "wifi_name": hotspot_name(),
-                                "read_only": card_read_only(), "wifi_adapter_link": adapter_link()})
+                                "read_only": card_read_only(), "wifi_adapter_link": adapter_link(),
+                                "wifi_band": hotspot_band(), "wifi_5": wifi_can_5()})
     return dict(_slow["v"])
 
 
@@ -1402,6 +1403,25 @@ def card_read_only(mounts="/proc/mounts"):
 
 HOTSPOT = "tropo-hotspot"
 _wifi = {"error": None, "t": 0.0}
+# The hotspot's band. install.sh makes it on 2.4 GHz: everything can join it and it reaches furthest, at the slowest a
+# Pi's Wi-Fi goes (one aerial and a 20 MHz channel: 72 Mbit/s at the very best). A Pi whose own Wi-Fi has 5 GHz (a
+# 3 B+, a 4, a 5) can have it there instead, 80 MHz wide (433 Mbit/s): several times faster up close, not as far, and
+# no use to what has 2.4 GHz alone (a Tropo Deck, a Pico W). The Pi page changes it; NetworkManager's profile keeps
+# it, and install.sh carries it through an update. Asked for there, 5 GHz is on trial until something has joined it:
+# BAND_WAIT_S after the hotspot started there with nothing on it, the Pi goes back to 2.4 GHz by itself, so that a
+# Wi-Fi nothing can join never shuts you out of a Pi in the field. BAND_TRIAL is there as long as the trial lasts, so
+# a restart of the panel or the Pi doesn't lose it; 5 GHz put there by hand (nmcli) has none and is left alone.
+#
+# Channel 36: every 5 GHz radio has it, it needs no watch for radar, New Zealand allows it indoors and out (the GURL
+# for short range devices, 2022: 5150 to 5350 MHz for WLAN, 1 W e.i.r.p.), and from channel 149 up NetworkManager
+# 1.52 works out the middle of an 80 MHz channel wrongly. The width is NetworkManager's own number for it (80, 0 for
+# its choice, which is 20 MHz); one that knows no widths (before 1.50: Bookworm's) makes 5 GHz 20 MHz wide.
+BANDS = {"2.4": ("bg", "6", "0"), "5": ("a", "36", "80")}
+BAND_WAIT_S = 300
+BAND_NOTE_S = 900
+BAND_TRIAL = os.path.join(DATA, "hotspot5.json")
+_band = {"trial": None, "until": None, "note": None, "t": 0.0, "can5": {}}
+_band_lock = threading.RLock()
 # The shack Pi with a USB Wi-Fi adapter plugged in: the hotspot on the Pi's own Wi-Fi and the home network on the
 # adapter, by themselves (wifi_adapter.py). Started below, on the shack Pi only
 WIFI = wifi_adapter.Watch(run)
@@ -1414,12 +1434,18 @@ def shack_pi():
 
 def adapter_link():
     """What the shack Pi's USB Wi-Fi adapter is joined to, and how fast: the network, the band, the Wi-Fi generation,
-    the channel's width and the rate it last sent at (wifi_adapter.link). {} when it isn't on a network; None with
-    no adapter in, or when it can't be told"""
+    the channel's width and the rate it last sent at (wifi_adapter.link). When it isn't on a network, {"home"}:
+    whether one is set up on the Pi for it to join, where that can be told. None with no adapter in, or when it can't
+    be told"""
     if WIFI.done != "both":
         return None
     usb = wifi_adapter.radios(WIFI.sys_net)[1]
-    return wifi_adapter.link(usb[0], run) if usb else None
+    got = wifi_adapter.link(usb[0], run) if usb else None
+    if got == {}:
+        home = wifi_adapter.home_network(run)
+        if home is not None:
+            got["home"] = bool(home)
+    return got
 
 
 def hotspot_name():
@@ -1467,6 +1493,186 @@ def api_wifi():
     return ok(name=name)
 
 
+def hotspot_band():
+    """The band the hotspot's profile is on, "2.4" or "5"; None where there is no hotspot (or NetworkManager isn't
+    answering)"""
+    code, out = run("nmcli", "-e", "no", "-g", "802-11-wireless.band", "connection", "show", HOTSPOT)
+    return None if code != 0 else "5" if out.strip() == "a" else "2.4"
+
+
+def hotspot_device():
+    """The radio the hotspot is up on, or None when it isn't up"""
+    up = wifi_adapter.running(run) or {}
+    return next((dev for dev, name in up.items() if name == HOTSPOT), None)
+
+
+def wifi_can_5():
+    """Whether the hotspot's radio (the Pi's own Wi-Fi; a Pi with none, its first adapter) may be an access point on
+    5 GHz's channel 36, as iw lists that radio's channels. True as well when that can't be asked: the try tells"""
+    own, usb = wifi_adapter.radios(WIFI.sys_net)
+    dev = (own + usb + [None])[0]
+    if dev is None:
+        return False
+    can, at = _band["can5"].get(dev, (None, 0.0))
+    if can is None or (not can and time.monotonic() - at > 300):
+        # (a yes is kept; a no is asked again every 5 minutes: until the country is set at boot, no 5 GHz is allowed)
+        try:
+            with open(os.path.join(WIFI.sys_net, dev, "phy80211", "name")) as f:
+                phy = f.read().strip()
+        except OSError:
+            return True
+        code, out = run("iw", "phy", phy, "info")
+        if code != 0:
+            return True
+        m = re.search(r"^\s*\* 5180(?:\.\d+)? MHz \[36\](.*)$", out, re.M)
+        can = bool(m) and not re.search(r"disabled|no IR|passive", m.group(1), re.I)
+        _band["can5"][dev] = (can, time.monotonic())
+    return can
+
+
+def hotspot_set(band):
+    """The hotspot's profile put on a band (BANDS), with its channel's width where NetworkManager knows widths:
+    (True, "") when NetworkManager took it, else (False, why not)"""
+    b, channel, width = BANDS[band]
+    cmd = ("nmcli", "connection", "modify", HOTSPOT, "802-11-wireless.band", b, "802-11-wireless.channel", channel)
+    code, out = run(*cmd, "802-11-wireless.channel-width", width)
+    if code != 0:
+        code, out = run(*cmd)
+    return code == 0, out
+
+
+def hotspot_up():
+    """The hotspot started, or started again: None when it is up, else why not"""
+    code, out = run("nmcli", "-w", "45", "connection", "up", HOTSPOT, timeout=60)
+    return None if code == 0 else out or "nmcli connection up failed"
+
+
+def band_trial(on):
+    """5 GHz on trial (just asked for on the Pi page), or no longer: joined, or given up"""
+    _band.update(trial=on, until=None)
+    try:
+        if on:
+            os.makedirs(DATA, exist_ok=True)
+            with open(BAND_TRIAL, "w") as f:
+                json.dump({"t": time.time()}, f)
+        elif os.path.exists(BAND_TRIAL):
+            os.remove(BAND_TRIAL)
+    except OSError as e:
+        print("The hotspot's band:", e, flush=True)
+
+
+def band_restart(band):
+    """The hotspot started again on the band its profile was just given, if it was up (whoever is on it drops off
+    and joins again: the name and the password stay). 5 GHz that doesn't start is given up: back on 2.4 GHz, and the
+    Pi page says why"""
+    with _band_lock:
+        if hotspot_device() is None:
+            return                              # not up (the shack Pi with no adapter in): there when it next is
+        why = hotspot_up()
+        if why is None:
+            return
+        print("The hotspot didn't start on %s GHz: %s" % (band, why), flush=True)
+        if band == "5":
+            hotspot_set("2.4")
+            again = hotspot_up()
+            band_trial(False)
+            _band.update(note="The Wi-Fi didn't start on 5 GHz (%s), so it is back on 2.4 GHz." % why, t=time.time())
+            if again is not None:
+                _wifi.update(error=again, t=time.time())
+        else:
+            _wifi.update(error=why, t=time.time())
+        _slow["v"] = None
+
+
+def hotspot_joined(dev):
+    """Whether anything has joined the hotspot, up on this radio on 5 GHz: True or False. None when it can't be told:
+    it is still on 2.4 GHz (its profile changed, not started again yet), or iw can't say. The Pi's own USB Wi-Fi
+    adapter doesn't count (wifi_adapter.off_own)"""
+    code, out = run("iw", "dev", dev, "info")
+    m = re.search(r"^\s*channel \d+ \((\d+)", out, re.M) if code == 0 else None
+    if m and int(m.group(1)) < 4900:
+        return None
+    code, out = run("iw", "dev", dev, "station", "dump")
+    if code != 0:
+        return None
+    own = {wifi_adapter.address_now(n, WIFI.sys_net) for n in sum(wifi_adapter.radios(WIFI.sys_net), [])}
+    return any(who.upper() not in own for who in re.findall(r"^Station (\S+)", out, re.M))
+
+
+def band_look(now=None):
+    """One look at a hotspot whose 5 GHz is on trial: "joined" when something is on it (it stays there from now on),
+    "back" when nothing was BAND_WAIT_S after it started and it was put back on 2.4 GHz, else None. The clock runs
+    only while the hotspot is up there, and not at all where it can't be told who is on it"""
+    now = time.time() if now is None else now
+    with _band_lock:
+        if _band["trial"] is None:                  # the panel just started
+            _band["trial"] = os.path.exists(BAND_TRIAL)
+        if not _band["trial"]:
+            return None
+        band = hotspot_band()
+        if band == "2.4":
+            band_trial(False)                       # put back by hand
+            return None
+        dev = hotspot_device() if band else None
+        joined = hotspot_joined(dev) if dev else None
+        if joined is None:
+            _band["until"] = None
+            return None
+        if joined:
+            band_trial(False)
+            return "joined"
+        if _band["until"] is None:
+            _band["until"] = now + BAND_WAIT_S
+        if now < _band["until"] or not hotspot_set("2.4")[0]:
+            return None                             # (NetworkManager saying no: at the next look, then)
+        why = hotspot_up()
+        band_trial(False)
+        _band.update(note="Nothing joined the Wi-Fi on 5 GHz in %d minutes, so it is back on 2.4 GHz."
+                     % (BAND_WAIT_S // 60), t=now)
+        if why is not None:
+            _wifi.update(error=why, t=now)
+        _slow["v"] = None
+        print(_band["note"], flush=True)
+        return "back"
+
+
+def band_loop():
+    while True:
+        try:
+            band_look()
+        except Exception as e:                  # a look that went wrong must not be the last
+            print("Hotspot band look-out:", repr(e), flush=True)
+        time.sleep(5)
+
+
+@app.route("/api/wifi/band", methods=["POST"])
+def api_wifi_band():
+    """The Pi's Wi-Fi on 2.4 GHz or on 5 GHz: its profile changed at once, and the hotspot, if it is up, started
+    again there a second and a half after the answer has gone (the phone asking drops off with the rest, and joins
+    again by itself: the name and the password stay). Only from the panel (X-Tropo)"""
+    if request.headers.get("X-Tropo") != "1":
+        return jsonify(ok=False, error="Only from the Tropo Pi panel"), 403
+    band = str((request.get_json(force=True) or {}).get("band", ""))
+    if band not in BANDS:
+        raise ValueError("2.4 or 5")
+    was = hotspot_band()
+    if was is None:
+        raise ValueError("The Pi has no hotspot to change: update it (More > The Pi)")
+    if band == "5" and not wifi_can_5():
+        raise ValueError("This Pi's Wi-Fi has no 5 GHz it may use for this")
+    if band != was:
+        with _band_lock:
+            took, why = hotspot_set(band)
+            if not took:
+                raise ValueError("NetworkManager said no: " + (why or "nmcli failed"))
+            band_trial(band == "5")
+            _band["note"] = None
+        _slow["v"] = None                       # the Pi page shows it at its next look
+        _wifi.update(error=None, t=time.time())
+        threading.Timer(1.5, band_restart, (band,)).start()
+    return ok(band=band)
+
+
 def pi_status():
     st = {"time": time.time()}
     try:
@@ -1490,7 +1696,13 @@ def pi_status():
         st["power_error"] = ("Didn't restart: " if _power["action"] == "reboot" else "Didn't shut down: ") + _power["error"]
     if _wifi["error"] and time.time() - _wifi["t"] < 300:
         st["wifi_error"] = "The hotspot didn't start again: " + _wifi["error"]
+    if _band["until"]:                              # on 5 GHz with nothing on it yet: how long it has
+        st["wifi_band_left"] = max(0, int(_band["until"] - time.time()))
+    if _band["note"] and time.time() - _band["t"] < BAND_NOTE_S:
+        st["wifi_band_note"] = _band["note"]
     st["wifi_adapter"] = WIFI.done == "both"        # a USB Wi-Fi adapter is in, and the Pi is on both
+    if WIFI.done == "both" and WIFI.own:            # it had been joined to the Pi's own hotspot, and was taken off
+        st["wifi_adapter_own"] = True
     if WIFI.done == "left" and WIFI.why:
         st["wifi_adapter_error"] = WIFI.why + ", so the Pi's own Wi-Fi stays on it and the hotspot stays off. " \
             "Take the adapter out and plug it in again to try once more."
@@ -3424,6 +3636,7 @@ if __name__ == "__main__":
     os.makedirs(PHOTOS, exist_ok=True)
     if shack_pi():
         WIFI.start()
+    threading.Thread(target=band_loop, daemon=True).start()
     threading.Thread(target=cam_loop, daemon=True).start()      # photos asked for over the air, when that is on
     try:
         from waitress import serve

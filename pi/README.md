@@ -189,6 +189,39 @@ the phone drops off: join the new name (the password stays the same), then open
 tropo.local again. An update keeps the new name. On a card made read-only
 (`--readonly`) it lasts only until the Pi restarts: the page says so.
 
+**A faster Wi-Fi, on 5 GHz:** the Pi's Wi-Fi is on 2.4 GHz, which every phone
+and gadget can join and which reaches furthest, and is as slow as a Pi's
+Wi-Fi goes: one aerial and a narrow channel, 72 Mbit/s at the very best and in
+practice a good deal less. A Pi whose own Wi-Fi has 5 GHz (a 3 B+, a 4, a 5)
+can have it there instead: More > The Pi > **Wi-Fi** > **5 GHz**. It is then
+several times faster up close (an 80 MHz channel: 433 Mbit/s at best) and
+doesn't reach as far or through as many walls. Good to know:
+
+- Only what has 5 GHz can join it: phones, tablets and computers do; a Tropo
+  Deck or a Pico W has 2.4 GHz alone.
+- Changing it starts the Wi-Fi again, so the phone drops off and joins again
+  by itself: the name and the password stay.
+- 5 GHz is kept once something has joined it. If nothing has within 5 minutes
+  of it starting there, or it doesn't start at all, the Pi goes back to
+  2.4 GHz by itself and the page says why: a Wi-Fi nothing can join never
+  shuts you out of a Pi in the field.
+- It is on channel 36, which needs no watch for radar and which New Zealand
+  allows indoors and out (the general licence for short range devices: 5150
+  to 5350 MHz for wireless LANs). An update keeps the band.
+- By hand (SSH), with another way into the Pi, such as Ethernet, in case
+  nothing can join it there:
+
+  ```
+  sudo nmcli connection modify tropo-hotspot wifi.band a wifi.channel 36 wifi.channel-width 80
+  sudo nmcli connection up tropo-hotspot
+  ```
+
+  Set that way it stays on 5 GHz whether or not anything joins it.
+  `sudo iw dev` shows the channel and the width it is really on.
+- On Raspberry Pi OS Bookworm the 5 GHz channel is a narrow one (its
+  NetworkManager sets no widths, and won't take the `wifi.channel-width` part):
+  a clearer band than 2.4 GHz, and little faster.
+
 **Updates from the phone:** More > The Pi > **Updates** shows the version
 installed and the newest on GitHub, and **Update the Pi** does what the two
 GitHub lines do, with the Pi on the internet by its Ethernet cable. It takes a
@@ -270,6 +303,17 @@ tropo-usb stays. Where it differs from the kit:
   - A network joined from the desktop's Wi-Fi menu, raspi-config or nmcli is
     kept to the radio it was joined on. The Pi takes those ties off, so either
     radio can use every network you have set up.
+  - A Pi that has only been on Ethernet has no home Wi-Fi set up yet. Join it
+    with the adapter: click the network icon at the top of the desktop, pick
+    your network under the adapter's name (Realtek 802.11ax, say) and type its
+    password. The other name there, Broadcom Wi-Fi, is the Pi's own, ticked
+    with the hotspot on it. Once the adapter has joined, the menu puts the
+    hotspot's tower icon beside your network too and lists no others: that is
+    only how it draws a Pi with a hotspot on.
+  - The adapter hears the hotspot as well, so that menu lists it (TropoPi)
+    under the adapter too. Being listed isn't being joined: that has a tick.
+    Don't pick it there: the Pi would be joined to itself. If it ever is, the
+    adapter is taken off it within seconds and the Pi page says so.
   - A phone that knows both networks may pick the hotspot at home. It gets the
     internet through the Pi there, a little slower.
   - How fast the adapter goes, it and your router settle each time it joins:
@@ -280,6 +324,10 @@ tropo-usb stays. Where it differs from the kit:
     name for both bands leaves the choice to the Pi, which as a rule takes
     5 GHz unless its signal is weak; with a name for each, join the 5 GHz one
     (the desktop's Wi-Fi menu).
+  - The hotspot can be on 5 GHz as well (More > The Pi > **Wi-Fi**). A phone on
+    it that uses the internet through the Pi then has both radios busy in one
+    band, an inch apart, so that is slower than either alone. At home the
+    quickest way to the Pi is your own Wi-Fi: http://shack.local.
   - The adapter doesn't doze. Linux lets a Wi-Fi radio sleep between the
     router's beacons while little goes through it, which is what makes SSH,
     the panel and Pi Connect drag, so the installer turns that off for a USB

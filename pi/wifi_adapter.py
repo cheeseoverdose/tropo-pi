@@ -23,6 +23,12 @@
 # start is tried again, less and less often. A Pi that never had an adapter in is never touched: nothing here changes
 # a thing until one is seen.
 #
+# The adapter hears the Pi's own hotspot too, from an inch away, so the desktop's Wi-Fi menu lists it among the
+# adapter's networks. Picked there, the Pi would be joined to itself: that leads nowhere, keeps the adapter off your
+# home Wi-Fi, and would pass for a home network. So an adapter found joined to the Pi's own hotspot is taken off it
+# and that network isn't joined by itself again (off_own()), and a network of the hotspot's own name never counts as
+# a home network (home_network(), and install.sh's test).
+#
 # How fast the adapter is: nothing here picks that. The adapter and your router settle on the best they have in
 # common each time it joins (the band, the Wi-Fi generation, the channel's width), and link() reads what that came to
 # for the Pi page. The one thing Linux holds back by itself, a radio dozing between beacons while little goes through
@@ -45,7 +51,7 @@ RETRY_S = (15, 30, 60, 120, 300)
 UP_S = 45               # how long a network or the hotspot gets to come up
 ID, AUTO, PRIO, IFNAME = ("connection.id", "connection.autoconnect", "connection.autoconnect-priority",
                           "connection.interface-name")
-ADDRESS, MODE = "802-11-wireless.mac-address", "802-11-wireless.mode"
+ADDRESS, MODE, SSID = "802-11-wireless.mac-address", "802-11-wireless.mode", "802-11-wireless.ssid"
 MAC = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 # iw's line for the rate a radio last sent or received at: "tx bitrate: 1201.0 MBit/s 80MHz HE-MCS 11 HE-NSS 2 ..."
 BITRATE = re.compile(r"^\s*([tr]x) bitrate:\s*([0-9]+(?:\.[0-9]+)?) MBit/s(.*)$", re.M)
@@ -86,6 +92,23 @@ def address(name, run):
         return None
     mac = str(link.get("permaddr") or link.get("address") or "").upper()
     return mac if MAC.match(mac) and not int(mac[:2], 16) & 2 else None
+
+
+def address_now(name, sys_net=SYS_NET):
+    """The address a radio goes by at the moment, which is its access point's when it is one; None when not told"""
+    try:
+        with open(os.path.join(sys_net, name, "address")) as f:
+            mac = f.read().strip().upper()
+    except OSError:
+        return None
+    return mac if MAC.match(mac) else None
+
+
+def joined_to(name, run):
+    """The address of the access point a radio is joined to, or None: it isn't joined, or iw can't say"""
+    code, out = run("iw", "dev", name, "link")
+    m = re.search(r"^Connected to ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})\b", out, re.M | re.I) if code == 0 else None
+    return m.group(1).upper() if m else None
 
 
 def link(name, run):
@@ -149,8 +172,8 @@ def running(run):
 
 
 def networks(run):
-    """The Wi-Fi networks set up on the Pi, hotspots apart: [(uuid, name, tied)], tied when it is kept to one radio,
-    by the radio's name or its address. None when NetworkManager isn't answering"""
+    """The Wi-Fi networks set up on the Pi, hotspots apart: [(uuid, name, tied, ssid)], tied when it is kept to one
+    radio, by the radio's name or its address. None when NetworkManager isn't answering"""
     code, out = run("nmcli", "-t", "-e", "no", "-f", "UUID,TYPE", "connection", "show")
     if code != 0:
         return None
@@ -159,26 +182,23 @@ def networks(run):
         uuid, _, kind = line.partition(":")
         if kind != "802-11-wireless":
             continue
-        got = _settings(run, uuid, ID, IFNAME, MODE, ADDRESS)
+        got = _settings(run, uuid, ID, IFNAME, MODE, ADDRESS, SSID)
         if got is None:
             return None
         if got.get(ID) in HOTSPOTS or got.get(MODE, "") not in ("", "infrastructure"):
             continue
-        found.append((uuid, got.get(ID, ""), bool(got.get(IFNAME) or got.get(ADDRESS))))
+        found.append((uuid, got.get(ID, ""), bool(got.get(IFNAME) or got.get(ADDRESS)), got.get(SSID, "")))
     return found
 
 
 def home_network(run):
     """A Wi-Fi network set up on the Pi besides the hotspot (install.sh's own test for the shack Pi): its name, ""
-    for none, or None when NetworkManager isn't answering"""
-    code, out = run("nmcli", "-t", "-e", "no", "-f", "NAME,TYPE", "connection", "show")
-    if code != 0:
+    for none, or None when NetworkManager isn't answering. One of the hotspot's own name isn't one: that is the
+    hotspot itself, picked by mistake for the adapter (off_own())"""
+    mine, found = _settings(run, HOTSPOT, SSID), networks(run)
+    if mine is None or found is None:
         return None
-    for line in out.splitlines():
-        name, _, kind = line.rpartition(":")
-        if kind == "802-11-wireless" and name not in HOTSPOTS:
-            return name
-    return ""
+    return next((name for _, name, _, ssid in found if not ssid or ssid != mine.get(SSID)), "")
 
 
 class Watch:
@@ -189,6 +209,7 @@ class Watch:
         self.say = say or (lambda *a: print(*a, flush=True))
         self.done = None            # what the radios were last given: "both", "alone", or "left": the adapter
         self.why = None             # couldn't join the network (why), and nothing more is tried until it goes
+        self.own = False            # the adapter was on the Pi's own hotspot and was taken off, and on nothing since
         self.want = None
         self.gone = 0               # looks in a row with no adapter
         self.fails, self.again = 0, 0.0
@@ -218,7 +239,9 @@ class Watch:
                 return None
             want = "alone"
         if want != self.want:                   # it came or went: whatever was being tried again is over
-            self.want, self.fails, self.again = want, 0, 0.0
+            self.want, self.fails, self.again, self.own = want, 0, 0.0, False
+        if want == self.done == "both":
+            self.off_own(own[0], usb)
         if want == self.done or (want == "both" and self.done == "left") or self.clock() < self.again:
             return None
         self.done = None                        # not known while it is being changed: half done is done again
@@ -237,7 +260,7 @@ class Watch:
         found = networks(self.run)
         if found is None:
             return False
-        for uuid, name, tied in found:
+        for uuid, name, tied, _ in found:
             if tied:
                 code, out = self.run("nmcli", "connection", "modify", uuid, IFNAME, "", ADDRESS, "")
                 if code != 0:
@@ -284,6 +307,31 @@ class Watch:
         self.say("A USB Wi-Fi adapter (%s) is in: the hotspot is on the Pi's own Wi-Fi (%s), now and at every boot, "
                  "and the adapter joins your home Wi-Fi" % (usb, own))
         return "both"
+
+    def off_own(self, own, usb):
+        """An adapter joined to the Pi's own hotspot, told by the access point's address: taken off it, and that
+        network kept from being joined by itself again, so the adapter is free for your home Wi-Fi"""
+        mine = address_now(own, self.sys_net)
+        for name in usb:
+            at = joined_to(name, self.run)
+            if at is None:
+                continue
+            if at != mine:
+                self.own = False
+                continue
+            code, uuid = self.run("nmcli", "-g", "GENERAL.CON-UUID", "device", "show", name)
+            uuid = uuid.strip()
+            if code != 0 or not uuid:
+                continue
+            self.run("nmcli", "connection", "modify", uuid, AUTO, "no")
+            code, out = self.run("nmcli", "connection", "down", uuid)
+            if code != 0:
+                self.say("The USB Wi-Fi adapter (%s) is joined to the Pi's own hotspot and wouldn't leave it: %s"
+                         % (name, out))
+                continue
+            self.own = True
+            self.say("The USB Wi-Fi adapter (%s) was joined to the Pi's own hotspot, which leads nowhere: taken off "
+                     "it, for your home Wi-Fi" % name)
 
     def back(self, own, usb, before, why):
         """The adapter couldn't join the network the Pi's own Wi-Fi was on: that radio back on it, the hotspot's

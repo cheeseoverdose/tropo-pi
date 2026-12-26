@@ -1,7 +1,8 @@
 # The installer (pi/install.sh) and the folder it installs from agree: every program, page and unit in pi/ is copied
 # to the Pi, nothing is named that isn't there, the units it turns on are the ones it copies, and a Pi that ran
-# Kerchunk has that switched off rather than left fighting for the radio's cable. And its step for the shack Pi's USB
-# Wi-Fi adapter (no dozing), run for real under sh against a made-up /sys and /etc.
+# Kerchunk has that switched off rather than left fighting for the radio's cable. And two of its steps run for real
+# under sh with stand-ins: the hotspot made again on the band it was on (5 GHz where the Pi page put it there), and the
+# shack Pi's USB Wi-Fi adapter kept from dozing, against a made-up /sys and /etc.
 import os
 import re
 import subprocess
@@ -53,6 +54,90 @@ class TestInstaller(unittest.TestCase):
             for path in re.findall(r"ExecStart=\S+ (/opt/tropo-pi/\S+)", body):
                 self.assertIn(os.path.basename(path), self.here, unit)
             self.assertNotIn("tramper", body, unit)
+
+    def hotspot_step(self, band_now, widths=True, five=True):
+        """The installer making the hotspot again, under sh with nmcli a stand-in: band_now is the band of the one
+        there is ("" for none yet), widths whether this NetworkManager knows channel widths, five whether it takes
+        5 GHz at all. (How it ended, the band, channel and width of each hotspot it tried to make)"""
+        a = self.sh.index("FIVE=\n")
+        read = self.sh[a:self.sh.index("\n", self.sh.index("|| FIVE=1", a)) + 1]
+        b = self.sh.index("hotspot() {")
+        make = self.sh[b:self.sh.index("\nfi\n", b) + 4]
+        with tempfile.TemporaryDirectory() as w:
+            with open(os.path.join(w, "nmcli"), "w") as f:
+                f.write('#!/bin/sh\n'
+                        'case "$*" in\n'
+                        '*"-g 802-11-wireless.band connection show tropo-hotspot")\n'
+                        '\t[ -n "$BAND_NOW" ] || exit 10; echo "$BAND_NOW" ;;\n'
+                        '*"connection add "*)\n'
+                        '\techo "$*" >> "%s/made"\n'
+                        '\tcase "$*" in *channel-width*) [ -n "$WIDTHS" ] || { echo "Error: invalid property" >&2; exit 2; } ;; esac\n'
+                        '\tcase "$*" in *"band a "*) [ -n "$FIVE_OK" ] || { echo "Error: not supported" >&2; exit 4; } ;; esac ;;\n'
+                        'esac\n' % w)
+            os.chmod(os.path.join(w, "nmcli"), 0o755)
+            env = {"PATH": w + ":/usr/bin:/bin", "BAND_NOW": band_now, "WIDTHS": "1" if widths else "",
+                   "FIVE_OK": "1" if five else ""}
+            done = subprocess.run(["sh", "-eu", "-c", "AUTO=yes PRIO=0 SSID='Tropo Pi' PASS=password1\n" + read + make],
+                                  env=env, capture_output=True, text=True)
+            made = []
+            if os.path.exists(os.path.join(w, "made")):
+                with open(os.path.join(w, "made")) as f:
+                    for line in f.read().splitlines():
+                        self.assertIn("con-name tropo-hotspot autoconnect yes ssid Tropo Pi", line)
+                        self.assertIn("802-11-wireless.mode ap 802-11-wireless.band", line)
+                        self.assertIn("wifi-sec.psk password1", line)
+                        made.append(re.search(r"mode ap (.*) 802-11-wireless\.powersave 2", line).group(1)
+                                    .replace("802-11-wireless.", ""))
+            return done.returncode, made, done.stderr
+
+    def test_the_hotspot_keeps_its_band(self):
+        for now in ("", "bg"):                                      # a first install, or one on 2.4 GHz: as ever
+            self.assertEqual(self.hotspot_step(now), (0, ["band bg channel 6"], ""))
+        # On 5 GHz from the Pi page: made there again, 80 MHz wide
+        self.assertEqual(self.hotspot_step("a"), (0, ["band a channel 36 channel-width 80"], ""))
+        # A NetworkManager that knows no widths: 5 GHz all the same; one that won't have 5 GHz: 2.4 GHz, not nothing
+        self.assertEqual(self.hotspot_step("a", widths=False),
+                         (0, ["band a channel 36 channel-width 80", "band a channel 36"], ""))
+        self.assertEqual(self.hotspot_step("a", five=False),
+                         (0, ["band a channel 36 channel-width 80", "band a channel 36", "band bg channel 6"], ""))
+        # and the band is read before the old hotspot is deleted
+        self.assertLess(self.sh.index("|| FIVE=1"), self.sh.index("nmcli connection delete tropo-hotspot"))
+
+    def home_step(self, *networks, desktop="1", code=0):
+        """The installer looking for a home network on the shack Pi, under sh with nmcli a stand-in that has these
+        Wi-Fi networks, (name, ssid), besides an Ethernet one and the hotspot, TropoPi: (the network it found or "",
+        whether the hotspot is to start by itself, its place)"""
+        a = self.sh.index("HOME_WIFI=\n")
+        step = self.sh[a:self.sh.index("\nfi\n", a) + 4]
+        with tempfile.TemporaryDirectory() as w:
+            lines = ["Wired connection 1:802-3-ethernet", "tropo-hotspot:802-11-wireless", "lo:loopback"]
+            lines[1:1] = [n + ":802-11-wireless" for n, _ in networks]
+            with open(os.path.join(w, "shown"), "w") as f:
+                f.write("\n".join(lines) + "\n")
+            for name, ssid in networks:
+                with open(os.path.join(w, "ssid of " + name), "w") as f:
+                    f.write(ssid + "\n")
+            with open(os.path.join(w, "nmcli"), "w") as f:
+                f.write('#!/bin/sh\n[ %d = 0 ] || exit %d\ncase "$*" in\n'
+                        '"-t -e no -f NAME,TYPE connection show") cat "%s/shown" ;;\n'
+                        '"-e no -g 802-11-wireless.ssid connection show "*) shift 6; cat "%s/ssid of $*" ;;\n'
+                        '*) echo "not expected: $*" >&2; exit 99 ;;\nesac\n' % (code, code, w, w))
+            os.chmod(os.path.join(w, "nmcli"), 0o755)
+            done = subprocess.run(["sh", "-eu", "-c", "SSID=TropoPi DESKTOP=%s\n%s\n"
+                                   "printf '%%s|%%s|%%s' \"$HOME_WIFI\" \"$AUTO\" \"$PRIO\"" % (desktop, step)],
+                                  env={"PATH": w + ":/usr/bin:/bin"}, capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            return tuple(done.stdout.split("|"))
+
+    def test_which_network_is_home(self):
+        self.assertEqual(self.home_step(), ("", "yes", "-10"))              # on Ethernet: the hotspot starts by itself
+        self.assertEqual(self.home_step(("Orbi", "ORBI96")), ("Orbi", "no", "-10"))
+        self.assertEqual(self.home_step(("Home: WiFi", "Home: WiFi")), ("Home: WiFi", "no", "-10"))
+        # The hotspot itself, once picked for a USB Wi-Fi adapter by mistake: no home network, alone or with one
+        self.assertEqual(self.home_step(("TropoPi", "TropoPi")), ("", "yes", "-10"))
+        self.assertEqual(self.home_step(("TropoPi 1", "TropoPi"), ("Orbi", "ORBI96")), ("Orbi", "no", "-10"))
+        self.assertEqual(self.home_step(("Orbi", "ORBI96"), code=8), ("", "yes", "-10"))    # NetworkManager is down
+        self.assertEqual(self.home_step(("Orbi", "ORBI96"), desktop=""), ("", "yes", "0"))  # the kit: not asked
 
     def adapter_step(self, desktop, tools=("iw", "nmcli")):
         """The installer's step for a USB Wi-Fi adapter, run under sh with its /sys and /etc in a folder of ours and
