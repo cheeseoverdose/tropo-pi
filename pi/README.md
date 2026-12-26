@@ -272,6 +272,19 @@ tropo-usb stays. Where it differs from the kit:
     radio can use every network you have set up.
   - A phone that knows both networks may pick the hotspot at home. It gets the
     internet through the Pi there, a little slower.
+  - How fast the adapter goes, it and your router settle each time it joins:
+    the best band, Wi-Fi generation and channel width they both have. There
+    is nothing to pick. The Pi page says what that came to: the network, the
+    band, the generation, the width and the rate it last sent at. On 2.4 GHz
+    it is slower, and shares the band with the hotspot. A router with one
+    name for both bands leaves the choice to the Pi, which as a rule takes
+    5 GHz unless its signal is weak; with a name for each, join the 5 GHz one
+    (the desktop's Wi-Fi menu).
+  - The adapter doesn't doze. Linux lets a Wi-Fi radio sleep between the
+    router's beacons while little goes through it, which is what makes SSH,
+    the panel and Pi Connect drag, so the installer turns that off for a USB
+    adapter (`/etc/NetworkManager/conf.d/tropo-wifi-adapter.conf`). The Pi's
+    own Wi-Fi is left as it was.
 - **Never `--readonly`:** the installer refuses it, since a desktop would lose
   everything at each restart (and the mail's home station has to keep its mail).
 - **The station's programs:** wfview (the Icoms' front panel and waterfall,

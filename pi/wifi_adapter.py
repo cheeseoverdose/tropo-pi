@@ -22,6 +22,11 @@
 # than GONE_AFTER looks (a knocked plug, an adapter slow to start at boot) changes nothing, and a hotspot that didn't
 # start is tried again, less and less often. A Pi that never had an adapter in is never touched: nothing here changes
 # a thing until one is seen.
+#
+# How fast the adapter is: nothing here picks that. The adapter and your router settle on the best they have in
+# common each time it joins (the band, the Wi-Fi generation, the channel's width), and link() reads what that came to
+# for the Pi page. The one thing Linux holds back by itself, a radio dozing between beacons while little goes through
+# it, install.sh turns off for a USB adapter (NetworkManager's /etc/NetworkManager/conf.d/tropo-wifi-adapter.conf).
 
 import json
 import os
@@ -42,6 +47,9 @@ ID, AUTO, PRIO, IFNAME = ("connection.id", "connection.autoconnect", "connection
                           "connection.interface-name")
 ADDRESS, MODE = "802-11-wireless.mac-address", "802-11-wireless.mode"
 MAC = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
+# iw's line for the rate a radio last sent or received at: "tx bitrate: 1201.0 MBit/s 80MHz HE-MCS 11 HE-NSS 2 ..."
+BITRATE = re.compile(r"^\s*([tr]x) bitrate:\s*([0-9]+(?:\.[0-9]+)?) MBit/s(.*)$", re.M)
+WIFI_BY = (("EHT-MCS", 7), ("HE-MCS", 6), ("VHT-MCS", 5), (" MCS ", 4))     # the generation, by how iw names its rates
 
 
 def radios(sys_net=SYS_NET):
@@ -78,6 +86,39 @@ def address(name, run):
         return None
     mac = str(link.get("permaddr") or link.get("address") or "").upper()
     return mac if MAC.match(mac) and not int(mac[:2], 16) & 2 else None
+
+
+def link(name, run):
+    """How a radio is joined to its network, as iw tells it: {"ssid", "mhz" and "band" ("2.4 GHz", "5 GHz" or
+    "6 GHz"), "signal" (dBm), "rate" (the Mbit/s it last sent at; received at, when that isn't told), "wide" (the
+    channel's width in MHz) and "wifi" (the generation, 4 to 7; None for an older one)}, each only where iw tells
+    it. {} when the radio isn't joined to a network, None when iw can't say (no iw, no such radio)"""
+    code, out = run("iw", "dev", name, "link")
+    if code != 0:
+        return None
+    if not re.search(r"^Connected to ", out, re.M):
+        return {}
+    got = {}
+    m = re.search(r"^\s*SSID: (.*)$", out, re.M)
+    if m and m.group(1).strip():
+        got["ssid"] = m.group(1).strip()
+    m = re.search(r"^\s*freq: ([0-9]+)", out, re.M)
+    if m:
+        got["mhz"] = mhz = int(m.group(1))
+        band = "2.4 GHz" if 2400 <= mhz < 2500 else "5 GHz" if 4900 <= mhz < 5925 else \
+            "6 GHz" if 5925 <= mhz <= 7125 else None
+        if band:
+            got["band"] = band
+    m = re.search(r"^\s*signal: (-?[0-9]+)", out, re.M)
+    if m:
+        got["signal"] = int(m.group(1))
+    rates = {way: (float(rate), how + " ") for way, rate, how in BITRATE.findall(out)}
+    if rates:
+        rate, how = rates.get("tx") or rates["rx"]
+        wide = re.search(r" ([0-9]+)(P80)?MHz ", how)
+        got.update(rate=rate, wide=(160 if wide.group(2) else int(wide.group(1))) if wide else 20,
+                   wifi=next((n for mark, n in WIFI_BY if mark in how), None))
+    return got
 
 
 def _settings(run, which, *names):

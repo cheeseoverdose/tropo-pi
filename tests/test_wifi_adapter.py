@@ -6,8 +6,9 @@
 # adapter), taken out (all back as install.sh made it, the hotspot stopped), knocked for a moment (nothing), there
 # from boot (nothing to do), pulled while the Pi was off (put back); an adapter that can't join the home network
 # (everything back, and left until it is plugged in again); a hotspot that doesn't start (tried again later, and by
-# the radio's name when its address doesn't take); NetworkManager not answering; and what the Pi page is told.
-# NetworkManager is a stand-in here.
+# the radio's name when its address doesn't take); NetworkManager not answering; what the adapter is joined to and how
+# fast, read from iw (the band, the Wi-Fi generation, the channel's width, the rate), in each way iw words it; and
+# what the Pi page is told. NetworkManager and iw are stand-ins here.
 #
 #   python3 -m unittest discover -s tests
 
@@ -185,6 +186,73 @@ class TestAddress(unittest.TestCase):
                           ("Device does not exist", 1), ("not json", 0), ("", 0)):
             with self.subTest(out=out):
                 self.assertIsNone(wa.address("wlan0", self.ip(out, code)))
+
+
+# iw dev wlan1 link, joined to a Wi-Fi 6 router on 5 GHz: as iw 6 prints it (an older one: "freq: 5180")
+LINK = """Connected to 9c:53:22:aa:bb:cc (on wlan1)
+\tSSID: Home: WiFi
+\tfreq: 5180.0
+\tRX: 81290912 bytes (65301 packets)
+\tTX: 3892312 bytes (30111 packets)
+\tsignal: -48 dBm
+\trx bitrate: 1201.0 MBit/s 80MHz HE-MCS 11 HE-NSS 2 HE-GI 0 HE-DCM 0
+\ttx bitrate: 1080.9 MBit/s 80MHz HE-MCS 10 HE-NSS 2 HE-GI 0 HE-DCM 0
+\tbss flags: short-slot-time
+\tdtim period: 3
+\tbeacon int: 100"""
+TX = "1080.9 MBit/s 80MHz HE-MCS 10 HE-NSS 2 HE-GI 0 HE-DCM 0"
+
+
+class TestLink(unittest.TestCase):
+    """What a radio is joined to and how fast, as iw tells it"""
+
+    def link(self, out, code=0):
+        asked = []
+
+        def run(*cmd, **kw):
+            asked.append(cmd)
+            return code, out
+        got = wa.link("wlan1", run)
+        self.assertEqual(asked, [("iw", "dev", "wlan1", "link")])
+        return got
+
+    def test_wifi_6_on_5_ghz(self):
+        self.assertEqual(self.link(LINK), {"ssid": "Home: WiFi", "mhz": 5180, "band": "5 GHz", "signal": -48,
+                                           "rate": 1080.9, "wide": 80, "wifi": 6})      # the rate it sends at
+
+    def test_each_way_iw_words_a_rate(self):
+        for how, want in (("866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2", (866.7, 80, 5)),
+                          ("144.4 MBit/s MCS 15 short GI", (144.4, 20, 4)),
+                          ("300.0 MBit/s MCS 15 40MHz short GI", (300.0, 40, 4)),
+                          ("286.7 MBit/s HE-MCS 11 HE-NSS 2 HE-GI 0 HE-DCM 0", (286.7, 20, 6)),     # 20 MHz: unsaid
+                          ("2401.9 MBit/s 160MHz HE-MCS 11 HE-NSS 2 HE-GI 0 HE-DCM 0", (2401.9, 160, 6)),
+                          ("1733.3 MBit/s VHT-MCS 9 80P80MHz short GI VHT-NSS 2", (1733.3, 160, 5)),
+                          ("2882.4 MBit/s 160MHz EHT-MCS 13 EHT-NSS 2 EHT-GI 0", (2882.4, 160, 7)),
+                          ("54.0 MBit/s", (54.0, 20, None)), ("11 MBit/s", (11.0, 20, None))):
+            with self.subTest(how=how):
+                got = self.link(LINK.replace(TX, how))
+                self.assertEqual((got["rate"], got["wide"], got["wifi"]), want)
+
+    def test_the_band(self):
+        for mhz, band in (("2412", "2.4 GHz"), ("2437.0", "2.4 GHz"), ("2484", "2.4 GHz"), ("5180", "5 GHz"),
+                          ("5825.0", "5 GHz"), ("5955", "6 GHz"), ("7115", "6 GHz")):
+            with self.subTest(mhz=mhz):
+                got = self.link(LINK.replace("freq: 5180.0", "freq: " + mhz))
+                self.assertEqual((got["mhz"], got["band"]), (int(float(mhz)), band))
+        self.assertNotIn("band", self.link(LINK.replace("freq: 5180.0", "freq: 920")))      # none of ours
+
+    def test_what_iw_leaves_out(self):
+        got = self.link(LINK.replace("tx bitrate: " + TX, "tx bitrate: (unknown)"))
+        self.assertEqual((got["rate"], got["wide"], got["wifi"]), (1201.0, 80, 6))      # what it receives at, then
+        just = self.link("Connected to 9c:53:22:aa:bb:cc (on wlan1)\n\tSSID: Home\n\tfreq: 5180\n")
+        self.assertEqual(just, {"ssid": "Home", "mhz": 5180, "band": "5 GHz"})          # joined this moment: no rates
+        self.assertEqual(self.link("Connected to 9c:53:22:aa:bb:cc (on wlan1)\n\tSSID: \n"), {})
+
+    def test_not_joined_and_not_told(self):
+        self.assertEqual(self.link("Not connected."), {})
+        self.assertEqual(self.link(""), {})
+        self.assertIsNone(self.link("command failed: No such device (-19)", 237))
+        self.assertIsNone(self.link("[Errno 2] No such file or directory: 'iw'", 1))    # a Pi with no iw
 
 
 class TestWatch(unittest.TestCase):
@@ -529,6 +597,33 @@ class TestPanel(unittest.TestCase):
         st = self.status("left", "The USB Wi-Fi adapter couldn't join \"Home\"")
         self.assertIs(st["wifi_adapter"], False)
         self.assertIn("couldn't join \"Home\", so the Pi's own Wi-Fi stays on it", st["wifi_adapter_error"])
+
+    def test_what_the_adapter_is_on(self):
+        """The Pi page's line: asked of iw for the adapter (not the Pi's own Wi-Fi), and only with one in"""
+        sysnet, asked = Sys(), []
+        self.addCleanup(sysnet.tmp.cleanup)
+        sysnet.radio("wlan0", 3, "sdio")
+        sysnet.radio("wlan1", 5, "usb")
+
+        def run(*cmd, **kw):
+            asked.append(cmd)
+            return (0, LINK) if cmd[0] == "iw" else (0, "")
+        with mock.patch.object(tropo_pi.WIFI, "sys_net", sysnet.net), mock.patch.object(tropo_pi, "run", run):
+            for done in (None, "alone", "left"):
+                with mock.patch.object(tropo_pi.WIFI, "done", done):
+                    self.assertIsNone(tropo_pi.adapter_link())
+            self.assertEqual(asked, [])
+            with mock.patch.object(tropo_pi.WIFI, "done", "both"):
+                self.assertEqual(tropo_pi.adapter_link()["band"], "5 GHz")
+                self.assertEqual(asked, [("iw", "dev", "wlan1", "link")])
+                tropo_pi._slow["v"] = None
+                self.addCleanup(tropo_pi._slow.update, v=None)
+                st = tropo_pi.pi_status()                               # and it reaches the page
+                self.assertIs(st["wifi_adapter"], True)
+                self.assertEqual(st["wifi_adapter_link"], {"ssid": "Home: WiFi", "mhz": 5180, "band": "5 GHz",
+                                                           "signal": -48, "rate": 1080.9, "wide": 80, "wifi": 6})
+                sysnet.gone("wlan1")                                    # pulled this moment
+                self.assertIsNone(tropo_pi.adapter_link())
 
     def test_only_on_the_shack_pi(self):
         with mock.patch.object(tropo_pi.pi_update, "options", lambda: ["--name", "shack", "--desktop"]):

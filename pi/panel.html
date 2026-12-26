@@ -1587,6 +1587,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note" id="p-wifi-usb" hidden>A USB Wi-Fi adapter is plugged in, so the Pi is on both: this Wi-Fi stays on,
       at home and away, and the adapter joins your home Wi-Fi whenever it is in range. Take the adapter out and the
       Pi's own Wi-Fi goes back to your home network, with this Wi-Fi off.</p>
+    <p class="note" id="p-wifi-usb-link" hidden></p>
     <p class="note warn" id="p-wifi-usb-err" hidden></p>
     <p class="note warn" id="p-wifi-ro" hidden>The SD card is read-only: a new name lasts until the Pi restarts, then
       the old one is back.</p>
@@ -4317,6 +4318,14 @@ function drawPi(p) {
   txt($("p-wifi"), p.wifi_name || "–");
   txt($("p-wifi-err"), p.wifi_error || ""); hid($("p-wifi-err"), !p.wifi_error);
   hid($("p-wifi-usb"), !p.wifi_adapter);                                          // the shack Pi's USB Wi-Fi adapter
+  // What the adapter is joined to and how fast: it and the router settle that between them each time it joins
+  const k = p.wifi_adapter ? p.wifi_adapter_link : null;
+  txt($("p-wifi-usb-link"), !k ? "" : !k.ssid ? "The adapter isn't on a network right now." :
+    "The adapter is on \"" + k.ssid + "\"" + [k.band, k.wifi && "Wi-Fi " + k.wifi, k.wide && k.wide + " MHz wide",
+      k.rate && Math.round(k.rate) + " Mbit/s"].filter(Boolean).map((t, n) => (n ? ", " : ": ") + t).join("") + "." +
+    (k.band === "2.4 GHz" ? " That is the slower band, and this Wi-Fi's own: on your router's 5 GHz, where it has it, " +
+      "the adapter is faster." : ""));
+  hid($("p-wifi-usb-link"), !k);
   txt($("p-wifi-usb-err"), p.wifi_adapter_error || ""); hid($("p-wifi-usb-err"), !p.wifi_adapter_error);
   hid($("p-wifi-ro"), !p.read_only);
 }

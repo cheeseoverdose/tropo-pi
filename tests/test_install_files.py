@@ -1,9 +1,11 @@
 # The installer (pi/install.sh) and the folder it installs from agree: every program, page and unit in pi/ is copied
 # to the Pi, nothing is named that isn't there, the units it turns on are the ones it copies, and a Pi that ran
-# Kerchunk has that switched off rather than left fighting for the radio's cable.
+# Kerchunk has that switched off rather than left fighting for the radio's cable. And its step for the shack Pi's USB
+# Wi-Fi adapter (no dozing), run for real under sh against a made-up /sys and /etc.
 import os
 import re
 import subprocess
+import tempfile
 import unittest
 
 PI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi")
@@ -51,6 +53,65 @@ class TestInstaller(unittest.TestCase):
             for path in re.findall(r"ExecStart=\S+ (/opt/tropo-pi/\S+)", body):
                 self.assertIn(os.path.basename(path), self.here, unit)
             self.assertNotIn("tramper", body, unit)
+
+    def adapter_step(self, desktop, tools=("iw", "nmcli")):
+        """The installer's step for a USB Wi-Fi adapter, run under sh with its /sys and /etc in a folder of ours and
+        iw and nmcli as stand-ins: (how it ended, what those were asked, NetworkManager's file or None)"""
+        a = self.sh.index("# A USB Wi-Fi adapter on the shack Pi")
+        step = self.sh[a:self.sh.index("\n", self.sh.index("nmcli general reload conf", a)) + 1]
+        with tempfile.TemporaryDirectory() as w:
+            def radio(name, bus, wifi):
+                d = os.path.join(w, "sys/class/net", name)
+                os.makedirs(os.path.join(d, "device"))
+                os.makedirs(os.path.join(w, "sys/bus", bus), exist_ok=True)
+                os.symlink(os.path.join(w, "sys/bus", bus), os.path.join(d, "device", "subsystem"))
+                if wifi:
+                    os.mkdir(os.path.join(d, "phy80211"))
+            radio("wlan0", "sdio", True)            # the Pi's own
+            radio("wlan1", "usb", True)             # the adapter
+            radio("eth0", "platform", False)
+            radio("usb0", "usb", False)             # on USB, and no Wi-Fi: a phone's tether
+            os.makedirs(os.path.join(w, "sys/class/net/lo"))
+            os.mkdir(os.path.join(w, "bin"))
+            for tool in tools:
+                with open(os.path.join(w, "bin", tool), "w") as f:
+                    f.write('#!/bin/sh\necho "%s $*" >> "%s/calls"\n' % (tool, w))
+                os.chmod(os.path.join(w, "bin", tool), 0o755)
+            conf = os.path.join(w, "etc/NetworkManager/conf.d/tropo-wifi-adapter.conf")
+            if not desktop:                         # a kit that was a shack Pi once: the file is there
+                os.makedirs(os.path.dirname(conf))
+                open(conf, "w").close()
+            step = step.replace("/sys/class/net", w + "/sys/class/net").replace("/etc/NetworkManager",
+                                                                                w + "/etc/NetworkManager")
+            env = {"PATH": os.path.join(w, "bin") + ":/usr/bin:/bin", "DESKTOP": "1" if desktop else ""}
+            done = subprocess.run(["sh", "-eu", "-c", step], env=env, capture_output=True, text=True)
+            calls = []
+            if os.path.exists(os.path.join(w, "calls")):
+                with open(os.path.join(w, "calls")) as f:
+                    calls = f.read().splitlines()
+            wrote = None
+            if os.path.exists(conf):
+                with open(conf) as f:
+                    wrote = [line for line in f.read().splitlines() if not line.startswith("#")]
+            return done.returncode, calls, wrote
+
+    def test_a_usb_wifi_adapter_does_not_doze(self):
+        # NetworkManager's words for it (its manual: a section named connection-..., match-device, wifi.powersave 2
+        # is off): every Wi-Fi radio but the Pi's own, each time it joins a network. The one joined already is told
+        # by iw, which the installer installs
+        code, calls, wrote = self.adapter_step(True)
+        self.assertEqual(code, 0)
+        self.assertEqual(wrote, ["[connection-tropo-wifi-adapter]", "match-device=type:wifi,except:driver:brcmfmac",
+                                 "wifi.powersave=2"])
+        self.assertEqual(calls, ["iw dev wlan1 set power_save off", "nmcli general reload conf"])
+        self.assertRegex(self.sh, r"apt-get install -y (?:[^\n]*\\\n)*[^\n]*\biw\b")
+        # A Pi with no iw, or NetworkManager not answering: the installer goes on
+        code, calls, wrote = self.adapter_step(True, tools=())
+        self.assertEqual((code, calls, len(wrote)), (0, [], 3))
+
+    def test_not_on_the_kit(self):
+        code, calls, wrote = self.adapter_step(False)
+        self.assertEqual((code, calls, wrote), (0, ["nmcli general reload conf"], None))     # and the file taken away
 
     def test_a_pi_that_ran_kerchunk(self):
         # its units are stopped and switched off before ours start, its hotspot replaced, its files left alone

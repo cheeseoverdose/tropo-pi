@@ -1375,15 +1375,15 @@ _slow = {"at": 0.0, "v": None}
 
 
 def pi_slow():
-    """The Pi's addresses, whether its clock is set from the internet, its sound card, its Wi-Fi's name: a command
-    each, and they change seldom, so asked every 10 s rather than on each poll of the page (a Pi 3 has little to spare
-    while it sends)"""
+    """The Pi's addresses, whether its clock is set from the internet, its sound card, its Wi-Fi's name, what a USB
+    Wi-Fi adapter is joined to: a command each, and they change seldom, so asked every 10 s rather than on each poll
+    of the page (a Pi 3 has little to spare while it sends)"""
     now = time.monotonic()
     if _slow["v"] is None or now - _slow["at"] > 10:
         code, out = run("timedatectl", "show", "-p", "NTPSynchronized", "--value")
         _slow.update(at=now, v={"addresses": run("hostname", "-I")[1].split(), "clock_synced": out.strip() == "yes",
                                 "card": sound_card()[1], "wifi_name": hotspot_name(),
-                                "read_only": card_read_only()})
+                                "read_only": card_read_only(), "wifi_adapter_link": adapter_link()})
     return dict(_slow["v"])
 
 
@@ -1410,6 +1410,16 @@ WIFI = wifi_adapter.Watch(run)
 def shack_pi():
     """Whether this is the shack Pi (install.sh --desktop), as its updates know it"""
     return "--desktop" in pi_update.options()
+
+
+def adapter_link():
+    """What the shack Pi's USB Wi-Fi adapter is joined to, and how fast: the network, the band, the Wi-Fi generation,
+    the channel's width and the rate it last sent at (wifi_adapter.link). {} when it isn't on a network; None with
+    no adapter in, or when it can't be told"""
+    if WIFI.done != "both":
+        return None
+    usb = wifi_adapter.radios(WIFI.sys_net)[1]
+    return wifi_adapter.link(usb[0], run) if usb else None
 
 
 def hotspot_name():

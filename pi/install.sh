@@ -201,6 +201,29 @@ else
 	echo "adapter (see README.md)."
 fi
 
+# A USB Wi-Fi adapter on the shack Pi (the radio its home network goes to: wifi_adapter.py) doesn't doze. Linux lets a
+# Wi-Fi radio sleep between the router's beacons while little goes through it, which is what makes SSH, the panel and
+# Pi Connect drag, and this Pi is on the mains. NetworkManager turns that off each time such a radio joins a network:
+# every Wi-Fi radio but the Pi's own, whose driver is brcmfmac. One that is joined already is told now. (How fast the
+# adapter is otherwise, it and the router settle between them: nothing here picks a band or a rate)
+if [ -n "$DESKTOP" ]; then
+	echo "== A USB Wi-Fi adapter doesn't doze (Wi-Fi power saving off for it), so the Pi answers at once"
+	install -d /etc/NetworkManager/conf.d
+	printf '%s\n' "# Tropo Pi (install.sh): a USB Wi-Fi adapter doesn't doze, so the Pi answers at once. Every Wi-Fi" \
+		"# radio but the Pi's own (brcmfmac) has Wi-Fi power saving off whenever it joins a network" \
+		'[connection-tropo-wifi-adapter]' 'match-device=type:wifi,except:driver:brcmfmac' 'wifi.powersave=2' \
+		> /etc/NetworkManager/conf.d/tropo-wifi-adapter.conf
+	for d in /sys/class/net/*; do
+		[ -e "$d/phy80211" ] || continue
+		case "$(readlink -f "$d/device/subsystem" 2>/dev/null)" in
+		*/usb) iw dev "${d##*/}" set power_save off >/dev/null 2>&1 || true ;;
+		esac
+	done
+else
+	rm -f /etc/NetworkManager/conf.d/tropo-wifi-adapter.conf
+fi
+nmcli general reload conf >/dev/null 2>&1 || true
+
 if [ -n "$DESKTOP" ]; then
 	echo "== The desktop stays: started at boot and signed in, so Pi Connect can share it with no screen plugged in"
 	raspi-config nonint do_boot_behaviour B4 || systemctl set-default graphical.target
