@@ -51,7 +51,7 @@ const SquareReader = (() => {
   // where a cell stands for a big piece of ground. An estimate (kinds 6 and 11) and ships' sonar on a coarse grid (10) may be out by
   // a hundredth of the depth and more, and their noise makes a tangle of the lines: they may move by that much
   function even(h, k, level, step, zero) {
-    const n = S * S, lim = [0, 0, 0.2, 0.35, 0.6, 1, 2, 4, 8, 16, 32][level];
+    const n = S * S, lim = [0, 0, 0.2, 0.35, 0.6, 1, 2, 4, 8, 16, 32, 64][level];
     const a = new Float32Array(n), w = new Float32Array(n), b = new Float32Array(n), v = new Float32Array(n);
     for (let i = 0; i < n; i++) if (h[i] !== NONE) { a[i] = h[i]; w[i] = 1; }
     // five cells in a row added up, along each row or down each column
@@ -80,7 +80,9 @@ const SquareReader = (() => {
     const out = new Uint16Array(n);
     for (let i = 0; i < n; i++) {
       const d = h[i];
-      if (d === NONE) { out[i] = d; continue; }
+      // (the plain map's land and sea, kinds 251 and 252, have no lines on them, and their shore is where the two meet:
+      // they stay as they are, and so does land that is only a rough shape, from squares of 128 m on)
+      if (d === NONE || k[i] === 252 || k[i] === 251 || level > 6 && k[i] === 9) { out[i] = d; continue; }
       const deep = zero - d * step, rough = k[i] === 6 || k[i] === 10 || k[i] === 11 ? 0.5 + Math.max(0, deep) * 0.01 : k[i] === 254 ? 0.2 + Math.max(0, deep) * 0.008 : 0;
       const most = Math.max(rough, lim || Math.min(0.2, 0.1 + Math.max(0, deep - 30) * 0.0015));
       const t = near ? k[i] === 254 ? Math.min(1, Math.max(0, (deep - 100) / 200)) : 0 : 1;
@@ -99,7 +101,7 @@ const SquareReader = (() => {
     for (let y = 0; y < S; y++) {
       const n = y ? -S : 0, s = y < S - 1 ? S : 0;
       for (let x = 0, i = y * S; x < S; x++, i++) {
-        out[4 * i + 3] = k[i] >= 16 && k[i] < 254 ? k[i] - 16 : 0;
+        out[4 * i + 3] = k[i] >= 16 && k[i] < 251 ? k[i] - 16 : 0;
         const c = h[i];
         if (c === NONE) continue;
         const w = x ? -1 : 0, e = x < S - 1 ? 1 : 0, at = j => h[j] === NONE ? c : h[j];
@@ -119,7 +121,8 @@ const SquareReader = (() => {
 
   // For each sixteenth of a square: its lowest and highest, whether it has holes, and how far (in heights) a mesh of 64,
   // 32, 16 and 8 to a side strays from it, so that each is drawn with no more triangles than it shows (view.js)
-  function parts(h, v) {
+  // (plain: which have any of the plain map's cells, and so go with those that have holes: view.js)
+  function parts(h, v, k) {
     const mm = new Uint16Array(32), holes = new Uint8Array(16), off = new Float32Array(64), side = CELLS / 4;
     for (let q = 0; q < 16; q++) {
       const x0 = EDGE + (q & 3) * side, y0 = EDGE + (q >> 2) * side;
@@ -127,7 +130,8 @@ const SquareReader = (() => {
       for (let y = y0; y <= y0 + side; y++) {
         for (let i = y * S + x0, e = i + side; i <= e; i++) {
           const d = h[i];
-          if (d === NONE) { holes[q] = 1; continue; }
+          if (d === NONE || k[i] === 252 || k[i] === 251) holes[q] = 1;
+          if (d === NONE) continue;
           if (d < lo) lo = d;
           if (d > hi) hi = d;
         }
@@ -183,7 +187,7 @@ const SquareReader = (() => {
       }
     }
     const v = even(h, k, level, step, zero);
-    return { h, k, even: v, lean: leans(h, k, level, step), ...parts(h, v) };
+    return { h, k, even: v, lean: leans(h, k, level, step), ...parts(h, v, k) };
   }
   return { bytes, heights };
 })();

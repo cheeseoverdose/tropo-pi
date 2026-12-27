@@ -216,7 +216,7 @@ class View {
     // the four sides of the picture and the plane right before the eye
     const planes = [[0, 1], [0, -1], [1, 1], [1, -1], [2, 1]].map(([b, s]) =>
       [0, 1, 2, 3].map(i => m[i * 4 + 3] + s * m[i * 4 + b]));
-    const out = (x0, y0, z0, x1, y1, z1) => {
+    const out = this.outside = (x0, y0, z0, x1, y1, z1) => { // (thinLines asks it too)
       for (const [a, b, c, d] of planes) {
         if (a * (a > 0 ? x1 : x0) + b * (b > 0 ? y1 : y0) + c * (c > 0 ? z1 : z0) + d < 0) return true;
       }
@@ -287,6 +287,9 @@ class View {
     gl.uniform1f(u.uLw, this.dpr * PAL.bold);
     gl.uniform1f(u.uRealGain, PAL.real);
     gl.uniform3fv(u.uSky, c(PAL.sky));
+    // (the plain map's sea: the colour that the deepest tint has where the sea floor lies flat, light and glow and all)
+    const deep = this.show.tint === false ? PAL.plain : PAL.tints[7], glow = this.show.lit === false ? 0 : PAL.glow * 0.075;
+    gl.uniform3fv(u.uBlank, c(deep.map((q, i) => q + PAL.ink[i] * [0.55, 0.85, 1][i] * glow)));
     gl.uniform3fv(u.uRing, c(PAL.ring));
     gl.uniform3fv(u.uLandLit, PAL.landlit);
     gl.uniform3fv(u.uLake, PAL.lake.flatMap(c));
@@ -378,8 +381,69 @@ class View {
     gl.bindVertexArray(null);
     this.land.tidy();
   }
+  // Long lines on the ground as thinLines has them, h metres up, from the map's own: [[x, y], ...] on the survey's grid,
+  // going on from the last place to the first, or not where a 0 comes before them. Close in they are whole, and simpler
+  // from farther off, where one too small to be seen is left out. Each is in parts of up to 128 pieces with the box they
+  // lie in ([the first piece, how many, west, south, east, north]), so that only what is in view is drawn
+  static coast(list, h, how) {
+    const rings = list.map(l => (l[0] === 0 ? l.slice(1) : [...l, l[0]]).map(([x, y]) => [x - SCENE.cx, y - SCENE.cy]));
+    // from how far off, up to how far, and how far it may stray, all in metres
+    const sets = [[0, 90000, 0], [90000, 300000, 110], [300000, 600000, 380], [600000, 1e9, 800]];
+    // which of a run of places say how it goes, to within so much: the farthest out from the straight way, then the same
+    // for the two halves
+    const simple = (p, off) => {
+      const n = p.length, keep = new Uint8Array(n), todo = [[0, n - 1]];
+      keep[0] = keep[n - 1] = 1;
+      while (todo.length) {
+        const [a, b] = todo.pop(), [ax, ay] = p[a], dx = p[b][0] - ax, dy = p[b][1] - ay, l2 = dx * dx + dy * dy;
+        let most = off * off, at = 0;
+        for (let i = a + 1; i < b; i++) {
+          const ux = p[i][0] - ax, uy = p[i][1] - ay, t = l2 ? Math.max(0, Math.min(1, (ux * dx + uy * dy) / l2)) : 0;
+          const e = (ux - t * dx) ** 2 + (uy - t * dy) ** 2;
+          if (e > most) { most = e; at = i; }
+        }
+        if (at) { keep[at] = 1; todo.push([a, at], [at, b]); }
+      }
+      return p.filter((_, i) => keep[i]);
+    };
+    const box = p => p.reduce((b, [x, y]) => [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)],
+      [Infinity, Infinity, -Infinity, -Infinity]);
+    return sets.map(([from, upto, off]) => {
+      const lines = [];
+      let n = 0;
+      for (const r of rings) {
+        if (r.length < 2) continue;
+        let l = r;
+        if (off) {
+          const b = box(r), m = r.length >> 1;
+          if (Math.max(b[2] - b[0], b[3] - b[1]) < 3 * off) continue;
+          // (its two halves on their own: from a place round to the same one again there is no straight way)
+          l = [...simple(r.slice(0, m + 1), off), ...simple(r.slice(m), off).slice(1)];
+        }
+        lines.push(l);
+        n += l.length - 1;
+      }
+      const data = new Float32Array(6 * n), parts = [];
+      let k = 0;
+      for (const l of lines) {
+        for (let i = 1; i < l.length; i++, k++) {
+          let q = parts[parts.length - 1];
+          if (!q || i === 1 && q[1] > 32 || q[1] >= 128) parts.push(q = [k, 0, Infinity, Infinity, -Infinity, -Infinity]);
+          q[1]++;
+          for (const [x, y] of [l[i - 1], l[i]]) {
+            q[2] = Math.min(q[2], x);
+            q[3] = Math.min(q[3], y);
+            q[4] = Math.max(q[4], x);
+            q[5] = Math.max(q[5], y);
+          }
+          data.set([...l[i - 1], h, ...l[i], h], 6 * k);
+        }
+      }
+      return { data, parts, from, upto, ...how };
+    });
+  }
   // Lines on the ground: {data: x, y, z of each end of each piece, colour, width in points, near: how far to bring them
-  // forward, upto: how far off they still show, shown()}
+  // forward, from, upto: from how far off and up to how far they show, shown(), parts: (coast)}
   thinLines() {
     const gl = this.gl, u = this.thin.u;
     gl.useProgram(this.thin.p);
@@ -390,7 +454,7 @@ class View {
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     for (const l of this.lines) {
-      if (!l.data || !l.data.length || this.cam.dist > l.upto || !l.shown()) continue;
+      if (!l.data || !l.data.length || this.cam.dist > l.upto || this.cam.dist <= (l.from || 0) || !l.shown()) continue;
       if (!l.vao) {
         l.vao = gl.createVertexArray();
         l.buf = gl.createBuffer();
@@ -413,7 +477,24 @@ class View {
       const wide = l.width * this.dpr / 2 * Math.min(1, 9000 / this.cam.dist + 0.35);
       gl.uniform3f(u.uHow, wide, this.stretch, l.near);
       gl.uniform4fv(u.uC, l.colour);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, l.data.length / 6);
+      if (!l.parts) { gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, l.data.length / 6); continue; }
+      // the parts that may be in view, those one after the other in one go
+      const z = l.data[2] * this.stretch;
+      let at = -1, n = 0;
+      const go = () => {
+        if (n) {
+          for (const i of [1, 2]) gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, at * 24 + (i - 1) * 12);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+        }
+        n = 0;
+      };
+      gl.bindBuffer(gl.ARRAY_BUFFER, l.buf);
+      for (const [first, many, w, s, e, no] of l.parts) {
+        if (this.outside(w, s, z, e, no, z)) { go(); continue; }
+        if (!n) at = first;
+        n += many;
+      }
+      go();
     }
     gl.bindVertexArray(null);
   }

@@ -97,6 +97,7 @@ uniform float uDpr, uFar, uDim, uPx, uReal, uFine, uFaint, uLw, uRealGain; unifo
 uniform vec3 uSky, uRing, uLandLit, uLake[2];
 uniform vec4 uShow;                     // lines, the reserve, fine lines, the scene's own edge
 uniform vec4 uMe, uPick;                // a ring on the ground: x, y, its radius (m), on
+uniform vec3 uBlank;                    // the sea whose depth isn't known, one colour
 uniform vec2 uR[7]; uniform vec3 uTint[8]; uniform float uEdge[7]; uniform vec3 uInk, uLand, uClosed;
 #define KIND(x,y) texelFetch(uK, ivec2(vT + 0.5) + ivec2(x, y), 0).r
 #define BUSH(x,y) texture(uL, uv + vec2(x, y) / ${SIDE}.0).a
@@ -139,40 +140,50 @@ float height(ivec2 i, vec2 f, vec4 c) {
     dot(bx, vec4(val(AT(-1,1), c.z), c.z, c.w, val(AT(2,1), c.w))),
     dot(bx, vec4(val(AT(-1,2), c.z), val(AT(0,2), c.z), val(AT(1,2), c.w), val(AT(2,2), c.w)))));
 }
-// An estimate's lines (a coarse grid, run in between old soundings): paler than a survey's, and far fewer. So are those of ships' sonar that is known
-// every 100 m or so, but no paler; and any survey's, seen from so far off that they would run together. One sort shows only where
-// it has room, 13 points of the screen to the next line, and is gone by 7; from far off the close-set sorts are gone however flat it is. How steep
-// it is for that is the slope over twenty cells, or most of the mean of three some four cells round where that is more (rough ground, small tops): the
-// lines come and go by the region then, and not from dot to dot
-float sparse(float h, float w) {
+// The depth lines at a height: how strongly to ink this dot, w metres of height across and "far" metres off.
+// How many there are goes by how big a stretch of sea is in the picture. Each sort is there up to one distance and gone by
+// another: every metre close in, then every 5, 10 and 50, and from 40 km or so only every 250. Of the whole bay there are
+// none, but for the shore's: its colours and its shape say enough. (With the seabed's surface switched off the lines are all
+// there is of it, so every 50 m stays for half as far again and every 250 for three times as far.) In deep water the close-set sorts go sooner, as on a chart.
+// A big screen has room for more, so it keeps each a little longer. And a sort shows only where it has room, 13 points of the
+// screen to the next line, and is gone by 7 (18 and 10 in deep water). How steep it is for that is the slope over twenty
+// cells, or most of the mean of three some four cells round where that is more (rough ground, small tops), so the lines
+// come and go by the region and not from dot to dot.
+// An estimate's (a coarse grid, run in between old soundings) are paler than a survey's; so are ships' sonar's every 100 m
+float upto(float off, float full, float gone) { return 1.0 - smoothstep(full, gone, off); }
+float lines(float h, float w, float guess, float coarse, float far) {
+  float off = far / clamp(sqrt(0.00175 / (uPx * uDpr)), 0.9, 1.6);
+  float main_ = uPart == 2 ? off * 0.35 : off, half_ = uPart == 2 ? off * 0.65 : off;   // (2: the lines alone)
+  if (main_ > 68000.0) return 0.0;
   float t = 0.0, wide = max(length(dFdx(vP.xy)), length(dFdy(vP.xy))) * uDpr;           // metres to a point
+  float est = coarse > 0.0 ? 1.0 : 0.0, deep = smoothstep(60.0, 120.0, -h), deeper = smoothstep(220.0, 420.0, -h);
+  float near = 1.0 - smoothstep(1200.0, 2400.0, off);
+  float m1 = line(h, 1.0, w, 0.45 * uLw) * uShow.z * 0.50 * (1.0 - est) * upto(off, mix(2400.0, 1200.0, deep), mix(4600.0, 2400.0, deep));
+  float m5 = line(h, 5.0, w, mix(0.52, 0.45, est) * uLw) * mix(0.78, 0.42, est) * upto(off, mix(3600.0, 2400.0, deep), mix(7000.0, 4600.0, deep));
+  float m10 = line(h, 10.0, w, mix(0.62, 0.52, est) * uLw) * mix(1.0, 0.58, est) * upto(off, mix(15000.0, 6500.0, deep), mix(30000.0, 13000.0, deep));
+  float m50 = line(h, 50.0, w, mix(0.95, 0.62, est) * uLw) * mix(1.0, 0.70, est) * upto(half_, mix(26000.0, 14000.0, deeper), mix(46000.0, 28000.0, deeper));
+  float m250 = line(h, 250.0, w, mix(1.00, 0.75, est) * uLw) * mix(1.0, 0.82, est) * upto(main_, 34000.0, 64000.0);
+  float m1000 = line(h, 1000.0, w, 0.90 * uLw) * 0.90 * upto(main_, 38000.0, 68000.0);
+  if (max(max(max(m1, m5), max(m10, m50)), max(m250, m1000)) <= 0.0) return 0.0;        // none here: most of the picture
   for (int k = 0; k < 3; k++) {
     vec2 o = k == 0 ? vec2(3.5, 1.5) : k == 1 ? vec2(-3.0, 2.0) : vec2(-0.5, -3.5);
-    vec2 l = (texture(uL, (vT + 0.5 + o) / ${SIDE}.0).rg * 255.0 - 128.0) / 127.0;
+    vec2 l = (textureLod(uL, (vT + 0.5 + o) / ${SIDE}.0, 0.0).rg * 255.0 - 128.0) / 127.0;
     t += length(l / (1.02 - abs(l)));
   }
   ivec2 p = ivec2(vT + 0.5), a = clamp(p - 10, 0, ${SIDE - 1}), b = clamp(p + 10, 0, ${SIDE - 1});
   uvec4 q = uvec4(texelFetch(uH, ivec2(a.x, p.y), 0).r, texelFetch(uH, ivec2(b.x, p.y), 0).r, texelFetch(uH, ivec2(p.x, a.y), 0).r, texelFetch(uH, ivec2(p.x, b.y), 0).r);
   float slope = any(equal(q, uvec4(65535u))) ? 0.0 : length(vec2(float(q.y) - float(q.x), float(q.w) - float(q.z)) / vec2(b - a)) * uZ.x / uAt.z;
-  float s = max(slope, 0.18 * t) * wide;             // metres of height to a point
-  float m5 = line(h, 5.0, w, 0.45 * uLw) * smoothstep(5.0 / 7.0, 5.0 / 13.0, s) * smoothstep(17.0, 10.0, wide) * 0.42;
-  float m10 = line(h, 10.0, w, 0.52 * uLw) * smoothstep(10.0 / 7.0, 10.0 / 13.0, s) * smoothstep(48.0, 28.0, wide) * 0.58;
-  float m50 = line(h, 50.0, w, 0.62 * uLw) * smoothstep(50.0 / 7.0, 50.0 / 13.0, s) * smoothstep(260.0, 150.0, wide) * 0.70;
-  float m250 = line(h, 250.0, w, 0.75 * uLw) * smoothstep(250.0 / 7.0, 250.0 / 13.0, s) * 0.82;
-  float m1000 = line(h, 1000.0, w, 0.90 * uLw) * smoothstep(1000.0 / 7.0, 1000.0 / 13.0, s) * 0.90;
-  return max(max(max(m5, m10), max(m50, m250)), m1000);
-}
-// the lines at a height: how strongly to ink this dot, w metres of height across
-float lines(float h, float w, float guess, float coarse) {
-  float few = coarse > 0.0 ? 1.0 : smoothstep(90.0, 220.0, max(length(dFdx(vP.xy)), length(dFdy(vP.xy))) * uDpr), a = few > 0.0 ? sparse(h, w) * (coarse > 0.75 ? 1.0 : 1.2) : 0.0;
-  if (few >= 1.0) return a;
-  float broken = guess > 0.5 ? step(0.45, fract((vP.x + vP.y * 0.6) / 9.0)) : 1.0;
-  float m1 = line(h, 1.0, w, 0.45 * uLw) * smoothstep(0.17, 0.085, w) * uShow.z * 0.50;
-  float m5 = line(h, 5.0, w, 0.52 * uLw) * smoothstep(0.95, 0.5, w) * 0.78;
-  float m10 = line(h, 10.0, w, 0.62 * uLw) * smoothstep(2.9, 1.5, w);
-  float m50 = line(h, 50.0, w, 0.95 * uLw) * smoothstep(17.0, 9.0, w);
-  float m250 = line(h, 250.0, w, 1.05 * uLw) * smoothstep(85.0, 45.0, w);       // the deep water, from far off
-  return mix(max(max(max(m1, m5), max(m10, m50)), m250) * broken, a, few);
+  float s = max(slope, 0.18 * t) * wide;               // metres of height to a point
+#define ROOM(every) smoothstep(every / mix(7.0, 10.0, deep), every / mix(13.0, 18.0, deep), s)
+  float own = near * (1.0 - est);                      // close in a survey's fine lines go by the ground right here
+  m1 *= mix(ROOM(1.0), smoothstep(0.17, 0.085, w), near);
+  m5 *= mix(ROOM(5.0), smoothstep(0.95, 0.5, w), own);
+  m10 *= mix(ROOM(10.0), smoothstep(2.9, 1.5, w), own);
+  m50 *= ROOM(50.0);
+  m250 *= ROOM(250.0);
+  m1000 *= ROOM(1000.0);
+  float broken = guess > 0.5 ? step(0.45, fract((vP.x + vP.y * 0.6) / 9.0)) : 1.0, pale = coarse > 0.0 && coarse < 0.75 ? 1.2 : 1.0;
+  return max(max(max(m1, m5), max(m10, m50)), max(m250, m1000)) * broken * pale * mix(1.0, 0.75, smoothstep(12000.0, 40000.0, off) * (1.0 - est));
 }
 // the marine reserve: how red this dot is, for its edge (y) and for the bars across it (x)
 vec2 closed(float clean) {
@@ -200,6 +211,15 @@ void main() {
   float h = height(i, f, vec4(n)) * uZ.x - uZ.y, w = max(fwidth(h), 1e-4);
   bool sea = h < ${HIGH_WATER.toFixed(2)};
   uint kind = KIND(0,0);
+#ifdef HOLES
+  // the plain map round the surveys: its sea has one colour and no lines, and so has what is between it and the land; its
+  // land is coloured as rough land is
+#define CELL(x,y) texelFetch(uK, i + ivec2(x, y), 0).r
+  bool blank = sea && any(equal(uvec4(CELL(0,0), CELL(1,0), CELL(0,1), CELL(1,1)), uvec4(252u)));
+  if (kind == 251u || kind == 252u) kind = 9u;
+#else
+  const bool blank = false;
+#endif
   float far = distance(uEye, vP), fog = far / uFar, dim = far / uDim;
   fog = max(1.0 - exp(-fog * fog), min(0.35, 1.0 - exp(-dim * dim)));
   float wide = max(length(dFdx(vP.xy)), length(dFdy(vP.xy))), graze = wide / (far * uPx);       // wide: metres to a dot
@@ -218,7 +238,7 @@ void main() {
     float a = 0.0;
     vec3 c = uInk;
     if (sea && kind != 8u) {
-      if (uShow.x > 0.5) a = clean * lines(h, w, guess, coarse);
+      if (uShow.x > 0.5 && !blank) a = clean * lines(h, w, guess, coarse, far);
       if (uShow.y > 0.5) {
         vec2 q = closed(clean);
         float r = max(q.x, q.y);
@@ -244,6 +264,8 @@ void main() {
     c = uReal < 0.5 ? uLake[1] : kind == 8u ? uLake[0] : vec3(0.73, 0.83, 0.78) * uRealGain;
     float e = KIND(2,0) != kind || KIND(-2,0) != kind || KIND(0,2) != kind || KIND(0,-2) != kind ? 1.0 : 0.0;
     if (uReal < 0.5) c = mix(c, uInk * 0.7, e);
+  } else if (blank) {
+    c = uBlank;
   } else if (sea) {
     float d = -h;
     c = uTint[0];
@@ -252,7 +274,7 @@ void main() {
     // faint on the flat and stronger on what faces the light (uLit.w: 0 with the shading off, when the tints are flat)
     c = c * clamp(1.0 + uLit.x * (min(lit, 1.7) - 1.0), uLit.y, uLit.z) + uLit.w * uInk * vec3(0.55, 0.85, 1.0) * (0.075 * lit * lit +
       0.085 * crest * smoothstep(0.0, 0.8, abs(crest)) + 0.07 * smoothstep(0.12, 0.75, steep) * lit);
-    if (uShow.x > 0.5) c = mix(c, uInk, clean * lines(h, w, guess, coarse) * (0.62 + 0.38 * min(lit, 1.2)));
+    if (uShow.x > 0.5) c = mix(c, uInk, clean * lines(h, w, guess, coarse, far) * (0.62 + 0.38 * min(lit, 1.2)));
     if (guess > 0.5) c = mix(c, uHatch.rgb, uHatch.a * step(0.5, fract((vP.x - vP.y) / 6.0)));
   } else if (uReal > 0.5 && kind == 9u) {
     // land known only as a rough shape: bush, darker the higher it is, and bare rock where it is steep
@@ -347,7 +369,7 @@ out float vA;
 void main() {
   vec4 p = uM * vec4(a.xy, a.z * uHow.y, 1.0), q = uM * vec4(b.xy, b.z * uHow.y, 1.0);
   float far = distance(uEye.xyz, k.x < 0.5 ? vec3(a.xy, a.z * uHow.y) : vec3(b.xy, b.z * uHow.y)) / uEye.w;
-  vA = exp(-far * far);                 // a line goes with the ground it lies on
+  vA = exp(-far * far) * smoothstep(1.4, 0.9, far);     // a line goes with the ground it lies on, and a little sooner
   const float near = 0.5;
   if (p.w < near && q.w < near) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   if (p.w < near) p = mix(p, q, (near - p.w) / (q.w - p.w));

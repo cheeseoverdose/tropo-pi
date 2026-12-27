@@ -13,20 +13,29 @@ let LEVELS = 6; // how many sizes of cell there are: 1 m to 32 m, unless the map
 // A height is n * STEP - OFFSET, by level; but a square that goes deeper or higher than its level's numbers reach counts as the 32 m
 // ones do (Terrain.index), as the sea does by White Island
 let STEP = [0.01, 0.01, 0.01, 0.02, 0.02, 0.02], OFFSET = [299, 299, 299, 600, 600, 600];
+// How far in from the map's corner, east and north, the place is that its squares' names count from: it grew to the west
+// and the south once, and nothing it had changed its name for that. So a name can have numbers under nought in it
+let FROM_ = 0;
+const nameShift = l => Math.floor(FROM_ / (CELLS << l));
 // A map of more than Mayor Island's own 16 km says where it lies, how big it is and how its coarser squares count their
 // heights (about.json: world), before anything is made. top: its highest ground; open: it has sea nobody has sounded, and
 // land that is only a rough shape, round what was surveyed
 function setWorld(w) {
   if (!w) return;
   Object.assign(SCENE, { x: w.x, y: w.y, side: w.side, cx: w.cx, cy: w.cy, top: w.top || 360, open: true });
+  FROM_ = w.from || 0;
   LEVELS = w.levels;
   STEP = w.step;
   OFFSET = w.offset;
 }
-const KIND = { SHIP: 1, LASER: 2, LAND: 3, CLOSED: 4, GUESS: 5, GRID: 6, ISLET: 7, LAKE: 8, ROUGH: 9, SWATH: 10, OCEAN: 11, LANE: 254 };
+const KIND = { SHIP: 1, LASER: 2, LAND: 3, CLOSED: 4, GUESS: 5, GRID: 6, ISLET: 7, LAKE: 8, ROUGH: 9, SWATH: 10, OCEAN: 11,
+  BARE: 251, BLANK: 252, LANE: 254 };
 // What a cell is, whatever covers it: White Island has kinds of its own for bare ash (12), the crater's floor (13), pale ground (14) and the crater's lake (15)
 // ... and ship sonar with a depth every 20 m is a kind of its own (254, LANE), past the highest bush
-const plainKind = k => k === KIND.LANE ? k : k === 15 ? KIND.LAKE : k >= 12 ? KIND.LAND : k;
+// ... and round it all is a plain map of the North Island, to stand in until there is better: land whose height isn't
+// known (251, BARE) and sea whose depth isn't (252, BLANK). What they have for a height is for the picture alone
+const unknown = k => k === KIND.BARE || k === KIND.BLANK;
+const plainKind = k => k === KIND.LANE || unknown(k) ? k : k === 15 ? KIND.LAKE : k >= 12 ? KIND.LAND : k;
 const inMetres = k => k === KIND.SWATH || k === KIND.LANE; // ships' sonar that is good to a metre or two: told in whole metres
 const estimated = k => k === KIND.GRID || k === KIND.OCEAN; // run in between old soundings, not a survey: told in whole metres, its lines broken
 
@@ -79,8 +88,9 @@ class Terrain {
     this.onChange = onChange;
     this.reader = new Reader();
     this.tiles = [];
-    // each level's squares by row and column, for looking a height up fast
-    this.grid = STEP.map((_, l) => new Array((SCENE.side / (CELLS << l)) ** 2).fill(null));
+    // each level's squares by row and column, for looking a height up fast: {i, j: the first column and row there is,
+    // w, h: how many, t: the squares}
+    this.grid = STEP.map(() => ({ i: 0, j: 0, w: 0, h: 0, t: [] }));
     this.queue = new Map();
     this.going = 0;
     this.frame = 0;
@@ -96,19 +106,31 @@ class Terrain {
   }
   // rows: [level, column, row from the south, lowest, highest]
   index(rows) {
-    for (const [l, i, j, lo, hi] of rows) {
-      const cell = 1 << l, side = CELLS * cell, key = l + "_" + i + "_" + j;
+    this.grid.forEach((g, l) => {
+      const q = rows.filter(r => r[0] === l), most = k => q.reduce((a, r) => Math.max(a, r[k]), -Infinity);
+      const least = k => q.reduce((a, r) => Math.min(a, r[k]), Infinity);
+      if (!q.length) return;
+      g.i = least(1) + nameShift(l);
+      g.j = least(2) + nameShift(l);
+      g.w = most(1) - least(1) + 1;
+      g.h = most(2) - least(2) + 1;
+      g.t = new Array(g.w * g.h).fill(null);
+    });
+    for (const [l, ni, nj, lo, hi] of rows) {
+      const cell = 1 << l, side = CELLS * cell, key = l + "_" + ni + "_" + nj; // (its name)
+      const i = ni + nameShift(l), j = nj + nameShift(l); // ... and where it is
       const x = SCENE.x + i * side, y = SCENE.y + j * side;
       const own = lo >= -OFFSET[l] && hi <= 65534 * STEP[l] - OFFSET[l] ? l : 5, step = STEP[own], zero = OFFSET[own];
-      const t = { key, l, i, j, cell, side, x, y, lo, hi, step, zero, h: null, k: null, used: 0, wide: SCENE.side / side };
+      const t = { key, l, i, j, cell, side, x, y, lo, hi, step, zero, h: null, k: null, used: 0 };
       this.tiles.push(t);
-      this.grid[l][j * t.wide + i] = t;
+      const g = this.grid[l];
+      g.t[(j - g.j) * g.w + i - g.i] = t;
     }
     this.size = this.tiles.length;
   }
   tile(l, i, j) {
-    const n = SCENE.side / (CELLS << l);
-    return i >= 0 && j >= 0 && i < n && j < n ? this.grid[l][j * n + i] : null;
+    const g = this.grid[l], a = i - g.i, b = j - g.j;
+    return a >= 0 && b >= 0 && a < g.w && b < g.h ? g.t[b * g.w + a] : null;
   }
   // The square of a level that a place is on, if there is one
   under(l, x, y) {
@@ -221,7 +243,7 @@ class Terrain {
     return null;
   }
   // On land the kind has the height of the bush in it as well: 16, and a fifth of a metre a step
-  kindOf(k) { return { kind: plainKind(k), bush: k >= 16 && k !== KIND.LANE ? (k - 16) * 0.2 : 0 }; }
+  kindOf(k) { return { kind: plainKind(k), bush: k >= 16 && k < KIND.BARE ? (k - 16) * 0.2 : 0 }; }
   // The same once the finest square there is has come
   async sure(x, y) {
     for (let l = 0; l < LEVELS; l++) {

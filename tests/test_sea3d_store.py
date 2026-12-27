@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import sea3d_store as store  # noqa: E402
 
 FILES = {"about.json": b'{"title": "An island", "place": "A bay"}', "names.json": b"[]", "tiles.json": b"[[5,0,0,-9,9]]",
-         "t/5_0_0.png": b"\x89PNG the whole of it", "t/0_12_3.png": os.urandom(70000)}
+         "t/5_0_0.png": b"\x89PNG the whole of it", "t/0_12_3.png": os.urandom(70000), "t/2_-3_-1.png": b"\x89PNG west of it"}
 
 
 def archive(files, commit, folder="an-island", extra=()):
@@ -292,16 +292,18 @@ class TestList(Case):
             self.assertIn(n + ".json", m["files"])
         # the one square that is all of it, Mayor Island's own 32 m square where it lies in the bigger map, a 2 m
         # square of the Coromandel survey, whose column has three digits, and one on White Island; one off Motiti, and one of the
-        # shipping lane's at 16 m
-        for n in ("t/10_0_0.png", "t/5_9_6.png", "t/1_135_125.png", "t/1_231_78.png", "t/1_165_66.png", "t/4_19_15.png"):
+        # shipping lane's at 16 m; and two of the plain map's, Taranaki's and Wellington's
+        for n in ("t/11_0_0.png", "t/5_9_6.png", "t/1_135_125.png", "t/1_231_78.png", "t/1_165_66.png", "t/4_19_15.png", "t/7_-1_-2.png",
+                  "t/7_0_-6.png"):
             self.assertIn(n, m["files"])
         self.assertLess(m["bytes"], store.MAP_MAX)
 
     def test_names_of_a_bigger_map(self):
-        """Squares of eleven levels, with columns and rows up to three digits; nothing else"""
-        for n in ("t/9_0_0.png", "t/10_0_0.png", "t/0_511_511.png", "t/1_135_139.png", "about.json"):
+        """Squares of twelve levels, with columns and rows up to three digits, west and south of where the map began under
+        nought; nothing else"""
+        for n in ("t/9_0_0.png", "t/11_0_0.png", "t/0_511_511.png", "t/1_135_139.png", "t/7_-5_-3.png", "t/10_0_-1.png", "about.json"):
             self.assertTrue(store.NAME.match(n), n)
-        for n in ("t/100_0_0.png", "t/1_1350_1.png", "t/1_-1_1.png", "t/a_1_1.png", "t/1_1_1.jpg", "u/1_1_1.png", "About.json"):
+        for n in ("t/100_0_0.png", "t/1_1350_1.png", "t/1_--1_1.png", "t/-1_1_1.png", "t/1_-_1.png", "t/1_1-1.png", "t/a_1_1.png", "t/1_1_1.jpg", "u/1_1_1.png", "About.json"):
             self.assertFalse(store.NAME.match(n), n)
 
 

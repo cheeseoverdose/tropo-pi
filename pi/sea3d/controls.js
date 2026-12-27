@@ -69,12 +69,13 @@ class Controls {
     c.y += a[1] - p[1];
     this.keep();
   }
-  // The middle of the view stays over the survey: there is only black beyond it. (A big map's edge is a square, as far each way as a ring's radius)
+  // The middle of the view stays over the map: there is only black beyond it. (A big map's edge is an oblong, r metres to
+  // the east and the west and ry to the north and the south)
   keep() {
     const c = this.v.cam, e = this.edge, dx = c.x - e.x, dy = c.y - e.y, r = Math.hypot(dx, dy);
     if (e.square) {
       c.x = e.x + Math.max(-e.r, Math.min(e.r, dx));
-      c.y = e.y + Math.max(-e.r, Math.min(e.r, dy));
+      c.y = e.y + Math.max(-(e.ry || e.r), Math.min(e.ry || e.r, dy));
       return;
     }
     if (r > e.r) {

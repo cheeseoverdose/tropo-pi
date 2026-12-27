@@ -23,8 +23,9 @@ the shack does it all beside your station's other programs: see
   T-Deck go over the same map, once they're loaded from the T-Deck's card.
   And the sea floor in 3D from Coromandel to White Island (Mayor Island, the
   Aldermen, the Tauranga coast, off Coromandel Harbour, and an estimate of
-  the sea between them), on a page of its own, with you on the
-  water and how far down the bottom is with the tide now.
+  the sea between them), on a page of its own, with a plain map of the rest
+  of the North Island round it, you on the water, and how far down the bottom
+  is with the tide now.
 - **Weather:** the Kestrel DROP read over Bluetooth and sent to the radio
   through an ordinary, **uncut** programming cable. The radio shows it on
   Home and in Tools > Weather and, if you choose, sends it in your APRS
@@ -754,8 +755,9 @@ copies them to the radio or the T-Deck, whose own waypoints are separate.
 ### The 3D sea floor
 
 Under the GPS page's map, **3D sea floor** opens a page of its own (it is also
-at the bottom of the map's layer list). It is one map, from the Hauraki Gulf to
-White Island and well out to sea. These parts of it are surveyed:
+at the bottom of the map's layer list). It is one map of the North Island. What
+it is for lies from the Hauraki Gulf to White Island and well out to sea, and
+these parts of that are surveyed:
 
 - **Mayor Island (Tūhua)** and the sea floor round it, out to where LINZ's 2012
   ship survey ends: a depth every 2 m, and the island itself by laser.
@@ -789,8 +791,15 @@ White Island and well out to sea. These parts of it are surveyed:
 - **North-east of the Mercury Islands:** LINZ's Auckland Explosives Dumping
   Ground survey of 2008, 60 to 1413 m deep, at 32 m here.
 
-Round them the land is a rough shape only, with the coast and the towns, so you
-can see where you are. **The sea between the surveys is an estimate**, from
+**The rest of the North Island is a plain map**, to stand in until there is
+something better: LINZ's 1:50,000 coast, to within 40 m, the lakes of 1 km² and
+more, the lie of the land from its height model (a height every 160 m; the far
+north's is rougher), and one colour for the sea. The top of the South Island is
+there too, flat. A tap on that sea says where it is and nothing else, and on the
+land about how high it is. A better survey of any part of it can go in on top.
+
+Round the surveys the land is a rough shape only, with the coast and the towns, so
+you can see where you are. **The sea between the surveys is an estimate**, from
 NIWA's Bay of Plenty and Hauraki Gulf grids (a depth every 25 m and 20 m, made
 from older soundings): its depth lines are fewer and paler, and its cards say
 "About" and "an estimate, not a survey". Where the surveys of 2012, 2020 and 2024
@@ -799,6 +808,10 @@ worst 59 m out: it misses rocks and pinnacles nobody sounded. With the radio's
 GPS over it, your card warns that the depth under you is an estimate. **Go to**
 and **Wrecks**, at the top of **Layers**, fly to each place and each wreck, and
 the button that shows the whole view comes back to the one picked.
+
+How many depth lines there are goes by how far off you look: every metre close in,
+then every 5, 10 and 50, and none over a view of the whole bay or the island. With
+the seabed's colours and shading off, the main ones stay a good way further out.
 
 **Further out**, north-east of the Mercury Islands and east of Great Barrier,
 neither grid has depths. There the map has what research ships' sonar has seen
@@ -834,7 +847,7 @@ reserve is drawn: check DOC's and the regional council's maps before you fish.
 Nor has the Coromandel coast a tide of its own: it is Tauranga's everywhere,
 which is an hour and more out off Coromandel Harbour.
 
-The map is 273 MB, so it doesn't come with an update of the Pi: the Pi fetches
+The map is 278 MB, so it doesn't come with an update of the Pi: the Pi fetches
 it by itself the first time it has the internet after one (Ethernet at home),
 and keeps it. After that the page needs no internet. Until then it says how far
 the fetch has got, and **Get it now** starts it. `journalctl -u tropo-fetch`
@@ -848,16 +861,16 @@ says what went wrong if it doesn't come.
   look straight down (**2D**) and go to where you are.
 - **A tap** says how deep it is there: on the chart, and now, with the tide.
   **Save as a point** keeps the spot as one of your points of interest.
-- **You:** with the radio on its cable and a position, the map goes to it and
-  follows it, about once a second, and says how far down the sea floor is under
-  you, your speed and heading. Drag the map, or tap the button at the bottom
-  right a second time, and it stops following and stays where it is;
-  **Centre** or that button goes back. The button is lit while the map follows
-  you. Turned by hand, or
-  with north put at the top, it stays that way up; otherwise it turns with your
-  course. When the radio loses its position you turn grey and it says since when.
-  Away from the island it says how far off you are. A **practice trip** shows it
-  all without a radio.
+- **You:** with the radio on its cable and a position out on the water, the map
+  goes to it and follows it, about once a second, and says how far down the sea
+  floor is under you, your speed and heading. Ashore, as at home, it opens where
+  you left it: the button at the bottom right takes it to you. Drag the map, or
+  tap the button at the bottom right a second time, and it stops following and
+  stays where it is; **Centre** or that button goes back. The button is lit
+  while the map follows you. Turned by hand, or with north put at the top, it
+  stays that way up; otherwise it turns with your course. When the radio loses
+  its position you turn grey and it says since when. Off the map it says how far
+  off you are. A **practice trip** shows it all without a radio.
 - **Your height** is the water's: chart datum and the tide now, or the ground as
   the laser measured it when you're ashore. The radio's own height isn't used: a
   GPS's is often out by more than the depth of a bay.

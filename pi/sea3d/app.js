@@ -77,8 +77,9 @@
   // Where you've been (track.js): the radio's own track, the days of it that come onto this map, as a line on the water
   let wake = null;
   let touched = -1e9; // when the map was last touched
-  // A map of more than one place (about.json: places, each [name, a second name, east, north, how far off, facing, tilt])
-  // and which of them the page is at: kept, so it opens where it was left
+  // A map of more than one place (about.json: places, each [name, a second name, east, north, how far off, facing, tilt],
+  // and for one to be seen whole how wide and how tall that is, metres) and which of them the page is at: kept, so it
+  // opens where it was left
   let sites = [], site = 0;
   // The wrecks that have names on the map, to go to as well: what is said of each, and from where it is looked at (how far
   // off, facing which way, tilted how much). One that isn't here yet goes by what its name on the map says
@@ -95,7 +96,11 @@
       return { x: wreck.x, y: wreck.y, z, dist: wreck.dist, yaw: wreck.yaw, tilt: wreck.tilt };
     }
     const p = sites[site];
-    if (p) return { x: p[2] - SCENE.cx, y: p[3] - SCENE.cy, z: -60, dist: p[4], yaw: p[5], tilt: p[6] };
+    if (p) {
+      const wide = map.clientWidth, high = map.clientHeight, one = Math.min(wide, high) / (2 * Math.tan(19 * Math.PI / 180));
+      const dist = p[7] ? Math.max(p[7] / wide, p[8] / high) * one : p[4]; // (from as far as this screen's shape asks)
+      return { x: p[2] - SCENE.cx, y: p[3] - SCENE.cy, z: -60, dist, yaw: p[5], tilt: p[6] };
+    }
     return map.clientWidth < map.clientHeight ? { x: 150, y: -350, z: -60, dist: 13200, yaw: 0.42, tilt: 0.80 } :
       { x: 250, y: -350, z: -60, dist: 13000, yaw: 0.42, tilt: 0.98 };
   };
@@ -275,12 +280,19 @@
     const far = d < 995 ? Math.round(d) + " m" : (d / 1000).toFixed(d < 9950 ? 2 : 1) + " km";
     return far + " from you, at " + degrees(Math.atan2(x - me.x, y - me.y) + Geo.lean(f.lat, f.lon)) + " true";
   }
+  // Round the surveys is a plain map of the rest of the island, and nothing more is to be seen of it from close in. Whether
+  // r, what the map has at a place (Terrain.at), is of that: as near to it as its own cells are worth is this far off
+  const plainAt = r => !!r && r.cell > 16 && (unknown(r.kind) || r.kind === KIND.ROUGH || r.kind === KIND.LAKE);
+  const PLAIN_OFF = 15000, PLAIN_TILT = 0.8;
   // The depth or height at a place, in words: r is what the map has there (Terrain.at), more is for the lines under it
   function depth(x, y, r = at(x, y), more = {}) {
-    if (!r) return [el("p", "Nobody has measured here in these surveys.")];
-    const w = Tide.at(Date.now()), now = w.h - r.h, parts = [];
-    if (r.kind === KIND.LAKE) parts.push(big(m1(r.h - Tide.MEAN) + " m", "lake level, above the sea"));
-    else if (r.h > HIGH_WATER) parts.push(big(m1(r.h - Tide.MEAN) + " m", "above the sea"));
+    // (the plain map round the surveys, or off it all: where it is, and no more)
+    if (!r || unknown(r.kind)) return [rows({ ...more, away: fromYou(x, y), at: here(x, y) })];
+    const w = Tide.at(Date.now()), now = w.h - r.h, parts = [], over = v => v - Tide.MEAN;
+    const about = r.kind === KIND.ROUGH || r.kind === KIND.LAKE && plainAt(r); // (a height from a coarse model)
+    const height = (about ? "About " + Math.round(over(r.h)) : m1(over(r.h))) + " m";
+    if (r.kind === KIND.LAKE) parts.push(big(height, "lake level, above the sea"));
+    else if (r.h > HIGH_WATER) parts.push(big(height, "above the sea"));
     else if (r.h > 0) {
       parts.push(big(est(r, r.h) + " m", estimated(r.kind) ? "dries at low tide: an estimate" : "dries at low tide"),
         el("p", now > 0 ? "Under " + est(r, now).toLowerCase() + " m of water now." : "Dry now."));
@@ -318,10 +330,11 @@
     dirty();
   }
   function closer(x, y) {
+    const plain = plainAt(at(x, y));
     follow = null;
     marks();
-    ctl.fly({ x, y, z: view.groundAt(x, y, 0) || 0, dist: Math.min(view.cam.dist * 0.4, 900),
-      tilt: Math.max(view.cam.tilt, 1.02) }, 1100);
+    ctl.fly({ x, y, z: view.groundAt(x, y, 0) || 0, dist: Math.min(view.cam.dist * 0.4, plain ? PLAIN_OFF : 900),
+      tilt: Math.max(view.cam.tilt, plain ? PLAIN_TILT : 1.02) }, 1100);
   }
 
   let putting = false; // the next tap is where you want to be
@@ -379,23 +392,28 @@
   // measured it. The radio's own height isn't used: a GPS's is often out by more than the depth of a bay
   function settle() {
     const r = at(me.x, me.y), w = Tide.at(Date.now());
-    me.floor = r ? r.h : null; // null: nobody has measured there, and it says so
+    me.floor = r && r.kind !== KIND.BLANK ? r.h : null; // null: how deep it is there isn't known
     me.kind = r ? r.kind : 0;
+    me.plain = plainAt(r);
     me.tide = w;
     me.ashore = !!r && r.h > w.h;
     me.z = me.ashore ? r.h : w.h;
   }
   const radio = new Radio(() => api("/api/gps/now", { wait: 4000 }), heard, SCENE);
   // Whether that is on the map, or near enough
-  const onMap = ({ x, y }, e = ctl.edge) => (e.square ? Math.max(Math.abs(x - e.x), Math.abs(y - e.y)) : Math.hypot(x - e.x, y - e.y)) < e.r + 800;
+  const onMap = ({ x, y }, e = ctl.edge) => e.square ?
+    Math.abs(x - e.x) < e.r + 800 && Math.abs(y - e.y) < (e.ry || e.r) + 800 : Math.hypot(x - e.x, y - e.y) < e.r + 800;
+  // Ashore away from the surveys, as at home, or on the plain map's sea: there the map doesn't go to you by itself
+  const away = r => !r || unknown(r.kind) || r.kind === KIND.ROUGH || r.kind === KIND.LAKE;
   function heard(fresh) {
     if (!ready || !view.land.got) return;
     const f = radio.fix;
     if (fresh && radio.live && wake && mode !== "trip" && onMap(f)) wake.at(f.x, f.y, false);
     if (radio.live && !mode && !hidden && onMap(f)) {
-      board(); // (and the map goes there, unless you're busy with it)
-      if (performance.now() - touched > 8000 && (!shows || shows === "why")) centre();
-      else if (shows === "why") you();
+      board(); // (and the map goes there, unless you're busy with it, or it was opened a long way from the water it's for)
+      const asked = shows === "why";
+      if (performance.now() - touched > 8000 && (asked || !shows && !away(at(me.x, me.y)))) centre();
+      else if (asked) you();
     } else if (mode === "radio") {
       if (radio.live && !onMap(f)) leave();
       else {
@@ -476,8 +494,8 @@
   function centre() {
     const turn = mode !== "put";
     follow = { turn, soft: 0 };
-    ctl.fly({ x: me.x, y: me.y, z: me.z * view.stretch, dist: Math.min(view.cam.dist, 1100),
-      tilt: Math.max(view.cam.tilt, 1.05), yaw: turn && me.going && me.heading !== null ? me.heading : undefined },
+    ctl.fly({ x: me.x, y: me.y, z: me.z * view.stretch, dist: Math.min(view.cam.dist, me.plain ? PLAIN_OFF : 1100),
+      tilt: Math.max(view.cam.tilt, me.plain ? PLAIN_TILT : 1.05), yaw: turn && me.going && me.heading !== null ? me.heading : undefined },
       mode === "trip" ? 1 : 1100, () => { if (mode === "radio") sail(); });
     you();
   }
@@ -527,14 +545,16 @@
         if (f.sats) lines.sats = f.sats + " satellites";
       }
     }
-    if (me.ashore) {
-      lines.how = me.kind === KIND.ISLET ? "This islet's height is a guess" :
-        me.kind === KIND.ROUGH ? "The land here is a rough shape only" : "Standing on the laser-measured ground";
-      return { big: m1(me.z - Tide.MEAN) + " m", what: "above the sea: you're ashore", lines };
+    // (on the plain map round the surveys. The tide is Tauranga's, and not that of the other coasts: nothing is said of it)
+    if (!me.kind || unknown(me.kind)) {
+      return { big: !me.kind ? "Off the map" : me.kind === KIND.BARE ? "Ashore" : "At sea", what: "", lines };
     }
-    if (me.floor === null) {
-      lines.how = "You're outside what this map has depths for";
-      return { big: "No depth", what: "nobody has measured here in these surveys", lines };
+    if (me.ashore) {
+      const lake = me.kind === KIND.LAKE, high = me.z - Tide.MEAN;
+      lines.how = me.kind === KIND.ISLET ? "This islet's height is a guess" : lake ? "" :
+        me.kind === KIND.ROUGH ? "The land here is a rough shape only" : "Standing on the laser-measured ground";
+      return { big: (me.kind === KIND.ROUGH || me.plain ? "About " + Math.round(high) : m1(high)) + " m",
+        what: "above the sea: you're " + (lake ? "on a lake" : "ashore"), lines };
     }
     const guess = me.kind === KIND.GUESS, rough = estimated(me.kind), round = inMetres(me.kind);
     const m = v => rough ? "about " + Math.round(v) : round ? String(Math.round(v)) : m1(v), down = me.z - me.floor;
@@ -825,7 +845,7 @@
     if (view) {
       // (tracks on land that isn't in its real colours: dark on the pale land of the sunlight sets)
       if (view.lines[0]) view.lines[0].colour = show.real || colours === "dark" ? PAL.track : [0.30, 0.20, 0.10, 0.9];
-      if (view.lines[1]) view.lines[1].colour = PAL.shore;
+      for (const l of view.lines) if (l.shore) l.colour = PAL.shore;
     }
     if (wake) {
       wake.hue();
@@ -920,16 +940,8 @@
     go();
     tracks = walks;
     tracks.old = true;
-    const edge = [], high = HIGH_WATER + 0.3;
-    for (const l of shore) {
-      l.forEach((a, i) => {
-        const b = l[(i + 1) % l.length];
-        edge.push(a[0] - SCENE.cx, a[1] - SCENE.cy, high, b[0] - SCENE.cx, b[1] - SCENE.cy, high);
-      });
-    }
-    view.lines.push({ data: null, colour: PAL.track, width: 1.5, near: 0.0005, upto: 6500,
-      shown: () => show.names }, { data: new Float32Array(edge), colour: PAL.shore, width: 1.7, near: 0.0004,
-      upto: 1e9, shown: () => true });
+    view.lines.push({ data: null, colour: PAL.track, width: 1.5, near: 0.0005, upto: 6500, shown: () => show.names },
+      ...View.coast(shore, HIGH_WATER + 0.3, { colour: PAL.shore, width: 1.7, near: 0.0004, shown: () => true, shore: true }));
     if (!wake) {
       // (the map itself in degrees: the days of the radio's track that come onto it are the ones drawn and listed)
       const ll = [[0, 0], [1, 0], [0, 1], [1, 1]].map(c => Geo.toLL(SCENE.x + c[0] * SCENE.side, SCENE.y + c[1] * SCENE.side));
@@ -985,10 +997,11 @@
     setWorld(about.world);
     sites = about.places || [];
     surveys = about.surveys || [];
-    // (the place is kept by its name, so a list that grows doesn't move it. It was kept by its number, when the whole map was the sixth; and
-    // the whole map was called Coromandel to Tauranga until it went on to White Island)
-    const at = kept.at || (kept.site === 5 ? "Coromandel to Tauranga" : (sites[kept.site | 0] || [])[0]);
-    site = Math.max(0, sites.findIndex(p => p[0] === at || at === "Coromandel to Tauranga" && p[1] === "The whole map"));
+    // (the place is kept by its name, so a list that grows doesn't move it. It was kept by its number, when all that was
+    // surveyed was the sixth; and that was called Coromandel to Tauranga until it went on to White Island)
+    const was = kept.at || (kept.site === 5 ? "Coromandel to Tauranga" : (sites[kept.site | 0] || [])[0]);
+    const now = was === "Coromandel to Tauranga" ? "Coromandel to White Island" : was;
+    site = Math.max(0, sites.findIndex(p => p[0] === now));
     try {
       view = new View($("gl"), folder + "t/", () => {
         labels.stale();
@@ -1020,16 +1033,17 @@
       }
     } });
     if (SCENE.open) ctl.far = about.world.far || Math.max(16500, SCENE.side * 0.47);
-    // (how far the view may be taken: a ring round all that the map draws, or a square that far each way)
+    // (how far the view may be taken: a ring round all that the map draws, or an oblong that far each way, and ry up and down)
     const ring = about.world && about.world.ring;
-    if (ring) ctl.edge = { x: ring[0] - SCENE.cx, y: ring[1] - SCENE.cy, r: ring[2], square: !!ring[3] };
+    if (ring) ctl.edge = { x: ring[0] - SCENE.cx, y: ring[1] - SCENE.cy, r: ring[2], square: !!ring[3], ry: ring[4] };
     go();
     Places.attach({ api, labels, show, card, el, button, fill: (parts, close) => fill("mine", parts, close), shut, say, dirty,
       pick: p => { pick = p; }, depth, sure, closer, others: () => panel(false), look: q => {
         follow = null;
         marks();
-        ctl.fly({ x: q.x, y: q.y, z: view.groundAt(q.x, q.y, 0) || 0, dist: Math.min(view.cam.dist, 1500),
-          tilt: Math.max(view.cam.tilt, 0.95) }, 1000);
+        const plain = plainAt(at(q.x, q.y));
+        ctl.fly({ x: q.x, y: q.y, z: view.groundAt(q.x, q.y, 0) || 0, dist: Math.min(view.cam.dist, plain ? PLAIN_OFF : 1500),
+          tilt: Math.max(view.cam.tilt, plain ? PLAIN_TILT : 0.95) }, 1000);
       } });
     wire();
     fit();

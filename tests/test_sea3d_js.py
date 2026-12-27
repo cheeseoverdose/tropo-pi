@@ -77,13 +77,15 @@ for (const [la, lo, x, y] of rows) {
   ll = Math.max(ll, Math.abs(b[0] - la), Math.abs(b[1] - lo));
   lean = Math.max(lean, Math.abs(Math.atan2(n[0] - q[0], n[1] - q[1]) + Geo.lean(la, lo)));
 }
-console.log(JSON.stringify({ xy, ll, lean, text: Geo.text(433772.559, 5873482.302), east: Geo.text(312345, 5900000) }));
+const edge = Geo.toXY(-35.999999999, 175.9999999995);
+console.log(JSON.stringify({ xy, ll, lean, text: Geo.text(433772.559, 5873482.302), east: Geo.text(312345, 5900000), round: Geo.text(...edge) }));
 """, json.dumps(self.PROJ))
         self.assertLess(r["xy"], 0.002)             # metres
         self.assertLess(r["ll"], 2e-8)              # degrees: 2 mm
         self.assertLess(r["lean"], 2e-5)            # radians: a thousandth of a degree
         self.assertEqual(r["text"], "37°16.974′S  176°15.174′E")
         self.assertRegex(r["east"], r"^37°0\d\.\d{3}′S  174°\d\d\.\d{3}′E$")
+        self.assertEqual(r["round"], "36°00.000′S  176°00.000′E")      # (never 35°60.000′)
 
     def test_tides(self):
         """The highs and lows at Tauranga against LINZ's table, the constants being the ones the Pi's map has"""
@@ -318,6 +320,37 @@ console.log(JSON.stringify(out));
         self.assertTrue(0.6 * r[0]["far"] < r[0]["top"] < 1.4 * r[0]["far"])    # from far enough off to see both ends of the way
         self.assertLess(r[3]["top"], 301)                                       # but straight there where it isn't far
 
+    def test_the_shore(self):
+        """The shore's lines for the graphics chip: whole close in, simpler from farther off and never further out than that
+        allows, an open one (a 0 first) left open; in parts that say where they lie"""
+        r = node(self.HEAD.replace('["view.js"', '["terrain.js", "view.js"') + r"""
+const box = (x, y, side) => [[x, y], [x + side, y], [x + side, y + side], [x, y + side]], open = [0];
+for (let i = 0; i <= 600; i++) open.push([434900 + 100 * i, 5874000 + 60 * Math.sin(i / 2) + 900 * Math.sin(i / 40)]);
+const sets = View.coast([box(433900, 5873000, 300), box(440000, 5880000, 5000), open], 2.4, { width: 1.7 }), out = [];
+const mid = eval("vm.runInThisContext('[SCENE.cx, SCENE.cy]')"), way = open.slice(1).map(p => [p[0] - mid[0], p[1] - mid[1]]);
+for (const s of sets) {
+  let off = 0, gap = 0, outside = 0, joined = 0; const d = s.data, n = d.length / 6;
+  for (let k = 0; k < n; k++) if (k && d[6 * k] === d[6 * k - 3] && d[6 * k + 1] === d[6 * k - 2]) joined++;
+  for (const [first, many, w, so, e, no] of s.parts) for (let k = first; k < first + many; k++) for (const o of [0, 3]) {
+    const x = d[6 * k + o], y = d[6 * k + o + 1]; if (x < w - 1 || x > e + 1 || y < so - 1 || y > no + 1) outside++; }
+  // how far each place of the open line is from what is drawn of it
+  for (const [x, y] of way) { let near = 1e9; for (let k = 0; k < n; k++) { const ax = d[6 * k], ay = d[6 * k + 1], dx = d[6 * k + 3] - ax, dy = d[6 * k + 4] - ay, l = dx * dx + dy * dy;
+    const q = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0; near = Math.min(near, Math.hypot(x - ax - q * dx, y - ay - q * dy)); } off = Math.max(off, near); }
+  out.push({ n, parts: s.parts.reduce((a, p) => a + p[1], 0), most: Math.max(...s.parts.map(p => p[1])), off, outside, joined, from: s.from, upto: s.upto, width: s.width, high: d[2] });
+}
+console.log(JSON.stringify(out));
+""")
+        self.assertEqual(r[0]["n"], 4 + 4 + 600)                    # the two rings closed, the open one not
+        self.assertEqual([q["from"] for q in r[1:]], [q["upto"] for q in r[:-1]])       # always one of them, whatever the distance
+        for q, most, rings in zip(r, (0.1, 110, 380, 800), (2, 1, 1, 1)):       # (300 m of an islet is too small to see from 90 km)
+            self.assertEqual((q["parts"], q["outside"], q["width"]), (q["n"], 0, 1.7))
+            self.assertLessEqual(q["off"], most + 0.1)
+            self.assertLessEqual(q["most"], 128)
+            self.assertEqual(q["joined"], q["n"] - rings - 1)       # each line's pieces run on from one to the next
+            self.assertAlmostEqual(q["high"], 2.4, places=5)
+        self.assertEqual(sorted((q["n"] for q in r), reverse=True), [q["n"] for q in r])
+        self.assertLess(r[1]["n"], r[0]["n"] / 8)
+
     def test_nothing_solid_over_the_map(self):
         with open(os.path.join(PI, "sea3d", "index.html"), encoding="utf-8") as f:
             page = f.read()
@@ -375,6 +408,33 @@ const file = n => Uint8Array.from(fs.readFileSync(path.join(args[1], n)));
             of = r["off"][4 * p:4 * p + 4]
             self.assertLess(of[0], of[3])                   # a coarser mesh strays further
 
+    def test_the_plain_map(self):
+        """Round the surveys, sea whose depth isn't known (252) and land whose height isn't (251): the heights they have stay as
+        they are to the last step, no bush comes of their kinds, and the parts of a square they are in are drawn with those
+        that have holes (view.js, shaders.js: HOLES)"""
+        y, x = np.mgrid[0:SIDE, 0:SIDE]
+        h = np.where((x // 3 + y // 3) % 2, -60.0, -40.0)
+        kind = np.full((SIDE, SIDE), 252)
+        kind[:, EDGE + 256:] = 11                       # the east half surveyed, after a fashion
+        kind[EDGE + 384:, EDGE + 384:] = 251            # and one part of it land
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        with open(os.path.join(tmp.name, "png"), "wb") as f:
+            f.write(pack(h, kind, 4))
+        r = node(r"""
+const fs = require("fs"), path = require("path"), args = process.argv.slice(1), Sq = require(path.join(args[0], "sea3d", "reader.js"));
+(async () => {
+  const q = Sq.heights(await Sq.bytes(Uint8Array.from(fs.readFileSync(args[1])).buffer), 7, 0.02, 600); let moved = 0, evened = 0, bush = 0;
+  for (let i = 0; i < q.h.length; i++) { const plain = q.k[i] > 250; if (q.even[i] !== q.h[i]) { if (plain) moved++; else evened++; } bush = Math.max(bush, q.lean[4 * i + 3]); }
+  console.log(JSON.stringify({ moved, evened, bush, holes: Array.from(q.holes), mm: Array.from(q.mm) }));
+})();
+""", os.path.join(tmp.name, "png"))
+        self.assertEqual((r["moved"], r["bush"]), (0, 0))
+        self.assertGreater(r["evened"], 60000)
+        # (a part has the first row and column of the next ones too)
+        self.assertEqual(r["holes"], [1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1])
+        self.assertTrue(all(b > a for a, b in zip(r["mm"][::2], r["mm"][1::2])))        # they have ground to draw all the same
+
     def test_old_sonar(self):
         """The shipping lane's old sonar (254) is noisy in deep water: there its lines are evened out over further than a newer survey's (1), and may move by more;
         in the shallows it is treated much as they are. The depths themselves stay as they are, and none of it counts as bush"""
@@ -423,22 +483,26 @@ run("setColours('no such set')"); out.other = run("PAL.name");
 out.looks = run("Object.values(Labels.LOOK).every(l => l[0] in PAL.ink2)");
 out.shader = run("ground(false).includes('uSky') && !ground(true).includes('NIGHT')");
 run("setWorld(undefined)"); out.same = run("LEVELS") === out.before.levels;
-run("setWorld({ x: 278528, y: 5767168, side: 524288, levels: 11, cx: 433900, cy: 5873000, step: [0.01, 0.01, 0.01, 0.02, 0.02, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1], offset: [299, 299, 299, 600, 600, 4000.05, 4000.05, 4000.05, 4000.05, 4000.05, 4000.05], top: 1600 })");
+// (the map grew to the west and the south once: its squares' names count from where its corner was, 524,288 m in)
+run("setWorld({ x: -245760, y: 5242880, side: 1048576, from: 524288, levels: 12, cx: 433900, cy: 5873000, step: [0.01, 0.01, 0.01, 0.02, 0.02, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1], offset: [299, 299, 299, 600, 600, 4000.05, 4000.05, 4000.05, 4000.05, 4000.05, 4000.05, 4000.05], top: 2800 })");
 out.after = run("({ levels: LEVELS, side: SCENE.side, steps: STEP.length, mid: MID(), open: !!SCENE.open, top: SCENE.top })");
 // Mayor Island's own 32 m square, and a 2 m square of the Coromandel survey, where the bigger map has them
-out.tiles = run(`(() => { const t = Object.create(Terrain.prototype); t.tiles = []; t.grid = STEP.map((_, l) => new Array((SCENE.side / (CELLS << l)) ** 2).fill(null));
-  t.index([[10, 0, 0, -3300, 1550], [5, 9, 6, -226, 355], [1, 135, 125, -80, -40], [2, 116, 39, -353.67, 284.44], [2, 115, 39, -177.06, 321.75], [4, 11, 18, 21.34, 723.23], [1, 5, 5, -299, 356.34]]);
+out.tiles = run(`(() => { const t = Object.create(Terrain.prototype); t.tiles = []; t.grid = STEP.map(() => ({ i: 0, j: 0, w: 0, h: 0, t: [] }));
+  t.index([[11, 0, 0, -3300, 2550], [10, 0, 0, -3300, 1550], [10, -1, -1, -60, 2550], [7, -5, -3, -60, 900], [7, -1, 0, -60, 90], [5, 9, 6, -226, 355], [1, 135, 125, -80, -40], [2, 116, 39, -353.67, 284.44], [2, 115, 39, -177.06, 321.75], [4, 11, 18, 21.34, 723.23], [1, 5, 5, -299, 356.34]]);
   const at = (l, x, y) => { const q = t.under(l, x, y); return q ? q.key : null; };
-  const counts = (...k) => [t.tile(...k).step, t.tile(...k).zero];
-  return { counts: [counts(2, 116, 39), counts(2, 115, 39), counts(4, 11, 18), counts(1, 5, 5), counts(10, 0, 0)], root: at(10, 300000, 5800000), mayor: at(5, 433900, 5873000), wedge: at(1, 278528 + 135.5 * 1024, 5767168 + 125.5 * 1024), none: at(1, 433900, 5873000), grids: t.grid.map(g => g.length),
-    mayorAt: [t.tile(5, 9, 6).x, t.tile(5, 9, 6).y, t.tile(5, 9, 6).side] }; })()`);
+  const named = k => t.tiles.find(q => q.key === k.join("_")), counts = (...k) => [named(k).step, named(k).zero];
+  return { counts: [counts(2, 116, 39), counts(2, 115, 39), counts(4, 11, 18), counts(1, 5, 5), counts(10, 0, 0)], root: at(10, 300000, 5800000), mayor: at(5, 433900, 5873000), wedge: at(1, 278528 + 135.5 * 1024, 5767168 + 125.5 * 1024), none: at(1, 433900, 5873000), grids: t.grid.map(g => g.t.length),
+    west: at(7, 278528 - 65536 * 4.5, 5767168 - 65536 * 2.5), beside: at(7, 278528 - 1, 5767168 + 1), top: at(11, -245760, 5242880), out: [at(11, -245761, 5242880), at(7, 278528 - 65536 * 5.1, 5767168 - 65536 * 2.5)],
+    each: t.tiles.every(q => t.tile(q.l, q.i, q.j) === q && t.under(q.l, q.x, q.y) === q && t.under(q.l, q.x + q.side - 1, q.y + q.side - 1) === q),
+    westAt: [named([7, -5, -3]).x, named([7, -5, -3]).y], mayorAt: [named([5, 9, 6]).x, named([5, 9, 6]).y, named([5, 9, 6]).side] }; })()`);
 // what a cell is, whatever covers it: White Island's ash, crater floor, pale ground and lake; bush; and the shipping lane's old sonar
 out.kinds = run("Object.fromEntries([1, 3, 6, 8, 12, 13, 14, 15, 16, 41, 254].map(k => [k, Terrain.prototype.kindOf(k)]))");
+out.plain = run("[251, 252].map(k => [Terrain.prototype.kindOf(k), unknown(k)])"); out.told = run("[1, 6, 9, 11, 254].some(unknown)");
 out.metres = run("[1, 6, 10, 11, 254].filter(inMetres)");
 // how far the middle of the view may be taken: round a ring, or each way in a square
 out.edge = run(`(() => { const c = Object.create(Controls.prototype), go = (edge, x, y) => { c.v = { cam: { x, y } }; c.edge = edge; c.keep(); return [Math.round(c.v.cam.x), Math.round(c.v.cam.y)]; };
-  const ring = { x: 100, y: 0, r: 1000 }, square = { ...ring, square: true };
-  return { in: go(ring, 700, 700), ring: go(ring, 3100, 4000), corner: go(square, 3100, 4000), side: go(square, -5000, 30), inside: go(square, 1090, -990) }; })()`);
+  const ring = { x: 100, y: 0, r: 1000 }, square = { ...ring, square: true }, tall = { ...square, ry: 3000 };
+  return { tall: go(tall, 3100, 4000), low: go(tall, 300, -2500), in: go(ring, 700, 700), ring: go(ring, 3100, 4000), corner: go(square, 3100, 4000), side: go(square, -5000, 30), inside: go(square, 1090, -990) }; })()`);
 console.log(JSON.stringify(out));
 """
 
@@ -448,13 +512,16 @@ console.log(JSON.stringify(out));
         self.assertEqual((r["before"]["levels"], r["before"]["side"], r["before"]["steps"], r["before"]["open"]), (6, 16384, 6, False))
         self.assertTrue(r["same"])
         self.assertEqual((r["after"]["levels"], r["after"]["side"], r["after"]["steps"], r["after"]["open"], r["after"]["top"]),
-                         (11, 524288, 11, True, 1600))
+                         (12, 1048576, 12, True, 2800))
         self.assertNotEqual(r["before"]["mid"], r["after"]["mid"])
         t = r["tiles"]
         self.assertEqual((t["root"], t["mayor"], t["wedge"], t["none"]), ("10_0_0", "5_9_6", "1_135_125", None))
         self.assertEqual(t["mayorAt"], [425984, 5865472, 16384])        # where Mayor Island's own map began
-        self.assertEqual(t["grids"][0], 1024 * 1024)
-        self.assertEqual(t["grids"][10], 1)
+        # west and south of where the corner was a name has numbers under nought
+        self.assertEqual((t["west"], t["beside"], t["top"], t["out"]), ("7_-5_-3", "7_-1_0", "11_0_0", [None, None]))
+        self.assertEqual(t["westAt"], [278528 - 5 * 65536, 5767168 - 3 * 65536])
+        self.assertTrue(t["each"])
+        self.assertEqual((t["grids"][0], t["grids"][7], t["grids"][10], t["grids"][11]), (0, 5 * 4, 4, 1))  # no bigger than what there is
         # a square that goes deeper (by White Island) or higher (a hill) than its level's numbers reach counts as the 32 m ones do; the rest as
         # their level does, to the very ends of what it reaches
         self.assertEqual(t["counts"], [[0.1, 4000.05], [0.01, 299], [0.1, 4000.05], [0.01, 299], [0.1, 4000.05]])
@@ -463,7 +530,10 @@ console.log(JSON.stringify(out));
                                                                         "15": (8, 0), "16": (3, 0), "254": (254, 0)})
         self.assertEqual((what["41"][0], round(what["41"][1], 6)), (3, 5))
         self.assertEqual(r["metres"], [10, 254])
-        self.assertEqual(r["edge"], {"in": [700, 700], "ring": [700, 800], "corner": [1100, 1000], "side": [-900, 30], "inside": [1090, -990]})
+        # the plain map's land and sea: kinds of their own, no bush, and nothing of their height is told
+        self.assertEqual(r["plain"], [[{"kind": k, "bush": 0}, True] for k in (251, 252)])
+        self.assertFalse(r["told"])
+        self.assertEqual(r["edge"], {"tall": [1100, 3000], "low": [300, -2500], "in": [700, 700], "ring": [700, 800], "corner": [1100, 1000], "side": [-900, 30], "inside": [1090, -990]})
         # three sets of colours, each with all that the others have
         self.assertEqual([s["name"] for s in r["sets"].values()], ["Dark", "Bright", "High contrast"])
         dark = r["sets"]["dark"]

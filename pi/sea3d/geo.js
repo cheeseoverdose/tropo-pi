@@ -71,9 +71,9 @@ const Geo = (() => {
     text(x, y) {
       const ll = this.toLL(x, y),
         one = (v, p, m) => {
-          const s = Math.abs(v),
-            d = Math.floor(s + 1e-9);
-          return d + "°" + ((s - d) * 60).toFixed(3).padStart(6, "0") + "′" + (v < 0 ? m : p);
+          const s = Math.round(Math.abs(v) * 60000), // thousandths of a minute
+            d = Math.floor(s / 60000);
+          return d + "°" + ((s - d * 60000) / 1000).toFixed(3).padStart(6, "0") + "′" + (v < 0 ? m : p);
         };
       return one(ll[0], "N", "S") + "  " + one(ll[1], "E", "W");
     }
