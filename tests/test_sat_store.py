@@ -346,7 +346,7 @@ class TestView(StoreCase):
                                      {"id": "RS-44"}, {"id": "TEVEL2-1"}, {"id": "SO-50"}]})
         c = {x["id"]: x for x in ss.view(self.now)["chosen"]}
         self.assertEqual(len(c), 6)                                             # the ISS once
-        self.assertEqual((c["ISS"]["tr"], c["ISS"]["ok"]), ("aprs", True))      # 145.825 both ways
+        self.assertEqual((c["ISS"]["tr"], c["ISS"]["ok"]), ("aprs", True))      # 437.825 both ways
         self.assertEqual((c["SO-50"]["ok"], c["SO-50"]["why"]), (True, ""))
         self.assertIn("No Keplerian elements", c["IO-86"]["why"])               # its set in the bulletin was cut
         self.assertIn("catalog number", c["SO-132"]["why"])
@@ -424,7 +424,11 @@ class TestTheList(unittest.TestCase):
         by = {s["id"]: s for s in sats}
         so50 = by["SO-50"]["tr"][0]
         self.assertEqual((so50["up"], so50["down"], so50["tone"], so50["arm"]), (145850000, 436795000, 670, 744))
-        self.assertEqual((by["ISS"]["norad"], by["ISS"]["tr"][0]["down"], by["ISS"]["tr"][1]["up"]), (25544, 437800000, 145825000))
+        iss = {t["id"]: t for t in by["ISS"]["tr"]}
+        self.assertEqual((by["ISS"]["norad"], by["ISS"]["tr"][0]["id"], iss["fm"]["down"]), (25544, "fm", 437800000))
+        # Its APRS is on 70 cm (ARISS's status page, December 2026); 2 m, where it was before, stays in the list
+        for tid, hz, status in (("aprs", 437825000, "ISS_[UHF_Digi]"), ("aprs-2m", 145825000, "ISS_[VHF_Digi]")):
+            self.assertEqual((iss[tid]["up"], iss[tid]["down"], iss[tid]["amsat"]), (hz, hz, status))
         for c in ss.DEFAULT_CHOSEN:                 # what the radio gets until you choose: FM, in its bands
             t = next(t for t in by[c["id"]]["tr"] if t["id"] == c["tr"])
             self.assertTrue(by[c["id"]]["norad"] and t["kind"] == "fm" and ss.in_bands(t["up"]) and ss.in_bands(t["down"]), c)

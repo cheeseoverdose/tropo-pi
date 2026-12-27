@@ -338,11 +338,11 @@ class TestTheRadiosInstaller(SatCase):
             again = tools("--port", radio.port, "sat")["result"]               # read back by itself
             self.assertEqual((again["inventory"], again["profiles"]), (r["inventory"], r["profiles"]))
 
-            # The ISS by its APRS digipeater instead (145.825 both ways) and one other: the rest are gone
+            # The ISS by its APRS digipeater instead (437.825 both ways) and one other: the rest are gone
             path, b = self.bundle([{"id": "ISS", "tr": "aprs"}, {"id": "SO-50"}])
             r = tools("--port", radio.port, "sat", "--bundle", path)["result"]
             self.assertEqual(sorted(i for i, _ in r["inventory"]), [25544, 27607])
-            self.assertEqual(r["profiles"][0], {"catalog_id": 25544, "rx_hz": 145825000, "tx_hz": 145825000,
+            self.assertEqual(r["profiles"][0], {"catalog_id": 25544, "rx_hz": 437825000, "tx_hz": 437825000,
                                                 "tx_tone_tenths": 0})
 
     def test_outside_the_radios_bands(self):
