@@ -1,7 +1,7 @@
 # Tropo Pi's 3D sea floor: the map
 
 This branch holds only a map, no program. The 3D sea floor on Tropo Pi (`pi/sea3d/` on the main branch, `/3d` on the Pi)
-draws it. It is 273 MB, too much to come with every update of the Pi, so the Pi fetches it from here once
+draws it. It is 278 MB, too much to come with every update of the Pi, so the Pi fetches it from here once
 (`pi/sea3d_store.py`) and checks every file against the list that came with its update (`pi/maps/sea3d.json`: this
 branch's commit, and each file's length and SHA-256).
 
@@ -9,10 +9,10 @@ Not for navigation.
 
 ## coromandel-to-tauranga
 
-One map, from the Hauraki Gulf to White Island and Cape Runaway and some 200 km out from the Coromandel coast: 311 km a side
-have something in them, of a square of 524 km. (The folder keeps the name it had when the map ended at Tauranga.) Ships and
-aircraft have surveyed these parts of it; round them the land is a rough shape, and the sea between them is an estimate,
-marked as one:
+One map of the North Island, a square of 1,048 km. What there is to see in it lies from the Hauraki Gulf to White Island and
+Cape Runaway and some 200 km out from the Coromandel coast; the rest of the island is a plain map round that, to stand in until
+there is better. (The folder keeps the name it had when the map ended at Tauranga.) Ships and aircraft have surveyed these parts
+of it; round them the land is a rough shape, and the sea between them is an estimate, marked as one:
 
 - **Mayor Island (Tūhua)**: the island by laser at 1 m and the sea floor round it by ship's sonar at 2 m (the map this
   branch began with, every number in it unchanged).
@@ -60,39 +60,48 @@ marked as one:
   too: a box in `about.json` says so).
 - **Islands none of that has**: the Mokohinau Islands, some of the Poor Knights and small ones, 148 in all, by the topo map's
   outlines, as high as the topo map says or a guess (kind 7).
+- **The rest of the North Island, and the top of the South Island: a plain map.** The coast is LINZ's 1:50,000 one, within 40 m as
+  a line (`shore.json`); the colours change on a 128 m grid, within 19 m of it half the time and 60 m nine times in ten. Lakes of
+  1 km² and more. The land's shape is from LINZ's 8 m height model, a height every 160 m, in steps of 5 m (kind 9); in the far
+  north, where that isn't in the file it was taken from, only a shape from the spot heights of LINZ's maps, and flat in the South
+  Island (kind 251: the page tells no height there). The sea has one colour and no depths (kind 252: the page says where a place
+  is and no more). Nothing that was surveyed changed for it: only cells that had nothing were filled.
 
 | File | What it is |
 |---|---|
-| `t/<level>_<column>_<row>.png` | The surface, in squares of 512 x 512 cells. Level 0 has cells of 1 m (Mayor Island and its shore), level 1 of 2 m (the sonar, as the ships measured it, and Great Mercury's laser), then 4, 8 and 16 m; level 5, of 32 m, is there wherever something is known finer than every 60 m or so, and the five coarser ones (64 to 1024 m) have everything |
-| `tiles.json` | Each square: level, column, row (from the south-west), its lowest and highest, in metres |
-| `about.json` | What the map is called; `world`: its south-west corner, its side, how many levels, the middle that positions on the page are counted from, each level's step and offset, its highest ground, how far the view's middle may go (`ring`: a middle and how far each way) and how far off it may be looked at from (`far`); `places`: where to go to (name, second name, east, north, how far off, facing, tilt); `surveys`: which survey's depths lie where (west, south, east, north, what to say of them) |
+| `t/<level>_<column>_<row>.png` | The surface, in squares of 512 x 512 cells. Level 0 has cells of 1 m (Mayor Island and its shore), level 1 of 2 m (the sonar, as the ships measured it, and Great Mercury's laser), then 4, 8 and 16 m; level 5, of 32 m, is there wherever something is known finer than every 60 m or so, and the six coarser ones (64 to 2048 m) have everything. Columns and rows count from where the map's corner was before it grew to the west and the south, so they can be under nought: `t/7_-5_-3.png` |
+| `tiles.json` | Each square: level, column, row (as in its name), its lowest and highest, in metres; and a 1 where all of it is the plain map's |
+| `about.json` | What the map is called; `world`: its south-west corner, its side, how many levels, the middle that positions on the page are counted from, each level's step and offset, its highest ground, how far in from its corner the squares' names count from (`from`), how far the view's middle may go (`ring`: a middle, how far to the east and west, 1, and how far to the north and south) and how far off it may be looked at from (`far`); `places`: where to go to (name, second name, east, north, how far off, facing, tilt, and for one to be seen whole how wide and how tall it is); `surveys`: which survey's depths lie where (west, south, east, north, what to say of them) |
 | `names.json` | Names, rocks, heights: name, second name (or a few words on it, as a dive map's depth), east, north, kind, how important, and for a name of the rough map how far off it still shows |
 | `pinnacles.json` | Tops that stand 6 m or more over the ground round them: name (none for most of the Coromandel survey's), 1 if it is a published name, east, north, depth, how far it stands, how important |
 | `spots.json` | Spot depths, each the shallowest of its patch, rounded down to 0.1 m: east, north, depth, 0 for the widest patches to 4 for the closest; in that order |
 | `reserve.json` | The corners of the Tūhua (Mayor Island) Marine Reserve |
-| `shore.json`, `tracks.json` | The high-water line (the pieces of the mainland's that are in the map run out and back along themselves, so every line closes) and Mayor Island's walking tracks |
+| `shore.json`, `tracks.json` | The high-water line (each goes on from its last place to its first, but for those that start with a 0: they are open) and Mayor Island's walking tracks |
 | `tides.json` | Tauranga's tide as 35 waves, and its mean level: `pi/sea3d/geo.js` says how they go together |
 | `sources.json` | Where the depths come from, in words for the page |
 
 Positions are metres in UTM zone 60 south (WGS 84, EPSG:32760). Heights are metres above chart datum, about the lowest
-tide: depths are below 0. Column 0, row 0 of every level starts at 278528 E, 5767168 N. Mayor Island's own map was the
+tide: depths are below 0. Column 0, row 0 of levels 0 to 10 starts at 278528 E, 5767168 N; the map's own corner, where level 11's one
+square starts, is 524,288 m west and south of that: 245760 W, 5242880 N. Mayor Island's own map was the
 square from 425984 E, 5865472 N, 16,384 m a side: column 9, row 6 of level 5.
 
 A square's PNG is grey, 525 x 1575: three pictures of 525 x 525 under each other, the square with 6 cells of its
 neighbours round it. The first two are the high and low bytes of what is left of each height after guessing it from the
 three cells beside it (left + above - above left), 2n for n and 2n - 1 for -n. A height is then n x 0.01 - 299 m at
-levels 0 to 2, n x 0.02 - 600 m at 3 and 4 and n x 0.1 - 4000.05 m at 5 to 10 (`about.json` has these as `world.step` and
+levels 0 to 2, n x 0.02 - 600 m at 3 and 4 and n x 0.1 - 4000.05 m at 5 to 11 (`about.json` has these as `world.step` and
 `world.offset`: the coarse squares reach down to the 3400 m of the deep water in the north-east, and count from
 half a step off the whole metre so that flat ground never lies exactly on a depth line), and 65535 is nothing measured. A square
 of levels 0 to 4 whose lowest or highest (in `tiles.json`) is more than its level's numbers reach counts as level 5 does: four do,
 two by White Island and two on a hill behind the Coromandel coast. The third
 picture says what each cell is: 1 ship, 2 laser over water, 3 land, 4 a gap closed from its edges, 5 a guess, 6 an
 estimate from a coarse grid (NIWA's), 7 an islet with no height, 8 lake, 9 land as a rough shape, and from 16 up land with bush on it, a fifth
-of a metre a step; 10 is ships' sonar as GMRT has it, 11 the world's ocean grid or a guess between ships' tracks. `pi/sea3d/reader.js` reads them.
+of a metre a step; 10 is ships' sonar as GMRT has it, 11 the world's ocean grid or a guess between ships' tracks; 251 is land whose height isn't
+known and 252 sea whose depth isn't: what they have for one is for the picture alone. `pi/sea3d/reader.js` reads them.
 
 What isn't in it: the high protection areas of 2025 round the
 Aldermen and Slipper Island (only Mayor Island's marine reserve is drawn), and a tide table of its own for the
-Coromandel coast (the tide is Tauranga's everywhere, which is wrong off Coromandel Harbour by an hour and more).
+Coromandel coast (the tide is Tauranga's everywhere, which is wrong off Coromandel Harbour by an hour and more; where the sea is
+the plain map's the page says nothing of the tide).
 
 ## Where it comes from, and the licenses
 
@@ -105,7 +114,7 @@ Coromandel coast (the tide is Tauranga's everywhere, which is wrong off Coromand
 | Ships' sonar further out (kind 10), and the ocean grid between the ships (kind 11) | GMRT, the Global Multi-Resolution Topography synthesis, version 4.5.1 (Ryan, W. B. F., et al., 2009. Global Multi-Resolution Topography synthesis. Geochemistry, Geophysics, Geosystems 10, Q03014); GEBCO's grid is in it | CC BY 4.0 |
 | Mayor Island's heights and bush | LINZ: its laser (LiDAR) survey's 1 m ground and surface models | CC BY 4.0 |
 | The rest of the land | LINZ: the New Zealand Contour-Interpolated 8 m DEM | CC BY 4.0 |
-| Names, rocks, tracks, coastline, lakes, islets | LINZ: Topo50 map data and the New Zealand Gazetteer | CC BY 4.0 |
+| Names, rocks, tracks, coastline, lakes, islets | LINZ: Topo50 map data (NZ Coastlines and Islands Polygons, NZ Lake Polygons and spot heights, 1:50k, among it) and the New Zealand Gazetteer | CC BY 4.0 |
 | The marine reserve | Department of Conservation Te Papa Atawhai | CC BY 4.0 |
 | The tide | Worked out from LINZ's tide table for Tauranga, 2027 | CC BY 4.0 |
 | The positions of a few reefs and dive sites | Wikivoyage: Mayor Island | CC BY-SA 4.0 |
