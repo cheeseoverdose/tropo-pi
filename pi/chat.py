@@ -234,9 +234,10 @@ class Chat:
         pid = secrets.randbits(64)
         if photo is not None:
             data, w, h = shrink(photo)
-            self.board.put(pid, data)
             photo = [len(data), w, h, zlib.crc32(data)]
         with self.lock:
+            if photo is not None:               # (in the same breath as its message: when the board is written down, a photo
+                self.board.put(pid, data)       # that is no message's goes)
             if who is not None:
                 self.name_is(who)
             now, sure = self.now()
@@ -443,8 +444,9 @@ class Chat:
                 im.draft("RGB", (640, 640))
                 im = im.convert("RGB")
                 im.thumbnail((640, 640))
-                im.save(path + ".part", "JPEG", quality=80)
-                os.replace(path + ".part", path)
+                part = "%s.%s" % (path, secrets.token_hex(4))       # (two pages may ask for it at once)
+                im.save(part, "JPEG", quality=80)
+                os.replace(part, path)
             with open(path, "rb") as f:
                 return f.read()
         except (OSError, ValueError):

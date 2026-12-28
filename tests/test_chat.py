@@ -269,6 +269,29 @@ class ChatTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "isn't here"):
             b.photo(pid)
 
+    def test_a_photo_posted_as_the_board_is_written_down(self):
+        """When it is written down a photo that is no message's is cleared away: never one whose message is just being put up"""
+        a = self.device(Air(), "Alpha", start=False)
+        a.post("the first")
+        put = a.board.put
+
+        def as_it_is(pid, data):
+            put(pid, data)
+
+            def save():                                 # (as the program's own round does)
+                with a.lock:
+                    a.board.save()
+            t = threading.Thread(target=save, daemon=True)
+            t.start()
+            t.join(0.3)
+            self.saving = t
+        a.board.put = as_it_is
+        pid = a.post("a photo", photo=self.picture((800, 600)))
+        self.saving.join(5)
+        self.assertFalse(self.saving.is_alive())
+        self.assertEqual(a.state()["posts"][-1]["photo"], {"w": 800, "h": 600, "here": True})
+        self.assertGreater(len(a.photo(pid)), 1000)
+
     def test_photos_that_arent(self):
         a = chat.Chat(os.path.join(self.tmp.name, "a"))
         with self.assertRaisesRegex(ValueError, "isn't a photo"):
