@@ -32,7 +32,10 @@ import time
 L_SHARED = 0
 # The levels: what a radio's "top" in a header means for the panel (name, bit/s as the user sees it moved)
 LEVELS = (("1 kbit/s (FM radio)", 1000), ("LoRa 0.3 kbit/s", 290), ("LoRa 0.9 kbit/s", 900), ("LoRa 2.6 kbit/s", 2600),
-          ("4.8 kbit/s", 4800), ("9.6 kbit/s", 9600), ("15 kbit/s", 15000))
+          ("4.8 kbit/s", 4800), ("9.6 kbit/s", 9600), ("15 kbit/s", 15000),
+          # ... and those that only LilyGO radios have between themselves
+          ("LoRa 0.16 kbit/s", 160), ("LoRa 0.09 kbit/s", 90), ("LoRa 0.05 kbit/s", 50), ("LoRa 0.02 kbit/s", 24),
+          ("38 kbit/s", 38400), ("100 kbit/s", 100000), ("300 kbit/s", 300000))
 K_DATA, K_UI, K_ACK = 1, 2, 3
 PT_AX25, PT_MAIL, PT_OBJECT, PT_FILE, PT_TEXT = 1, 2, 3, 4, 5
 CALL_ALL = "QST"

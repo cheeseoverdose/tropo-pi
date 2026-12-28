@@ -34,6 +34,10 @@
 # panel's Satellites page or by itself as one rises, and what it follows read for the page. The radio sets the
 # frequencies and corrects them for Doppler itself.
 #
+# A LilyGO radio with Tropo on it can be on the USB cable instead of a DM-32UV (radio_lily.py): it answers the same
+# requests for its GPS copy, its APRS and packet, runs the 70 cm link's kind of link by itself on its own band, and has
+# its own settings and state read, and changed, from the page.
+#
 # Mail's transmit power through the cable (radio_power.py): with a level picked on the Mail page, it goes on the radio
 # while mail has the radio (a check-in in the field; a home station or a relay while it answers), mail's frames wait
 # until it is there, and the radio's own setting is put back after.
@@ -323,8 +327,14 @@ class RadioLink(threading.Thread):
         # with packet radio's commands
         self.sat = radio_sat.Control(self._request, status, log, link_error=LinkError, no_answer=NoAnswer,
                                      fix=self._sat_fix, busy=self._sat_busy)
+        import radio_lily
+        # A LilyGO radio's own settings and state (its page's asks come the same way). Tropo Tab says what a tablet knows
+        # of itself: it runs on a battery, and its clock is right
+        self.lily = radio_lily.Control(self._request, status, log, link_error=LinkError, no_answer=NoAnswer,
+                                       battery=os.environ.get("TROPO_ON_BATTERY") == "1",
+                                       clock_ok=lambda: os.environ.get("TROPO_CLOCK_RIGHT") == "1")
         if self.packet is not None:
-            self.packet.other_cmd = self.sat.command
+            self.packet.other_cmd = lambda kind, arg: (self.sat if kind.startswith("sat_") else self.lily).command(kind, arg)
         import radio_power
         # The power mail goes at, when the Mail page picks one: put on the radio while mail has it, the radio's own
         # put back after. The drivers hold mail's frames until it is there
@@ -432,8 +442,9 @@ class RadioLink(threading.Thread):
 
     def _data_reset(self, radio):
         """Packet radio and DMR data told the radio was found (its id) or lost (None)"""
+        import radio_lily
         if self.packet is not None:
-            self.packet.reset(radio)
+            self.packet.reset(radio, self.features if radio is not None else None)
         if self.dgram is not None:
             self.dgram.reset(radio, self.features if radio is not None else None)
         if self.tlink is not None:
@@ -441,7 +452,9 @@ class RadioLink(threading.Thread):
         if radio is None:
             self.gps_now = None
         self.sat.reset(radio, self.features if radio is not None else None)
-        self.power.reset(radio)
+        self.lily.reset(radio, self.features if radio is not None else None, self.radio)
+        # Mail's power is one of a DM-32UV's levels: any other radio sends at its own
+        self.power.reset(None if radio_lily.FEATURE_LINK in self.features else radio)
 
     def _mail_use(self):
         """The way mail has the radio now ("fm", "dmr" or "70cm"), for radio_power; None when it doesn't"""
@@ -465,7 +478,7 @@ class RadioLink(threading.Thread):
             raise
         except Exception as e:      # mail's power is an extra: a fault of its own stops it, not the cable's work
             self.power.fail(e)
-        each = (self.packet, self.dgram, self.tlink, self.sat)
+        each = (self.packet, self.dgram, self.tlink, self.sat, self.lily)
         for i in range(len(each)):
             k = (self.data_turn + i) % len(each)
             if each[k] is not None and each[k].due(now):
@@ -541,7 +554,8 @@ class RadioLink(threading.Thread):
                     self._where()
                 fast = self.hearing is not None or (self.packet is not None and self.packet.busy()) or \
                     (self.dgram is not None and self.dgram.busy()) or \
-                    (self.tlink is not None and self.tlink.busy()) or self.sat.busy() or self.power.busy()
+                    (self.tlink is not None and self.tlink.busy()) or self.sat.busy() or self.power.busy() or \
+                    self.lily.busy()
                 time.sleep(0.02 if fast else 0.1)
             except NoAnswer:
                 self.misses += 1
@@ -560,6 +574,7 @@ class RadioLink(threading.Thread):
                 time.sleep(2)
 
     def _find_radio(self):
+        import radio_lily
         try:
             self._request(PING, b"tropo")
         except NoAnswer:
@@ -574,7 +589,14 @@ class RadioLink(threading.Thread):
             uid = "radio"
         self.features = kv.get("features", "").split(",")
         self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", ""),
-                      "forgets": FORGET_FEATURE in self.features}   # it deletes a day of its track when asked
+                      "forgets": FORGET_FEATURE in self.features,   # it deletes a day of its track when asked
+                      "radio": kv.get("radio"),                     # the radio inside, where it says ("SX1262, 865 MHz")
+                      "lily": radio_lily.FEATURE_LINK in self.features}     # one of LilyGO's, that runs the link itself
+        if self.radio["lily"]:
+            try:
+                self.ser.baudrate = radio_lily.FAST_BAUD
+            except Exception:       # a port that won't: it only makes a program that reckons by it wait for nothing
+                pass
         self.forget, self.forget_asked, self.forget_busy, self.forget_from = None, (None, 0), 0, 0.0
         self.backup_due = time.monotonic() + BACKUP_AFTER_S if self.backups and "CPS_FAST" in self.features else None
         self.misses = 0

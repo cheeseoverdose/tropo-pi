@@ -17,6 +17,9 @@
 # of the link (their kind MAIL), one at a time, each acknowledged by the other station's radio. Data mode is then on
 # for mail as well: for a check-in the field asked for, and at a home station that answers. The owner's messages and
 # files wait while a check-in is under way.
+#
+# A LilyGO radio on the cable (radio_lily.py) runs the link itself, on its own channel, whenever it is on: there is no
+# data mode to turn on, messages go to it whole and come from it whole, and what it can carry is its own affair.
 
 import collections
 import os
@@ -25,6 +28,7 @@ import time
 
 import ax25
 import mail_link
+import radio_lily
 import tlink
 
 LINK = 0x2F
@@ -42,6 +46,7 @@ FEATURE = "LINK_DATA"
 POLL_ON_S = 2.0             # data mode on: its keep-alive, and the panel's status
 POLL_AIR_S = 0.3            # ... while the radio has a burst of ours: how it ended
 POLL_OFF_S = 5.0            # off: the status alone
+POLL_WHOLE_S = 1.0          # a radio that runs the link itself: whether something came
 READ_S = 0.25               # what the radio heard, while data mode is on
 READ_BUSY_S = 0.1           # ... while a message is going or coming
 CMDS_S = 0.25               # the panel's commands and settings
@@ -85,6 +90,7 @@ class Driver:
         self.request, self.store, self.status, self.log, self.now, self.wall = request, store, status, log, now, wall
         self.link_error, self.no_answer = link_error, no_answer
         self.engine = tlink.Engine(now=now)
+        self.whole = False          # the radio runs the link itself (a LilyGO one): the engine is radio_lily's then
         # Mail over the link: mail_link's Service for this way, on the same mail store as packet radio's (beside the
         # link's store, unless mail_dir says where)
         self.mail_out = collections.deque()     # its frames for the air, oldest first
@@ -122,8 +128,14 @@ class Driver:
         if self.radio is not None and radio is None:
             self._lost("The radio stopped answering on the cable")
         self.radio = radio
-        self.supported = None if radio is None or features is None or FEATURE in features else False
+        whole = radio is not None and radio_lily.FEATURE_LINK in (features or [])
+        if whole or self.whole:
+            self.engine = radio_lily.Engine(self.now, self.link_error, self.no_answer) if whole else tlink.Engine(now=self.now)
+        self.whole = whole
+        self.supported = None if radio is None or features is None or FEATURE in features or whole else False
         self.st = None
+        if self.settings is not None:
+            self._on(self.settings)
         self.next_poll = self.next_read = 0.0
         self._report()
 
@@ -143,7 +155,8 @@ class Driver:
     def busy(self):
         """Something is going or coming: radio_link loops faster"""
         return self.radio is not None and bool(self.st and self.st["on"]) and (
-            self.engine.busy() or self.rx is not None or self.mail.busy() or bool(self.mail_out))
+            self.engine.busy() or self.rx is not None or self.mail.busy() or bool(self.mail_out) or
+            (self.whole and self.engine.held > 0))
 
     # --- every loop: the panel's commands and settings, the link's timers, the next message ---
     def tick(self):
@@ -161,6 +174,8 @@ class Driver:
                             self.engine.cancel(handle, "Stopped")
                 elif kind == "hz":
                     self.hz_ask = int(arg)      # the radio is told at its next turn (step)
+                elif kind == "seen" and self.whole:
+                    self.engine.seen = True     # what came has been looked at: the radio needn't say so any more
             for kind, arg in self.mail.take_cmds():
                 self._mail_command(kind, arg)
             self._want()
@@ -171,11 +186,18 @@ class Driver:
         self.mail.events()          # its frames' log is packet radio's monitor's: not kept here
         self._events()
 
+    def _on(self, s):
+        """The link is on for the owner: as set, or because the radio on the cable is always on it"""
+        self.user_on = bool(s["on"]) or self.whole
+        self._want()
+
     def _apply(self, s):
         was = self.settings or {}
         self.settings = s
-        self.user_on = bool(s["on"])
-        self._want()
+        self._on(s)
+        if self.whole:
+            self._report()
+            return
         if s["on"] and not was.get("on"):
             self.asked_on = self.now()
             self.next_poll = 0.0
@@ -361,16 +383,18 @@ class Driver:
                 _, src, _msg, done, total, _ptype = ev
                 self.rx = {"from": src, "done": done, "total": total, "t": self.wall()}
             elif ev[0] == "deliver":
-                _, src, dst, ptype, data, _msg = ev
+                _, src, dst, ptype, data = ev[:5]
                 self.rx = None
-                self._deliver(src, dst, ptype, data)
+                self._deliver(src, dst, ptype, data, ev[6] if len(ev) > 6 else 0)
 
-    def _deliver(self, src, dst, ptype, data):
+    def _deliver(self, src, dst, ptype, data, age=0):
+        """age: how long ago it came, for one that waited on the radio"""
         to_all = dst == tlink.CALL_ALL
+        came = {"t": self.wall() - age} if age else {}
         if ptype == tlink.PT_TEXT:
             text = data.decode("utf-8", "replace")
             self.store.add("in", src, "text", "received", text=("To everyone: " if to_all else "") + text,
-                           bytes=len(data), t_done=self.wall())
+                           bytes=len(data), t_done=self.wall(), **came)
             self.log("Link: a message from", src)
         elif ptype == tlink.PT_FILE:
             try:
@@ -380,7 +404,7 @@ class Driver:
                 return
             stem = self.store.save_file(name, content)
             self.store.add("in", src, "file", "received", name=name, bytes=len(content), file=stem, t_done=self.wall(),
-                           img=1 if tlink.image_type(content) else 0)
+                           img=1 if tlink.image_type(content) else 0, **came)
             self.log("Link: a file from", src + ":", name, "(%d bytes)" % len(content))
         elif ptype == tlink.PT_MAIL:
             self._mail_heard(data)
@@ -392,6 +416,8 @@ class Driver:
             return False
         if now >= self.next_poll or self.hz_ask is not None:
             return True
+        if self.whole:
+            return self.st is not None and self.engine.due(now)
         if self.st and self.st["on"]:
             return now >= self.next_read or self._can_send()
         return False
@@ -407,6 +433,12 @@ class Driver:
                 self._set_hz(now)
             elif now >= self.next_poll:
                 self._poll(now)
+            elif self.whole:
+                self.engine.step(now, self._req)
+                self._events()
+                if self.rx is not None and self.wall() - self.rx["t"] > 30:
+                    self.rx = None          # it stopped coming
+                self._report()
             elif self.st and self.st["on"] and now >= self.next_read:
                 self._read(now)
             elif self._can_send():
@@ -450,8 +482,12 @@ class Driver:
         on = bool(self.st and self.st["on"])
         ask = ASK_ON if self.want else ASK_OFF if on else ASK_STATUS
         try:
-            st = decode_poll(self._req(bytes([OP_POLL, ask])))
-        except (struct.error, IndexError) as ex:
+            d = self._req(bytes([OP_POLL, ask]))
+            st = decode_poll(d)
+            if self.whole:
+                held, _going, coming = d[44 + d[43]:47 + d[43]]
+                self.engine.polled(held, coming)
+        except (struct.error, IndexError, ValueError) as ex:
             raise Unsupported() from ex     # not the answer this was written for: another firmware's
         if st["version"] != VERSION:
             raise Unsupported()
@@ -463,7 +499,9 @@ class Driver:
             self.asked_on = None
             if not on:
                 self.next_read = now
-            if self.air_serial is not None and st["serial"] != self.air_serial and not st["queued"]:
+            if self.whole:
+                pass                                # it says how each message went itself
+            elif self.air_serial is not None and st["serial"] != self.air_serial and not st["queued"]:
                 self.air_serial = None              # our burst has ended: on the air, or not
                 self.engine.burst_result(st["last"] == LAST_SENT)
             # Mail goes only on the link's channel: a check-in stops if the radio leaves it, the home answers only there
@@ -471,7 +509,8 @@ class Driver:
             self._drop_mail()
         else:
             if on or self.air_serial is not None:
-                self._lost("The link's data mode ended on the radio")     # its own 30 s, or we turned it off
+                self._lost("The radio was turned off" if self.whole else
+                           "The link's data mode ended on the radio")     # its own 30 s, or we turned it off
             self.mail.radio_idle()          # nothing more goes: a check-in's last frames went, or never will
         if self.mail_pending is not None:
             if st["on"]:
@@ -479,7 +518,8 @@ class Driver:
             elif now - self.mail_pending > MAIL_START_S:
                 self._mail_refuse("The link's data mode didn't start on the radio")
         self.note = self._why(st, now) or self._mail_mismatch(st)
-        self.next_poll = now + (POLL_AIR_S if self.air_serial is not None else POLL_ON_S if self.want else POLL_OFF_S)
+        self.next_poll = now + (POLL_WHOLE_S if self.whole else POLL_AIR_S if self.air_serial is not None else
+                                POLL_ON_S if self.want else POLL_OFF_S)
         self.last_poll = now
         if now >= self.next_peers:
             self.next_peers = now + PEERS_S
@@ -494,6 +534,9 @@ class Driver:
         """What keeps messages from going just now, in words for the panel (None: nothing does)"""
         if not self.want:
             return None
+        if self.whole:
+            return "The radio has no callsign: set it in its settings" if not st["call"] else \
+                "The radio is turned off, or in CW: turn it on in its settings" if not st["on"] else None
         if not st["on"]:
             return "The radio hasn't turned the link on" if self.asked_on is not None and \
                 now - self.asked_on > START_S else None
@@ -552,6 +595,8 @@ class Driver:
             "rx": bool(st and st["rx"]), "on_channel": bool(st and st["on_channel"]),
             "hz": st["hz"] if st else None, "call": st["call"] if st else None,
             "top": tlink.level_name(st["top"]) if st else None, "note": self.note,
+            # it runs the link itself, always; and then how big a file each station would take from it now
+            "whole": self.whole, "fits": dict(self.engine.fits, **{"": self.engine.fits_new}) if self.whole else None,
             "going": self.engine.busy(), "coming": self.rx,
             "counts": {k: st[k] for k in ("headers", "heard_blocks", "bad", "sent", "taken", "acks", "lost")} if st else None,
             "updated": self.wall()})

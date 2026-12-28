@@ -20,6 +20,7 @@ import time
 import mail_link
 import packet
 import radio_aprs
+import radio_lily
 import voice_memo
 
 PKT = 0x2B
@@ -223,6 +224,7 @@ class Driver:
         self.radio = None
         self.supported = None
         self.st = None
+        self.listen = False                 # the radio's frames come over its own link, whenever it is on: always heard
         self.msgs = None
         self.serial = None
         self.call = None
@@ -234,14 +236,17 @@ class Driver:
         self.msgs_due = False
 
     # --- the radio found, or gone ---
-    def reset(self, radio):
-        """radio_link found the radio (its id) or lost it (None)"""
+    def reset(self, radio, features=None):
+        """radio_link found the radio (its id, and the features its firmware names) or lost it (None)"""
         if self.radio is not None and radio is None:
             self.engine.drop_all("the radio stopped answering on the cable")
             self.memos.failed("the radio stopped answering on the cable")
             self.mail.failed("The radio stopped answering on the cable")
             self._mail_refuse(None)
         self.radio = radio
+        self.listen = radio is not None and radio_lily.FEATURE_LINK in (features or [])
+        if self.settings is not None:
+            self._apply(self.settings)
         self.aprs_ctl.reset(radio)
         self.supported = self.st = self.msgs = self.serial = None
         self.out.clear()
@@ -288,7 +293,7 @@ class Driver:
         if (s["term_ssid"], s["mailbox_ssid"]) != (e.term_ssid, e.mailbox_ssid):
             e.drop_all("the SSIDs changed")
             e.term_ssid, e.mailbox_ssid = s["term_ssid"], s["mailbox_ssid"]
-        e.mailbox_on = s["mailbox"]
+        e.mailbox_on = s["mailbox"] and bool(s["on"] or not self.listen)     # (not for listening alone)
         if not s["mailbox"]:
             for link in [l for l in e.links.values() if l.role == "mailbox"]:
                 link.disconnect()
@@ -319,7 +324,7 @@ class Driver:
         self.engine.beacon_on = self.user_want      # no ID beacon when packet is on only for mail
         self.mail_wants = self.mail.wants_packet()
         self.want = self.user_want or self.mail_pending is not None or self.mail_wants or \
-            self.memos.wants_packet()
+            self.memos.wants_packet() or self.listen
 
     def mail_has_radio(self):
         """Mail has the radio now (radio_power.py asks: its power for mail belongs on the radio): packet mode is on,
@@ -389,7 +394,7 @@ class Driver:
 
     def _command(self, kind, arg):
         e = self.engine
-        if kind.startswith("sat_"):         # the Satellites page's: radio_sat.py's, in radio_link
+        if kind.startswith(("sat_", "board_")):     # the Satellites page's and a LilyGO radio's settings': radio_link's
             if self.other_cmd is not None:
                 self.other_cmd(kind, arg)
             return
@@ -625,7 +630,7 @@ class Driver:
         e = self.engine
         self.status(packet={
             "radio": self.radio is not None, "supported": self.supported, "want": self.want,
-            "on": st.get("on", False), "kiss": st.get("kiss", False), "rx": st.get("rx", False),
+            "on": st.get("on", False), "listen": self.listen, "kiss": st.get("kiss", False), "rx": st.get("rx", False),
             "narrow": st.get("narrow", False), "can_send": st.get("can_send", False),
             "sending": st.get("sending", False), "rx_hz": st.get("rx_hz", 0), "tx_hz": st.get("tx_hz", 0),
             "queued": st.get("queued", 0), "heard": st.get("heard", 0), "sent": st.get("sent", 0),

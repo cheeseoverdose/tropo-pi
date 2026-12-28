@@ -26,7 +26,8 @@ BLOCK = {"no_call": "The radio has no callsign: set it in Tools > APRS",
          "no_freq": "The radio has no APRS frequency: set it in Tools > APRS",
          "not_amateur": "The radio's APRS frequency isn't in an amateur band",
          "no_position": "The radio has no position yet: wait for a GPS fix",
-         "no_afsk": "This radio can't send APRS tones"}
+         "no_afsk": "This radio can't send APRS tones",
+         "radio_off": "The radio is turned off: turn it on in its settings"}
 FAIL = {"busy": "the channel stayed busy", "aborted": "it was stopped (PTT, or the channel changed)",
         "no_key": "the transmitter didn't key", "no_afsk": "the tones wouldn't start",
         "timeout": "the tones didn't finish"}
@@ -47,6 +48,11 @@ def parse_view(data):
 
 def freq_ok(hz):
     return any(abs(hz - h) <= HZ_NEAR for h in APRS_HZ)
+
+
+def over_link(v):
+    """The radio's APRS goes over its own link, on the link's channel (a LilyGO radio's): 144.575 isn't its business"""
+    return v.get("aprs.way") == "link"
 
 
 def _int(v, default=0):
@@ -131,7 +137,8 @@ class Control:
         hz = _int(v.get("aprs.freq_hz"))
         last_ms = _int(v.get("aprs.last_ms"))
         wx = v.get("set.aprs_wx")
-        return {"built": True, "call": v.get("aprs.call") or None, "freq_hz": hz, "freq_ok": freq_ok(hz),
+        return {"built": True, "call": v.get("aprs.call") or None, "freq_hz": hz, "freq_ok": over_link(v) or freq_ok(hz),
+                "link": over_link(v),
                 "block": v.get("aprs.block", "ok"), "block_text": BLOCK.get(v.get("aprs.block")),
                 "position": v.get("aprs.pos_valid") == "1", "ssid": _int(v.get("set.aprs_ssid")),
                 "wx": WX_NAME.get(_int(wx, -1)) if wx is not None else None, "wx_settable": wx is not None,
@@ -150,7 +157,7 @@ class Control:
         if v.get("aprs.built") != "1":
             raise ValueError("The radio's firmware has no APRS")
         hz = _int(v.get("aprs.freq_hz"))
-        if not freq_ok(hz):
+        if not over_link(v) and not freq_ok(hz):
             raise ValueError("The radio's APRS frequency is %.3f MHz, not New Zealand's 144.575: nothing went"
                              % (hz / 1e6))
         if v.get("aprs.block") in BLOCK:
