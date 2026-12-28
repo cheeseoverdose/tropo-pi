@@ -184,7 +184,7 @@ class TestPanelStatus(unittest.TestCase):
     def test_status(self):
         j = self.get("/api/status").get_json()
         self.assertEqual([m["id"] for m in j["modes"]], ["robot36", "scottie1", "martin1", "pd120"])
-        self.assertEqual(set(j["unread"]), {"aprs", "mailbox", "memos", "email", "dmr", "tlink"})
+        self.assertEqual(set(j["unread"]), {"aprs", "mailbox", "memos", "email", "dmr", "tlink", "chat"})
         self.assertIs(j["packet_on"], False)
         self.assertIs(j["dmr_on"], False)
 

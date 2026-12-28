@@ -44,6 +44,9 @@ the shack does it all beside your station's other programs: see
   through a second Tropo Pi at home that fetches and sends it with Gmail,
   and if they can't hear each other, a third one between them as a relay.
   By packet on FM, over DMR data, or over the 70 cm link.
+- **Tropo Chat:** one message board for all the Tropo devices on the same
+  Wi-Fi, with your name on what you write, radio or no radio (see
+  [below](#tropo-chat)).
 - **DMR data:** messages, photos and small files between your two Tropo Pis
   as DMR's own packet data. The other radio acknowledges every piece
   (what it missed goes again), and its Pi answers once it has the whole
@@ -564,6 +567,30 @@ picture for one request, and stops: your own station under your remote control
 SSTV picture has your callsign on it and as its FSK ID, and a photo as data
 goes as everything else does over DMR data and the 70 cm link, each piece
 under your callsign (condition 2).
+
+## Tropo Chat
+
+**Messages > Tropo Chat** is a message board that every Tropo device on the
+same Wi-Fi shares: a Pi, a tablet, a T-Display P4, a T-Deck, a T-Beam. What you
+write shows on all of them within a second, the newest at the top, with your
+name (each phone keeps its own) and what it was written on. It is there
+whether a radio is plugged in or not. Nothing goes on the air, and it needs no
+internet: at home the devices are on the house's Wi-Fi, and away from it on
+the Pi's own.
+
+- **No device in the middle.** Each has a copy of the board, the newest 100
+  messages. One that was off, or somewhere else, gets what it missed from any
+  of the others within a minute of coming back. A Pi that is on two networks
+  at once (its hotspot, and the house's by a USB adapter) passes the messages
+  from one to the other.
+- **Take down**, under a message written on this Pi, takes it off the board
+  everywhere.
+- **Anyone with a Tropo device on that Wi-Fi can read it**, and write on it:
+  there is no password but the Wi-Fi's own.
+- **Some networks keep their devices apart** (a guest Wi-Fi, "AP isolation" in
+  a router's settings). Then the page says that no other Tropo device is there.
+
+How it works is at the top of `chat.py`: small UDP packets on port 48767.
 
 ## The GPS copy
 

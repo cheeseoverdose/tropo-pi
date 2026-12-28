@@ -49,6 +49,10 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   with Gmail, and a third as a relay between them where they can't hear each
   other (off unless you set one up). By packet on FM or over DMR data; the
   format is published in [pi/README.md](pi/README.md#mail).
+- **Tropo Chat**: a message board that every Tropo device on the same Wi-Fi
+  shares (Pi, tablet, T-Display P4, T-Deck, T-Beam), with your name on what
+  you write. It needs no radio, no internet and nothing in the middle. See
+  [pi/README.md](pi/README.md#tropo-chat).
 - **Weather**: a Kestrel DROP read over Bluetooth and passed to the radio,
   which shows it and, if you choose, sends it in your APRS beacons or as an
   APRS weather station.

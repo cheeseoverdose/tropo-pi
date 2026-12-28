@@ -37,6 +37,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -52,6 +53,7 @@ from pysstv.sstv import FREQ_BLACK, FREQ_SYNC, byte_to_freq
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import camera       # noqa: E402
+import chat         # noqa: E402
 import dmr_link     # noqa: E402
 import dmr_store    # noqa: E402
 import link_store   # noqa: E402
@@ -818,7 +820,7 @@ def pkt_unread():
 
 
 def unread():
-    """What hasn't been read yet, for the badges: the Messages tab's (APRS, emails, voice memos), the packet
+    """What hasn't been read yet, for the badges: the Messages tab's (APRS, emails, voice memos, Tropo Chat), the packet
     mailbox's (More > Packet radio), DMR data's (More > DMR data) and the 70 cm link's (More > 70 cm link)"""
     with pkt_lock:
         db = pkt()
@@ -827,6 +829,7 @@ def unread():
     out["email"] = mail_unread()
     out["dmr"] = dmr_unread()
     out["tlink"] = tlink_unread()
+    out["chat"] = CHAT.unread()
     return out
 
 
@@ -853,8 +856,58 @@ def summary_items(limit=5):
     items += mail_summary_items()
     items += dmr_summary_items()
     items += tlink_summary_items()
+    said = CHAT.newest()
+    if said:
+        items.append({"kind": "chat", "who": said["who"] or said["on"] or said["what"], "t": said["t"] or time.time(),
+                      "ref": said["id"], "text": "Tropo Chat · " + said["text"]})
     items.sort(key=lambda x: x["t"] or 0, reverse=True)
     return items[:limit]
+
+
+# --- Tropo Chat (chat.py): a board of messages that every Tropo device on the same Wi-Fi has -------------------------
+
+CHAT_DIR = os.path.join(DATA, "chat")
+_clock = {"set": False}         # a phone's page has seen to it that this Pi's clock is right, or that it was
+
+
+def chat_name():
+    """What this Pi is called there: its hotspot's name, as its owner knows it by, or else its own"""
+    return pi_slow().get("wifi_name") or socket.gethostname()
+
+
+def clock_right():
+    """Whether this Pi's clock can be gone by: set from the internet, from the radio's GPS, or by a phone's page"""
+    return bool(_clock["set"] or pi_slow().get("clock_synced") or bridge_status().get("clock_set"))
+
+
+CHAT = chat.Chat(CHAT_DIR, chat.PI, chat_name, sure=clock_right, log=lambda *a: print(*a, flush=True),
+                 port=int(os.environ.get("TROPO_CHAT_PORT", chat.PORT)), at=os.environ.get("TROPO_CHAT_AT", ""))
+
+
+@app.route("/api/chat", methods=["GET", "POST"])
+def api_chat():
+    """GET: the board, oldest message first, who else is on this Wi-Fi, and the name last written with (?rev=: without
+    the messages when they are still those). POST {text, who}: a message put on it, for everybody"""
+    if request.method == "POST":
+        j = request.get_json(force=True) or {}
+        return ok(id=CHAT.post(j.get("text") or "", j.get("who")))
+    rev = request.args.get("rev", type=int)
+    if not rev:
+        CHAT.look()                     # it was opened just now
+    return jsonify(ok=True, **CHAT.state(rev))
+
+
+@app.route("/api/chat/read", methods=["POST"])
+def api_chat_read():
+    CHAT.read()
+    return ok()
+
+
+@app.route("/api/chat/<pid>", methods=["DELETE"])
+def api_chat_down(pid):
+    """A message that was written on this Pi, taken down again everywhere"""
+    CHAT.down(pid)
+    return ok()
 
 
 # --- Email by radio (mail_store.py's file, shared with the bridge, whose mail_link.py checks in over the radio, and at
@@ -3725,8 +3778,10 @@ def api_clock():
     if phone < 1.7e9:
         raise ValueError("No time")
     if pi_status()["clock_synced"] or abs(phone - time.time()) < 60:
+        _clock["set"] = True
         return ok(set=False)
     code, out = run("date", "-s", "@%d" % int(phone))
+    _clock["set"] = _clock["set"] or code == 0
     return ok(set=code == 0)
 
 
@@ -3831,6 +3886,7 @@ if __name__ == "__main__":
     threading.Thread(target=band_loop, daemon=True).start()
     threading.Thread(target=awake_loop, daemon=True).start()
     threading.Thread(target=cam_loop, daemon=True).start()      # photos asked for over the air, when that is on
+    threading.Thread(target=CHAT.run, daemon=True).start()      # Tropo Chat, with the others on this Wi-Fi
     try:
         from waitress import serve
         serve(app, host=a.host, port=a.port, threads=6)

@@ -169,6 +169,9 @@ details.card[open] summary { margin-bottom:10px; }
   white-space:pre-wrap; word-break:break-word; }
 .bub.out { align-self:flex-end; background:#2f4a31; border-radius:15px 15px 4px 15px; }
 .bub small { display:block; color:var(--dim); font-size:12px; margin-top:3px; }
+.bubbles.board { max-height:none !important; overflow:visible; margin:14px 0 0; }
+.board .bub > span { white-space:pre-wrap; overflow-wrap:anywhere; } .board .bub > b { display:block; color:var(--accent); font-size:14px; }
+.board-in { align-items:flex-end; } .board-in textarea { min-height:48px; max-height:160px; resize:none; }
 .bub small a { color:var(--warn); margin-left:8px; }
 .term { background:#0a0d10; border-radius:10px; padding:8px 9px; height:44vh; overflow:auto; white-space:pre-wrap;
   word-break:break-word; font:12px/1.4 ui-monospace, Menlo, Consolas, monospace; }
@@ -589,12 +592,13 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
 </section>
 
-<!-- Messages: APRS, mail and voice memos -->
+<!-- Messages: APRS, mail, voice memos and Tropo Chat -->
 <section id="s-msg" data-title="Messages">
   <div class="seg3" id="m-seg">
     <button data-m="aprs" class="on">APRS<span class="badge" id="m-b-aprs" hidden></span></button>
     <button data-m="mail" id="m-mailbtn">Mail<span class="badge" id="m-b-mail" hidden></span></button>
     <button data-m="voice">Voice<span class="badge" id="m-b-voice" hidden></span></button>
+    <button data-m="chat">Tropo Chat<span class="badge" id="m-b-chat" hidden></span></button>
   </div>
 
   <div id="m-aprs" class="msplit">
@@ -748,6 +752,23 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <div class="heard" id="v-list"></div>
       <p class="note" id="v-none">Memos sent as data are heard here, and on any Tropo Pi, while Packet is on.</p>
       <p class="note" id="v-tools" hidden></p>
+    </div>
+  </div>
+
+  <div id="m-chat" class="msplit" hidden>
+    <div class="card">
+      <h2>Tropo Chat</h2>
+      <p class="note" style="margin-top:0">A message board shared by every Tropo device on the same Wi-Fi: Pi, tablet, T-Display P4, T-Deck and T-Beam. What you post
+        shows on all of them, with your name. It needs no radio and no internet, and nothing goes on the air. Anyone with a Tropo device on this Wi-Fi can read it.</p>
+      <p class="note" id="ct-here" style="margin-bottom:0"></p>
+    </div>
+    <div class="card">
+      <label class="field"><span>Your name</span><input id="ct-name" type="text" maxlength="24" autocomplete="nickname" spellcheck="false" placeholder="It goes with what you post"></label>
+      <div class="inline board-in"><textarea id="ct-text" rows="1" maxlength="480" placeholder="Message to everyone" autocomplete="off"></textarea><button class="primary" id="ct-send">Post</button></div>
+      <p class="note warn" id="ct-err" hidden></p>
+      <p class="note" id="ct-none" style="margin-bottom:0" hidden>Nothing on the board yet.</p>
+      <div class="bubbles board" id="ct-list" hidden></div>
+      <button class="wide" id="ct-more" style="margin-top:4px" hidden></button>
     </div>
   </div>
 </section>
@@ -1898,16 +1919,79 @@ document.addEventListener("keydown", e => {
   else if (full) full.click();
   else if (!e.target.closest("input, textarea, select") && !$("back").hidden) $("back").click();
 });
-// Messages: APRS, mail and voice memos, one at a time
+// Messages: APRS, mail, voice memos and Tropo Chat, one at a time
 function mSeg(m) {
   msgSeg = m;
   for (const b of $("m-seg").children) b.classList.toggle("on", b.dataset.m === m);
-  for (const k of ["aprs", "mail", "voice"]) hid($("m-" + k), k !== m);
+  for (const k of ["aprs", "mail", "voice", "chat"]) hid($("m-" + k), k !== m);
+  if (m === "chat") ctPoll(true);
   if (m === "aprs") { pkRevs.aprs = undefined; pkPoll(); }
   if (m === "voice") vLoad(true).catch(() => {});
   if (m === "mail" && window.mailLoad) mailLoad(true).catch(e => toast(e.message));
 }
 for (const b of $("m-seg").children) b.onclick = () => mSeg(b.dataset.m);
+
+// --- Tropo Chat (chat.py): the board that every Tropo device on this Wi-Fi has. Whose name goes with what is written is kept
+// by each phone for itself; one that hasn't any yet begins with the last that was used on this device
+const chatOn = () => cur === "s-msg" && msgSeg === "chat";
+const CT_FIRST = 30;                            // so many of them at first
+let ctRev = 0, ctT = null, ctBusy = false, ctMe = null, ctAll = false, ctIn = null;
+try { ctMe = localStorage.getItem("chat.name"); } catch (e) { /* no storage here */ }
+$("ct-name").oninput = () => { ctMe = $("ct-name").value; try { localStorage.setItem("chat.name", ctMe); } catch (e) { /* none */ } };
+async function ctPoll(first) {
+  clearTimeout(ctT);
+  if (!chatOn() || document.hidden) return;
+  if (!ctBusy) {
+    ctBusy = true;
+    try { ctDraw(await api("/api/chat?rev=" + (first ? 0 : ctRev))); } catch (e) { /* the line at the top says so */ }
+    ctBusy = false;
+  }
+  ctT = setTimeout(ctPoll, 1500);
+}
+document.addEventListener("visibilitychange", () => ctPoll());
+const ctIs = h => h.name && h.name.toLowerCase() !== h.what.toLowerCase() ? h.what + " “" + h.name + "”" : h.what;
+function ctDraw(j) {
+  const n = $("ct-name");
+  if (ctMe === null && j.name && document.activeElement !== n && !n.value) n.value = j.name;
+  else if (ctMe !== null && n.value !== ctMe) n.value = ctMe;
+  txt($("ct-here"), j.why ? j.why : j.here.length ? "On this Wi-Fi now: " + j.here.map(ctIs).join(", ") + ", and this " + j.this.what + "." :
+    "No other Tropo device is on this Wi-Fi just now. What you post waits here, and goes to each of them once it is.");
+  $("ct-here").classList.toggle("warn", !!j.why);
+  if (!j.posts) return;
+  ctRev = j.rev; ctIn = j;
+  ctPosts();
+  if (j.unread) api("/api/chat/read", { body: {} }).then(() => poll()).catch(() => {});
+}
+function ctPosts() {                            // the newest at the top, as on a board
+  const g = $("ct-list"), all = ctIn.posts.slice().reverse(), some = ctAll ? all : all.slice(0, CT_FIRST);
+  g.textContent = "";
+  for (const p of some) {
+    const b = document.createElement("div"), w = document.createElement("b"), t = document.createElement("span"), s = document.createElement("small");
+    b.className = p.mine ? "bub out" : "bub"; w.textContent = p.who || "On " + ctIs({ name: p.on, what: p.what });
+    t.textContent = p.text;
+    s.textContent = [p.who && "on " + (p.mine ? "this " + p.what : ctIs({ name: p.on, what: p.what })), p.t && when(p.t)].filter(Boolean).join(" · ");
+    if (p.mine) {
+      const a = document.createElement("a"); a.href = "#"; a.className = "del"; a.textContent = "Take down"; s.append(a);
+      a.onclick = async e => { e.preventDefault();
+        if (await ask("Take this message down, on every device?", "Take it down", true)) api("/api/chat/" + p.id, { method: "DELETE" }).then(() => ctPoll()).catch(x => toast(x.message)); };
+    }
+    b.append(w, t, s); g.append(b);
+  }
+  hid(g, !all.length); hid($("ct-none"), all.length > 0);
+  hid($("ct-more"), some.length === all.length); txt($("ct-more"), "Show the older " + (all.length - some.length));
+}
+$("ct-more").onclick = () => { ctAll = true; ctPosts(); };
+function ctGrow() { const t = $("ct-text"); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
+$("ct-text").oninput = ctGrow;
+$("ct-send").onclick = async () => {
+  const t = $("ct-text"), b = $("ct-send");
+  if (!t.value.trim()) { t.focus(); return; }
+  b.disabled = true; hid($("ct-err"), true);
+  try { await api("/api/chat", { body: { text: t.value, who: $("ct-name").value } }); t.value = ""; ctGrow(); await ctPoll(); }
+  catch (e) { txt($("ct-err"), e.message); hid($("ct-err"), false); }
+  b.disabled = false;
+};
+$("ct-text").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("ct-send").click(); } };
 
 // --- Pictures ---
 async function loadPhotos(select) {
@@ -3123,8 +3207,9 @@ for (const k of pkFields) $("k-s-" + k).addEventListener("change", async () => {
   catch (e) { toast(e.message); el.blur(); if (PK) fillPkSettings(PK.settings); } });
 // The Messages tab's badge: APRS messages, emails and voice memos not read yet; the packet mailbox's on its own row
 function drawPkBadge(u) {
-  const n = (u.aprs || 0) + (u.email || 0) + (u.memos || 0);
+  const n = (u.aprs || 0) + (u.email || 0) + (u.memos || 0) + (u.chat || 0);
   const b = $("n-msg"); hid(b, !n); txt(b, n);
+  hid($("m-b-chat"), !u.chat); txt($("m-b-chat"), u.chat || 0);
   hid($("m-b-aprs"), !u.aprs); txt($("m-b-aprs"), u.aprs || 0);
   hid($("ap-b-msg"), !u.aprs); txt($("ap-b-msg"), u.aprs || 0);
   hid($("m-b-mail"), !u.email); txt($("m-b-mail"), u.email || 0);
@@ -4767,7 +4852,8 @@ const NEWS_ICON = { email: '<rect x="3" y="5" width="18" height="14" rx="2"/><pa
   aprs: '<path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/>',
   memo: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/>',
   mailbox: '<path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/>',
-  dmr: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>' };
+  dmr: '<path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/>',
+  chat: '<rect x="4" y="4" width="16" height="13" rx="2"/><path d="M8 8.5h8M8 12.5h5M12 17v4"/>' };
 function drawNews(items) {
   const key = JSON.stringify(items); if (key === drawNews.k) return; drawNews.k = key;
   const box = $("u-new"); box.textContent = "";
@@ -4786,6 +4872,7 @@ function drawNews(items) {
 function openNews(it) {
   if (it.kind === "aprs") { go("s-msg"); mSeg("aprs"); openConv(it.ref).catch(() => {}); }
   else if (it.kind === "memo") { go("s-msg"); mSeg("voice"); }
+  else if (it.kind === "chat") { go("s-msg"); mSeg("chat"); }
   else if (it.kind === "email") { go("s-msg"); mSeg("mail"); if (window.mailOpen) mailOpen(it.ref); }
   else if (it.kind === "mailbox") { go("s-pkt"); $("k-tabs").querySelector('[data-k="mail"]').click(); }
   else if (it.kind === "dmr") go("s-dmr");
