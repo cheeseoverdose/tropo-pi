@@ -6,12 +6,15 @@
 #
 #   python3 -m unittest discover -s tests
 
+import copy
 import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
 TMP = tempfile.TemporaryDirectory()
 os.environ["TROPO_PI_DATA"] = TMP.name
@@ -26,8 +29,14 @@ import radio_link    # noqa: E402
 import radio_lily    # noqa: E402
 import tlink         # noqa: E402
 import tropo_pi      # noqa: E402
-from fake_lily import SETTINGS, Board, FakeLily  # noqa: E402
+from fake_lily import SETTINGS, SETTINGS_P4, STATE, STATE_P4, Board, FakeLily, FakeP4  # noqa: E402
 from radio_link import LinkError, NoAnswer      # noqa: E402
+
+try:
+    from playwright.sync_api import Error, sync_playwright
+except ImportError:
+    sync_playwright = None
+
 
 class TestEngine(unittest.TestCase):
     def setUp(self):
@@ -258,6 +267,7 @@ class TestOnTheCable(unittest.TestCase):
             rl = radio_link.RadioLink(r.port, gps, lambda **kw: self.st.update(kw), lambda *a: self.log.append(" ".join(map(str, a))),
                                       clock=False, packet_store=packet_store.Store(os.path.join(tmp.name, "p.db")), backups=False, link_store=link)
             rl.start()
+            self.addCleanup(setattr, rl, "want", "/nowhere")        # (it goes on: not on the next test's port, which has the same name)
             self.until(lambda: self.st["gps"]["state"] == "up to date")
             self.assertEqual({k: self.st["gps"]["radio"][k] for k in ("board", "radio", "lily", "id")},
                              {"board": "T-BEAM-SUPREME", "radio": "SX1262, 865 MHz", "lily": True, "id": r.uid.hex()})
@@ -273,6 +283,100 @@ class TestOnTheCable(unittest.TestCase):
             self.until(lambda: link.msg(mid)["state"] == "delivered")
             link.add_cmd("hz", 866500000)
             self.until(lambda: self.st["link"]["hz"] == 866500000 and self.st["board"]["settings"]["freq_mhz"] == "866.5000")
+
+
+class TestP4(unittest.TestCase):
+    """A T-Display P4 on the bridge's cable: its port's two control lines, its speed, its own settings"""
+
+    until = TestOnTheCable.until
+
+    def bridge(self, r):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.st, self.log = {}, []
+        rl = radio_link.RadioLink(r.port, gps_store.Store(os.path.join(tmp.name, "g.db")), lambda **kw: self.st.update(kw),
+                                  lambda *a: self.log.append(" ".join(map(str, a))), clock=False, backups=False,
+                                  packet_store=packet_store.Store(os.path.join(tmp.name, "p.db")), link_store=link_store.Store(os.path.join(tmp.name, "link")))
+        rl.start()
+        self.addCleanup(setattr, rl, "want", "/nowhere")
+        return rl
+
+    def test_found_and_put_up(self):
+        with FakeP4() as r:
+            rl = self.bridge(r)
+            self.until(lambda: self.st["board"]["settings"]["own"] and self.st["board"]["state"])
+            self.assertEqual({k: self.st["gps"]["radio"][k] for k in ("board", "radio", "lily", "id")},
+                             {"board": "T-DISPLAY-P4", "radio": "SX1262, 433 MHz", "lily": True, "id": r.uid.hex()})
+            self.assertEqual((r.bauds, rl.ser.baudrate), ([921600], 921600))
+            self.assertEqual(self.st["board"]["state"]["own"][0], ["Antenna", "The one inside the case"])
+            rl.lily.command("board_set", {"night": True, "sleep_s": 31, "brightness": 3})
+            b = self.until(lambda: self.st["board"]["result"] and self.st["board"])
+            self.assertEqual([x["field"] for x in b["result"]["refused"]], ["sleep_s"])
+            own = radio_lily.own_rows(b["settings"])
+            self.assertEqual([own[k]["value"] for k in ("night", "sleep_s", "brightness")], [True, 120, 3])
+            # it starts again, at the speed it always starts at: found again, and put up again
+            r.baud, r.last_good = 115200, 0.0
+            self.until(lambda: len(r.bauds) == 2 and self.st["gps"]["radio"] and rl.ser.baudrate == 921600, 20)
+
+    def test_the_program_starts_again(self):
+        """... while the radio is still at the faster speed: it can't read the first that comes, goes back, and hears the next"""
+        with FakeP4() as r:
+            r.baud, r.last_good = 921600, time.monotonic() - 2.0
+            t = time.monotonic()
+            self.bridge(r)
+            self.until(lambda: self.st["gps"]["radio"])
+            self.assertLess(time.monotonic() - t, 5.0)
+
+    def test_a_chip_that_cant(self):
+        with FakeP4(chip=115200) as r:
+            rl = self.bridge(r)
+            self.until(lambda: self.st["gps"]["state"] == "up to date", 25)
+            self.assertEqual((r.bauds, rl.ser.baudrate), ([921600], 115200))       # (tried once, and not again)
+            self.assertTrue(any("isn't heard at 921600" in x for x in self.log))
+
+    def test_one_that_wont(self):
+        """Its firmware says no to the speed: it is used as it is"""
+        with FakeP4() as r:
+            r.speed = lambda baud: (_ for _ in ()).throw(LinkError("REFUSED"))
+            rl = self.bridge(r)
+            self.until(lambda: self.st["gps"]["state"] == "up to date")
+            self.assertEqual((r.bauds, rl.ser.baudrate), ([], 115200))
+
+    def test_its_lines_stay_off(self):
+        """DTR and RTS are its BOOT button and its reset: off before the port is opened. Any other port's are as they were"""
+        import serial
+        seen = []
+
+        class Port:
+            def __init__(self, port, baud, **kw):
+                self.dtr = self.rts = True
+                seen.append((port, baud))
+
+            def open(self):
+                seen.append((self.port, self.dtr, self.rts))
+
+        was = serial.Serial, radio_link.port_ids
+        try:
+            serial.Serial = Port
+            for ids, lines in (((0x1A86, 0x55D3), False), ((0x1A86, 0x7523), True), ((0x303A, 0x1001), True), ((None, None), True)):
+                radio_link.port_ids = lambda name, ids=ids: ids
+                radio_link.open_port("/dev/ttyACM7")
+                self.assertEqual(seen[-2:], [(None, 115200), ("/dev/ttyACM7", lines, lines)], ids)
+        finally:
+            serial.Serial, radio_link.port_ids = was
+
+    def test_what_its_own_can_be(self):
+        own = radio_lily.own_rows(SETTINGS_P4)
+        self.assertEqual(list(own), ["brightness", "night", "sleep_s", "saver", "gps_stays"])
+        for k, good, bad in (("brightness", (1, 16), (0, 17, True, "3", 2.0, None)), ("night", (True, False), (0, 1, "true", None)),
+                             ("sleep_s", (0, 30, 120), (31, -1, True, "30", None, [30]))):
+            for v in good:
+                self.assertTrue(radio_lily.own_ok(own[k], v), (k, v))
+            for v in bad:
+                self.assertFalse(radio_lily.own_ok(own[k], v), (k, v))
+        self.assertFalse(radio_lily.own_ok({"id": "x", "kind": "a kind to come"}, 1))
+        for none in (None, {}, {"own": None}, {"own": [{"head": "x"}]}, {"own": [{"rows": [1, {}]}]}):
+            self.assertEqual(radio_lily.own_rows(none), {})
 
 
 class TestPanel(unittest.TestCase):
@@ -324,6 +428,20 @@ class TestPanel(unittest.TestCase):
         self.assertIn("isn't answering", self.ask("/api/board", {"settings": {"call": "ZL2TDK"}})["error"])
         self.assertEqual(tropo_pi.pkt().take_cmds(), [])
 
+    def test_a_p4s_own(self):
+        self.bridge(link=dict(self.LINK, hz=432650000), board={"on": True, "name": "T-DISPLAY-P4", "radio": "SX1262, 433 MHz",
+                                                               "settings": SETTINGS_P4, "state": STATE_P4, "result": None})
+        self.assertTrue(self.ask("/api/board", {"settings": {"night": True, "brightness": 5, "sleep_s": 0, "call": "ZL2TDK"}})["ok"])
+        self.assertEqual(tropo_pi.pkt().take_cmds(), [("board_set", {"night": True, "brightness": 5, "sleep_s": 0, "call": "ZL2TDK"})])
+        for bad in ({"night": 1}, {"brightness": 17}, {"brightness": True}, {"sleep_s": 31}, {"turns": 1}, {"own": []}):
+            self.assertFalse(self.ask("/api/board", {"settings": bad})["ok"], bad)
+        r = self.ask("/api/tlink")
+        self.assertEqual((r["channel"]["default"], r["channel"]["ranges"], r["channel"]["text"]), (432650000, [[430000000, 440000000]], "430 to 440 MHz"))
+        self.assertEqual(self.ask("/api/tlink/hz", {"mhz": "433.5"})["hz"], 433500000)
+        self.assertFalse(self.ask("/api/tlink/hz", {"mhz": "865"})["ok"])
+        self.bridge(link=self.LINK, board={"on": True, "name": "T-BEAM-SUPREME", "settings": SETTINGS, "state": {}, "result": None})
+        self.assertFalse(self.ask("/api/board", {"settings": {"night": True}})["ok"])        # (that is the P4's)
+
     def test_the_link_is_on_by_itself(self):
         r = self.ask("/api/tlink")
         self.assertEqual((r["channel"]["default"], r["channel"]["ranges"], r["channel"]["spots"][0]["what"]),
@@ -351,6 +469,95 @@ class TestPanel(unittest.TestCase):
         page = self.c.get("/", base_url="http://localhost").get_data(as_text=True)
         for said in ('id="s-lily"', 'data-go="s-lily"', "KIND.pick", "function drawKind"):
             self.assertIn(said, page)
+
+
+@unittest.skipUnless(sync_playwright, "needs playwright")
+class TestItsPage(unittest.TestCase):
+    """The radio's own page in Chrome, with a T-Display P4: what it says of itself drawn, changed and saved; and with a T-Beam
+    on the cable after it nothing of the P4's is left"""
+
+    def setUp(self):
+        from werkzeug.serving import make_server
+        p = mock.patch.object(tropo_pi, "run", lambda *cmd, timeout=10: (0, "active"))      # (the page sets the Pi's clock)
+        p.start()
+        self.addCleanup(p.stop)
+        srv = make_server("127.0.0.1", 0, tropo_pi.app, threaded=True)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.url = "http://127.0.0.1:%d/" % srv.server_port
+        pw = sync_playwright().start()
+        self.addCleanup(pw.stop)
+        for kw in ({}, {"channel": "chrome"}):
+            try:
+                b = pw.chromium.launch(args=["--no-sandbox"], **kw)
+                break
+            except Error:
+                continue
+        else:
+            self.skipTest("needs a Chrome or Chromium")
+        self.addCleanup(b.close)
+        self.page = b.new_page(viewport={"width": 390, "height": 800}, device_scale_factor=2)
+        self.errors = []
+        self.page.on("pageerror", lambda e: self.errors.append(str(e)))
+        tropo_pi.pkt().take_cmds()
+        self.addCleanup(lambda: os.path.exists(tropo_pi.BRIDGE_STATUS) and os.remove(tropo_pi.BRIDGE_STATUS))
+
+    def bridge(self, name, radio, settings, state, result=None):
+        os.makedirs(os.path.dirname(tropo_pi.BRIDGE_STATUS), exist_ok=True)
+        with open(tropo_pi.BRIDGE_STATUS + ".new", "w") as f:
+            json.dump({"gps": {"state": "up to date", "radio": {"id": "x", "board": name, "radio": radio, "lily": True}},
+                       "board": {"on": True, "name": name, "radio": radio, "settings": settings, "state": state, "result": result}}, f)
+        os.replace(tropo_pi.BRIDGE_STATUS + ".new", tropo_pi.BRIDGE_STATUS)
+        tropo_pi._bridge_cache = (0.0, None)
+
+    def now(self):
+        return dict(self.page.evaluate("[...document.querySelectorAll('#ly-now > div')].map(e => e.textContent)"
+                                       ".reduce((a, t, i) => (i % 2 ? a[a.length - 1].push(t) : a.push([t]), a), [])"))
+
+    def test_a_p4(self):
+        g, own = self.page, copy.deepcopy(SETTINGS_P4)
+        self.bridge("T-DISPLAY-P4", "SX1262, 433 MHz", own, STATE_P4)
+        g.goto(self.url + "#lily")
+        g.wait_for_function("document.body.classList.contains('lily')")
+        g.evaluate("go('s-lily')")
+        g.wait_for_selector("#lo-brightness")
+        self.assertEqual({k: v for k, v in self.now().items() if k in ("Antenna", "Its card", "Tropo P4", "Battery")},
+                         {"Antenna": "The one inside the case", "Its card": "28.0 GB free of 128 GB", "Tropo P4": "0.1", "Battery": "67 %, 3.91 V, charging"})
+        self.assertEqual(g.evaluate("[...document.querySelectorAll('#ly-own h2')].map(e => e.textContent)"), ["Its screen", "Its battery"])
+        self.assertEqual(g.evaluate("['lo-brightness', 'lo-sleep_s', 'lo-saver'].map(i => $(i).value)"), ["12", "120", "0"])
+        self.assertEqual((g.is_checked("#lo-night"), g.is_disabled("#ly-save")), (False, True))
+        for there, what in ((False, "#ly-contrast"), (False, "#ly-flip"), (False, "#ly-usb_charge"), (True, "#ly-track_m"), (True, "#ly-call")):
+            self.assertEqual(g.is_visible(what), there, what)
+        self.assertEqual(g.text_content("#ly-oh"), "Its track")
+        # changed, while the radio's own go on being read
+        g.click("#lo-night")
+        g.evaluate("(v) => { const e = $('lo-brightness'); e.value = v; e.dispatchEvent(new Event('input')); }", 4)
+        g.select_option("#lo-sleep_s", "0")
+        own_rows = radio_lily.own_rows(own)
+        own_rows["saver"]["value"] = 2                      # on the radio itself, meanwhile
+        self.bridge("T-DISPLAY-P4", "SX1262, 433 MHz", own, STATE_P4)
+        g.wait_for_function("$('lo-saver').value === '2'")
+        self.assertEqual((g.is_checked("#lo-night"), g.input_value("#lo-brightness"), g.text_content("label:has(#lo-brightness) b")), (True, "4", "4"))
+        g.click("#ly-save")
+        g.wait_for_function("LY.asked > 0")
+        self.assertEqual(tropo_pi.pkt().take_cmds(), [("board_set", {"night": True, "brightness": 4, "sleep_s": 0})])
+        # it takes two of them
+        own_rows["night"]["value"], own_rows["brightness"]["value"] = True, 4
+        self.bridge("T-DISPLAY-P4", "SX1262, 433 MHz", own, STATE_P4,
+                    {"t": time.time() + 1, "error": None, "refused": [{"field": "sleep_s", "why": "Not one of the choices there are"}]})
+        g.wait_for_function("!LY.saved")
+        self.assertEqual(g.text_content("#ly-err"), "Not one of the choices there are. The rest is saved.")
+        self.assertEqual(g.evaluate("[...LY.dirty]"), ["sleep_s"])
+        if os.environ.get("PICS"):
+            g.locator("#s-lily").screenshot(path=os.path.join(os.environ["PICS"], "p4-page.png"))
+        # a T-Beam after it
+        g.evaluate("LY.dirty.clear()")
+        self.bridge("T-BEAM-SUPREME", "SX1262, 865 MHz", SETTINGS, STATE)
+        g.wait_for_function("!document.querySelector('#lo-night')")
+        self.assertEqual((g.is_visible("#ly-contrast"), g.text_content("#ly-oh"), self.now().get("Tropo Beam")), (True, "Its screen, track and battery", "0.1"))
+        self.assertNotIn("Antenna", self.now())
+        self.assertEqual(self.errors, [])
 
 
 if __name__ == "__main__":

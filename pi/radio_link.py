@@ -88,6 +88,8 @@ TRACK_EVERY_S = 0.12                # the radio's SSTV track, while its screen i
 GAP_S = 0.06                        # quiet between a sentence and a frame
 REPLY_S = 1.0                       # a reply's longest wait (1 KB at 115200 baud is 90 ms)
 PING_EVERY_S = 5.0                  # looking for the radio
+PING_AGAIN_S = 1.5                  # ... the first times after the port was opened or the radio went: one whose port was at another
+PING_AGAIN = 2                      # speed (radio_lily.speed_up) goes back when it can't read what comes, and hears the next
 INFO_EVERY_S = 10.0                 # with it: new points, the fix
 FIX_EVERY_S = 1.0                   # the fix alone, while a map is following the radio (gps_store.watched)
 LISTS_EVERY_S = 600.0               # waypoints and courses again at least this often
@@ -158,6 +160,34 @@ def port_label(dev):
     except Exception:
         pass
     return os.path.basename(dev)
+
+
+def port_ids(dev):
+    """The USB numbers of what a port is: (vid, pid), or (None, None)"""
+    try:
+        from serial.tools import list_ports
+        names = {dev, os.path.realpath(dev)}
+        for p in list_ports.comports():
+            if p.device in names:
+                return p.vid, p.pid
+    except Exception:
+        pass
+    return None, None
+
+
+def open_port(name):
+    """The cable's port, at the speed a radio is looked for at. A T-Display P4's has its two control lines off, as they are its
+    reset and its BOOT button (radio_lily.bare_lines). Linux itself puts both on as it opens a port, until pyserial has set
+    them: the P4 starts again each time a Pi opens it"""
+    import serial
+
+    import radio_lily
+    ser = serial.Serial(None, radio_lily.START_BAUD, timeout=0.05, write_timeout=2)
+    ser.port = name
+    if radio_lily.bare_lines(*port_ids(name)):
+        ser.dtr = ser.rts = False
+    ser.open()
+    return ser
 
 
 def low_latency(port):
@@ -354,6 +384,8 @@ class RadioLink(threading.Thread):
         self.radio = None               # the radio answering: {"id", "board", "firmware"}
         self.last_line = 0.0
         self.next_ping = self.next_info = self.next_lists = self.next_fix = 0.0
+        self.pinged = 0                 # in vain since the port was opened, or the radio went
+        self.slow = set()               # the radios that aren't heard at a faster port than the first (their ids)
         self.lists_seen = None
         self.misses = 0
         self.gps = {"state": "no cable"}
@@ -413,7 +445,6 @@ class RadioLink(threading.Thread):
 
     # --- the port ---
     def _open(self):
-        import serial
         name = self.want or find_port()
         if name is None:
             chosen = usb_choice.chosen("TROPO_CABLE")
@@ -422,13 +453,13 @@ class RadioLink(threading.Thread):
                         "No programming cable chosen yet (sudo tropo-usb on the Pi)")
             self._gps(state="no cable")
             return False
-        self.ser = serial.Serial(name, 115200, timeout=0.05, write_timeout=2)
+        self.ser = open_port(name)
         low_latency(name)
         self.link = Link(self.ser)
         self.log("Cable on", name)
         self.status(cable=name, cable_error=None)
         self._gps(state="looking", port=name)
-        self.next_ping = 0.0
+        self.next_ping, self.pinged = 0.0, 0
         return True
 
     def _close(self, why):
@@ -569,7 +600,7 @@ class RadioLink(threading.Thread):
                     self._data_reset(None)
                     self._gps(state="no answer", radio=None)
                     self._sstv_gone("The radio's SSTV screen: the radio stopped answering")
-                    self.next_ping = time.monotonic() + PING_EVERY_S
+                    self.next_ping, self.pinged = time.monotonic() + PING_AGAIN_S, 0
             except LinkError as e:
                 self.log("Radio:", e)
                 self.next_info = time.monotonic() + INFO_EVERY_S
@@ -579,10 +610,13 @@ class RadioLink(threading.Thread):
 
     def _find_radio(self):
         import radio_lily
+        if getattr(self.ser, "baudrate", radio_lily.START_BAUD) != radio_lily.START_BAUD:   # one that is looked for starts there
+            self.ser.baudrate = radio_lily.START_BAUD
         try:
             self._request(PING, b"tropo")
         except NoAnswer:
-            self.next_ping = time.monotonic() + PING_EVERY_S
+            self.pinged += 1
+            self.next_ping = time.monotonic() + (PING_AGAIN_S if self.pinged <= PING_AGAIN else PING_EVERY_S)
             self._gps(state="no answer")      # the cable is in, the radio off or in another cable's place
             return
         text = self._request(VERSION).decode("ascii", "replace")
@@ -591,12 +625,17 @@ class RadioLink(threading.Thread):
             uid = self._request(INFO_CHIP)[6:18].hex()
         except LinkError:
             uid = "radio"
+        most = int(kv["baud_max"]) if kv.get("baud_max", "").isdigit() else 0
+        if most and uid not in self.slow and not radio_lily.speed_up(self._request, self.ser, most, PING, self.log, LinkError, NoAnswer):
+            self.slow.add(uid)
+            self.next_ping, self.pinged = time.monotonic() + PING_AGAIN_S, 0
+            return
         self.features = kv.get("features", "").split(",")
         self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", ""),
                       "forgets": FORGET_FEATURE in self.features,   # it deletes a day of its track when asked
                       "radio": kv.get("radio"),                     # the radio inside, where it says ("SX1262, 865 MHz")
                       "lily": radio_lily.FEATURE_LINK in self.features}     # one of LilyGO's, that runs the link itself
-        if self.radio["lily"]:
+        if self.radio["lily"] and not most:
             try:
                 self.ser.baudrate = radio_lily.FAST_BAUD
             except Exception:       # a port that won't: it only makes a program that reckons by it wait for nothing

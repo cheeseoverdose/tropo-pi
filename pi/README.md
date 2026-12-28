@@ -1564,16 +1564,24 @@ type its blocks carry:
 ## A LilyGO radio in the DM-32UV's place
 
 A **T-Beam Supreme** with [Tropo Beam](https://github.com/cheeseoverdose/tropo-deck/blob/main/docs/tbeam-supreme.md)
-on it can be on the Pi's USB instead of the DM-32UV's programming cable: an
-ordinary USB cable, one that carries data. The Pi finds it by itself, and the
-pages speak of it. It has not been tried with a real one yet: it passes the
-tests with the radio's own firmware run on a computer
-(`tests/test_radio_lily_sim.py`).
+on it, or a **T-Display P4** with [Tropo P4](https://github.com/cheeseoverdose/tropo-deck/blob/t-display-p4/docs/t-display-p4.md),
+can be on the Pi's USB instead of the DM-32UV's programming cable: an ordinary
+USB cable, one that carries data. The Pi finds it by itself, and the pages speak
+of it. Neither has been tried with a real one yet: they pass the tests with the
+radio's own firmware run on a computer (`tests/test_radio_lily_sim.py`).
 
-It is on another band (865 MHz to start with), so it talks to its own kind only:
-no DM-32UV and no 433 MHz board can hear it.
+The T-Beam Supreme is on another band (865 MHz to start with), so it talks to its
+own kind only: no DM-32UV and no 433 MHz board can hear it. The P4 is on 70 cm,
+where the T-Deck, the T-Beam 1W and the DM-32UV are.
 
-| | With a T-Beam Supreme |
+The P4 has two USB-C sockets. The Pi's cable goes into the one farther from its
+headphone socket, which is the one it is flashed by. It charges from there. The P4
+starts again once each time the Pi's service opens that port, as Linux puts both of
+a port's control lines on for a moment and one of them is the P4's reset; Tropo Tab
+on a tablet doesn't do that. A program that holds them on (most serial monitors do)
+keeps the P4 from starting at all until it lets go.
+
+| | With one of them |
 |---|---|
 | GPS | its track, waypoints and courses copied, as the DM-32UV's are |
 | The link | run by the radio itself, always on, at the speed each station takes: 15 kbit/s and more. Photos go bigger (6, 20 or 60 KB), files up to what gets there in 2 min 30 s, some 200 KB with a good signal. The page says how much for the station picked. What came while it was off the cable (up to 40 messages) comes when it is plugged in |
@@ -1581,13 +1589,13 @@ no DM-32UV and no 433 MHz board can hear it.
 | Packet radio | over the link too, between stations that each have such a radio |
 | Mail | over the link: set More > Mail to it at both stations |
 | Weather | the Kestrel's readings go to the radio, and in its beacons if you like |
-| Its settings | More > **T-Beam Supreme**: callsign, frequency, power, levels, beacon, replies, screen, track. The radio checks each one and says what it refused |
+| Its settings | More > **T-Beam Supreme** or **T-Display P4**: callsign, frequency, power, levels, beacon, track, and what each has of its own (the T-Beam's replies; the P4's screen, sounds and battery saver). The radio checks each one and says what it refused |
 | Not | DMR data, SSTV through the cable, voice memos, tuning to satellites, firmware and codeplug: those are a DM-32UV's, and grey with this one |
 
 How the two talk is in the firmware's `docs/cable.md`. The Pi's side is
-`radio_lily.py`. Which radio is inside, its name, and where its channel may be
-all come from the radio, so another LilyGO board whose firmware answers the same
-way needs nothing here.
+`radio_lily.py`. Which radio is inside, its name, where its channel may be and the
+settings that only it has all come from the radio, so another LilyGO board whose
+firmware answers the same way needs nothing here.
 
 ## Maps, band plans, firmware and codeplug (More)
 

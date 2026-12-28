@@ -68,6 +68,7 @@ import packet_store  # noqa: E402
 import pi_update    # noqa: E402
 import places_store  # noqa: E402
 import radio_aprs  # noqa: E402
+import radio_lily  # noqa: E402
 import radio_panel  # noqa: E402
 import radio_power  # noqa: E402
 import sea3d_store  # noqa: E402
@@ -3112,16 +3113,22 @@ def api_board():
 BOARD_SETS = {"radio_on": bool, "call": str, "ssid": int, "freq_mhz": str, "power_dbm": int, "calling": int, "top": int,
               "beacon_min": int, "beacon_text": str, "beacon_wx": bool, "trim_ppm": (int, float), "replies": list,
               "screen_off": int, "contrast": int, "flip": bool, "blink": bool, "track_m": int, "usb_charge": bool}
+# (and those that only the radio on the cable has, by what it says of them itself: radio_lily.own_rows)
 
 
 @app.route("/api/board", methods=["POST"])
 def api_board_set():
     """Settings to change on it: the radio checks each itself, and says which it refused (board's result, soon after)"""
     new = (request.get_json(force=True) or {}).get("settings") or {}
-    if not (bridge_status().get("board") or {}).get("on"):
+    board = bridge_status().get("board") or {}
+    if not board.get("on"):
         raise ValueError("The radio isn't answering on the cable")
+    own = radio_lily.own_rows(board.get("settings"))
     for k, v in new.items():
-        if k not in BOARD_SETS or not isinstance(v, BOARD_SETS[k]) or (isinstance(v, bool) and BOARD_SETS[k] is not bool):
+        if k in own:
+            if not radio_lily.own_ok(own[k], v):
+                raise ValueError("%s can't be that" % own[k].get("name", k))
+        elif k not in BOARD_SETS or not isinstance(v, BOARD_SETS[k]) or (isinstance(v, bool) and BOARD_SETS[k] is not bool):
             raise ValueError("No such setting: %s" % k)
     if "replies" in new and not (len(new["replies"]) <= 8 and all(isinstance(r, str) and len(r) <= 80 for r in new["replies"])):
         raise ValueError("Eight replies at most")

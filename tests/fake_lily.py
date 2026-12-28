@@ -2,15 +2,19 @@
 # fake_lily.py - a LilyGO radio with Tropo on it, for the tests that have no simulator of its firmware (its own code, run
 # by test_radio_lily_sim.py): the firmware's docs/cable.md in Python, as much as the Pi and the tablet ask of it. Board
 # answers LINK and BOARD; FakeLily is the whole radio on a pseudo-terminal, with a GPS track and packet radio too
-# (Tropo Tab's tests plug it in as a T-Beam Supreme).
+# (Tropo Tab's tests plug it in as a T-Beam Supreme). FakeP4 is a T-Display P4: settings of its own, and a port that has
+# a speed, so that what comes at another one is rubbish to it.
 #
-#   with FakeLily() as r:  ...r.port...           (r.port: the device to open, at any baud rate)
+#   with FakeLily() as r:  ...r.port...           (r.port: the device to open, at any baud rate; a FakeP4's at 115200)
+#   tests/fake_lily.py [p4]                       one by itself, for a program to be tried with
 
 import binascii
+import copy
 import json
 import os
 import struct
 import sys
+import termios
 import threading
 import time
 import tty
@@ -38,6 +42,26 @@ SETTINGS = {
 STATE = {"battery_mv": 3910, "battery_pct": 67, "gps": "looking", "sats": 4, "gps_name": "u-blox M10 SPG 5.10", "southpan": True,
          "charging": False, "fan": False, "radio": "listening", "unread": 0, "heard": 0}
 
+# A T-Display P4's, as its firmware gives them
+SETTINGS_P4 = {
+    "board": "LilyGO T-Display P4", "app": "Tropo P4", "version": "0.1", "call": "ZL0TST", "ssid": 7, "freq_mhz": "432.650", "freq_min": 430.0,
+    "freq_max": 440.0, "freq_range": "430 to 440 MHz", "freq_ranges": [[430, 440]], "dm32": True, "power_dbm": 22, "power_min": -9, "power_max": 22,
+    "radio_on": True, "calling": 0, "callings": [{"id": 0, "name": "Shared (works with DM-32UVs)", "dm32": True},
+                                                 {"id": 2, "name": "LoRa SF7 (farther, no DM-32UV)", "dm32": False}],
+    "freq_spots": [{"mhz": "432.650", "what": "packet, data (default)"}, {"mhz": "432.575", "what": "APRS and simplex data"}],
+    "top": 6, "levels": [{"id": 6, "name": "15k"}, {"id": 11, "name": "38k wide", "note": "38k is about 60 kHz wide: use a clear frequency"}],
+    "beacon_min": 0, "beacon_text": "T-Display P4", "beacon_wx": False, "trim_ppm": 0.0, "track_m": 15, "own": [
+        {"head": "Its screen", "rows": [
+            {"id": "brightness", "name": "Brightness", "kind": "range", "min": 1, "max": 16, "value": 12},
+            {"id": "night", "name": "Night colors", "note": "Red on black", "kind": "switch", "value": False},
+            {"id": "sleep_s", "name": "Turn off after", "kind": "choice", "options": [[30, "30 seconds"], [120, "2 minutes"], [0, "Never"]], "value": 120}]},
+        {"head": "Its battery", "rows": [
+            {"id": "saver", "name": "Battery saver", "note": "Half the light, and the screen off after 30 seconds", "kind": "choice",
+             "options": [[0, "Below 20%"], [1, "Always"], [2, "Never"]], "value": 0},
+            {"id": "gps_stays", "name": "GPS on with the screen off", "note": "Even when nothing needs it", "kind": "switch", "value": False}]}]}
+STATE_P4 = {"battery_mv": 3910, "battery_pct": 67, "charging": True, "gps": "fix", "sats": 14, "radio": "listening", "unread": 0, "heard": 0,
+            "own": [["Antenna", "The one inside the case"], ["Its card", "28.0 GB free of 128 GB"]]}
+
 
 class Board:
     """The firmware's side of LINK and BOARD, as its docs/cable.md has it"""
@@ -46,7 +70,7 @@ class Board:
         self.begin = self.buf = None
         self.jobs, self.got, self.held, self.asked = {}, [], [], []
         self.say, self.dead, self.busy, self.seq, self.seen = None, False, 0, 0, 0
-        self.settings, self.state = dict(SETTINGS), dict(STATE)
+        self.settings, self.state = copy.deepcopy(SETTINGS), dict(STATE)
         self.puts, self.host, self.time = [], None, None
 
     def came(self, src, ptype, data, age=0):
@@ -125,19 +149,28 @@ class Board:
             assert len(q) <= 1024
             new = json.loads(q[1:])
             self.puts.append(new)
-            refused = [{"field": k, "why": "0 to 15"} for k, v in new.items() if k == "ssid" and v > 15]
-            self.settings.update({k: v for k, v in new.items() if k not in [r["field"] for r in refused]})
+            own = radio_lily.own_rows(self.settings)
+            refused = [{"field": k, "why": "0 to 15"} for k, v in new.items() if k == "ssid" and v > 15] + \
+                [{"field": k, "why": "Not one of the choices there are"} for k, v in new.items() if k in own and not radio_lily.own_ok(own[k], v)]
+            for k, v in new.items():
+                if k not in [r["field"] for r in refused]:
+                    (own[k] if k in own else self.settings)["value" if k in own else k] = v
             return json.dumps({"refused": refused}).encode()
         if q[0] == radio_lily.B_HOST:
             self.host = q[1]
             return b""
+        if q[0] == radio_lily.B_SPEED:
+            return self.speed(struct.unpack_from("<I", q, 1)[0])
         self.time = struct.unpack_from("<Q", q, 1)[0]
         if self.state["gps"] == "fix":
             raise LinkError("REFUSED")
         return b""
 
+    def speed(self, baud):
+        raise LinkError("UNAVAILABLE")      # (a T-Beam's port has none)
 
-STATUS = {"BAD_ARG": 2, "REFUSED": 7}
+
+STATUS = {"BAD_ARG": 2, "UNAVAILABLE": 4, "REFUSED": 7}
 
 
 class FakeLily(Board):
@@ -160,7 +193,7 @@ class FakeLily(Board):
         buf = bytearray()
         while not self.stopped:
             try:
-                buf += os.read(self.master, 4096)
+                buf += self.hears(os.read(self.master, 4096))
             except OSError:
                 return
             while buf:
@@ -180,10 +213,12 @@ class FakeLily(Board):
                 f = bytes(buf[:8 + size])
                 del buf[:8 + size]
                 if crc16(f[2:6 + size]) == f[6 + size] | f[7 + size] << 8 and not self.dead:
+                    self.heard()
                     try:
-                        os.write(self.master, self._answer(f[2], f[3], f[6:6 + size]))
+                        os.write(self.master, self.says(self._answer(f[2], f[3], f[6:6 + size])))
                     except OSError:         # closed meanwhile
                         return
+                    self.answered()
 
     def _answer(self, cmd, seq, q):
         try:
@@ -192,6 +227,16 @@ class FakeLily(Board):
             return frame(cmd | 0x80, seq, bytes([STATUS.get(str(ex), 1)]))
         except test_radio_packet.LinkError:
             return frame(cmd | 0x80, seq, b"\x02")
+
+    def hears(self, b):                 # what reaches it of what was sent, and of what it says
+        return b
+
+    says = hears
+
+    def heard(self):
+        pass
+
+    answered = heard
 
     def close(self):
         self.stopped = True
@@ -265,8 +310,53 @@ class FakeLily(Board):
         return bytes(o) + self.call.encode() + bytes([len(self.held), going, 0])
 
 
+class FakeP4(FakeLily):
+    """A T-Display P4: its port, a USB serial chip's, has a speed (the firmware's main/cable.c and main/p4/hw_p4_cable.c). chip:
+    what the chip really does, whatever the firmware thinks"""
+
+    def __init__(self, chip=921600, **kw):
+        self.chip, self.baud, self.next_baud, self.last_good, self.fast_since, self.bauds = chip, 115200, None, 0.0, 0.0, []
+        super().__init__(**dict({"board": "T-DISPLAY-P4", "radio": "SX1262, 433 MHz", "uid": b"TDISP4\xa1\xb2\xc3\xd4\xe5\x02"}, **kw))
+        self.settings, self.state, self.hz = copy.deepcopy(SETTINGS_P4), copy.deepcopy(STATE_P4), 432650000
+        self.version += b"baud_max=921600\n"
+
+    def speed(self, baud):
+        if not 115200 <= baud <= 921600:
+            raise LinkError("REFUSED")
+        self.next_baud = baud
+        return b""
+
+    def _same(self):                    # both ends are at the same speed, and the chip between them does it
+        try:
+            at = termios.tcgetattr(self.slave)[5]
+        except termios.error:           # closed meanwhile
+            return False
+        return {getattr(termios, "B%d" % b): b for b in (115200, 230400, 460800, 921600)}.get(at) == self.baud <= self.chip
+
+    def hears(self, b):
+        now = time.monotonic()
+        if self.baud != 115200 and now - (self.last_good or self.fast_since) > (15.0 if self.last_good else 2.5):
+            self.baud = 115200
+        if self._same():
+            return b
+        if self.baud != 115200 and self.last_good and now - self.last_good > 1.0:
+            self.baud = 115200
+        return os.urandom(len(b)).replace(SOF[:1], b"x")
+
+    def says(self, b):
+        return b if self._same() else os.urandom(len(b)).replace(SOF[:1], b"x")
+
+    def heard(self):
+        self.last_good = time.monotonic()
+
+    def answered(self):
+        if self.next_baud:
+            self.baud, self.next_baud, self.last_good, self.fast_since = self.next_baud, None, 0.0, time.monotonic()
+            self.bauds.append(self.baud)
+
+
 if __name__ == "__main__":
-    with FakeLily() as r:
+    with (FakeP4 if sys.argv[1:] == ["p4"] else FakeLily)() as r:
         print(r.port, flush=True)
         while True:
             time.sleep(60)

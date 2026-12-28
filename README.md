@@ -37,9 +37,9 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
     wasn't. See [pi/README.md](pi/README.md#dmr-data).
   - **Packet radio**: a terminal for BBSs and nodes, your own mailbox, the
     channel's chat, and the radio as a KISS TNC for apps on the Wi-Fi.
-- **Or a LilyGO radio in the DM-32UV's place**: a T-Beam Supreme on the USB
-  cable runs the link by itself, at up to 15 kbit/s and more, with its GPS
-  track, APRS, packet radio, mail and settings on the same pages. See
+- **Or a LilyGO radio in the DM-32UV's place**: a T-Beam Supreme or a T-Display
+  P4 on the USB cable runs the link by itself, at up to 15 kbit/s and more, with
+  its GPS track, APRS, packet radio, mail and settings on the same pages. See
   [pi/README.md](pi/README.md#a-lilygo-radio-in-the-dm-32uvs-place).
 - **APRS**: the stations the radio hears (positions, Mic-E, objects, weather
   stations, digipeaters, iGates) on the radio's own map with their trails,
@@ -87,8 +87,9 @@ limit (2 minutes for one message or file on the 70 cm link, 2.5 for DMR data
 and a mail check-in), repeats included.
 
 **Where it stands:** everything here passes its tests against stand-ins for
-the radio (a T-Beam Supreme's is its firmware's own code, run on a computer). The 70 cm link through the DM-32UV is new and has not been on the
-air yet: treat its first contacts as a bench test.
+the radio (a T-Beam Supreme's and a T-Display P4's are their firmware's own code,
+run on a computer). The 70 cm link through the DM-32UV is new and has not been on
+the air yet: treat its first contacts as a bench test.
 
 | Folder | What it is |
 | --- | --- |

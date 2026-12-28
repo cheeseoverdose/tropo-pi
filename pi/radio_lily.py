@@ -1,5 +1,5 @@
 # radio_lily.py - a LilyGO radio with Tropo on it on the USB cable, in the DM-32UV's place, for radio_link.py (the
-# cable's one owner): the T-Beam Supreme; the T-Deck and the T-Display P4 once their firmware answers on USB too (the
+# cable's one owner): the T-Beam Supreme and the T-Display P4; the T-Deck once its firmware answers on USB too (the
 # firmware's docs/cable.md). It speaks the DM-32UV's debug link, so the GPS copy, APRS and packet are as with one. Two
 # things are its own:
 #
@@ -9,7 +9,12 @@
 #              stands in for tlink.Engine in radio_tlink.Driver
 #   itself     its settings and its state (BOARD): Control reads them for the page, and changes the ones asked for
 #
-# What it is called, which radio is in it and which bands that one covers all come from the radio.
+# What it is called, which radio is in it and which bands that one covers all come from the radio. So do the settings that
+# only it has ("own": groups of rows that say themselves what they are), and which of them there are: own_ok() goes by that.
+#
+# A T-Beam's USB is its processor's own. The T-Display P4 has a USB serial chip before it, a CH343P: its port has a speed,
+# which starts at 115200 and is put up once the radio has answered (speed_up), and its two control lines go straight to the
+# processor's reset (RTS) and to its BOOT button (DTR), so both have to stay off (bare_lines).
 
 import collections
 import json
@@ -32,10 +37,60 @@ CODE_OK, CODE_BUSY = 0, 9   # the radio's answer to a message offered (its firmw
 ST_QUEUED, ST_SENDING, ST_SENT, ST_DELIVERED, ST_FAILED, ST_NO_AIR = range(6)
 
 BOARD = 0x70
-B_GET, B_PUT, B_HOST, B_TIME = range(4)
+B_GET, B_PUT, B_HOST, B_TIME, B_SPEED = range(5)
 STATE_S = 5.0               # its battery, its GPS: read this often
 SETTINGS_S = 60.0           # its settings, in case they are changed on the radio itself
-FAST_BAUD = 3000000         # its USB has no baud rate: any will do, and the programs that reckon by it don't wait
+START_BAUD = 115200         # where a port that has a speed starts, and what it goes back to by itself
+BAUDS = (921600, 460800, 230400)
+FAST_BAUD = 3000000         # a T-Beam's USB has no baud rate: any will do, and the programs that reckon by it don't wait
+BARE = (0x1A86, 0x55D3)     # the CH343P of a T-Display P4
+
+
+def bare_lines(vid, pid):
+    """Whether a port's DTR and RTS have to stay off: on a T-Display P4 they are its BOOT button and its reset, with nothing
+    between. (A programming cable with the same chip in it does without them)"""
+    return (vid, pid) == BARE
+
+
+def speed_up(request, ser, most, ping, log, link_error, no_answer):
+    """The port of a radio that has a speed (its VERSION says how fast it goes: baud_max), put up to the fastest of BAUDS that
+    it does. It is asked at the old speed and changes when its answer has gone. False: it isn't heard at the new one (a chip or
+    a cable that can't). Both ends are then at the old one again: the radio goes back by itself, 2.5 s after it changed"""
+    fast = next((b for b in BAUDS if b <= most), None)
+    if fast is None:
+        return True
+    try:
+        request(BOARD, struct.pack("<BI", B_SPEED, fast))
+    except no_answer:
+        raise
+    except link_error as ex:        # it won't: it goes on as it is
+        log("The radio's port stays at %d baud: %s" % (START_BAUD, ex))
+        return True
+    ser.baudrate = fast
+    for _ in range(2):              # (what was on its way as the speed changed can spoil the first)
+        try:
+            request(ping, b"fast")
+            return True
+        except no_answer:
+            pass
+    ser.baudrate = START_BAUD
+    log("The radio isn't heard at %d baud: it stays at %d" % (fast, START_BAUD))
+    return False
+
+
+def own_rows(settings):
+    """The settings that only this radio has, by their name: {"id": the row, as the radio gave it}"""
+    return {r["id"]: r for g in (settings or {}).get("own") or [] for r in g.get("rows") or [] if isinstance(r, dict) and "id" in r}
+
+
+def own_ok(row, v):
+    """Whether v can be a value of that row: a switch's, a slider's, one of its choices"""
+    kind = row.get("kind")
+    if kind == "switch":
+        return isinstance(v, bool)
+    if not isinstance(v, int) or isinstance(v, bool):
+        return False
+    return row.get("min", 0) <= v <= row.get("max", 0) if kind == "range" else kind == "choice" and any(o[0] == v for o in row.get("options") or [])
 
 
 def call10(b):

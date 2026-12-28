@@ -1647,7 +1647,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div id="ly-replies"></div>
   </div>
   <div class="card">
-    <h2>Its screen, track and battery</h2>
+    <h2 id="ly-oh">Its screen, track and battery</h2>
     <label class="field"><span>Screen off after</span><select id="ly-screen_off"><option value="0">15 s</option><option value="1">30 s</option><option value="2">1 minute</option><option value="3">2 minutes</option><option value="4">5 minutes</option><option value="5">Never</option></select></label>
     <label class="field"><span>Contrast</span><select id="ly-contrast"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select></label>
     <div class="check"><span>Turn the screen over</span><input type="checkbox" id="ly-flip"></div>
@@ -1655,6 +1655,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <label class="field" style="margin-top:12px"><span>Track: a point every</span><select id="ly-track_m"></select></label>
     <div class="check"><span>Charge its battery from here<small>Otherwise it only runs from the cable. A charger always charges it</small></span><input type="checkbox" id="ly-usb_charge"></div>
   </div>
+  <div id="ly-own"></div>
   <button class="primary wide" id="ly-save" disabled>Save on the radio</button>
   </fieldset>
   <p class="note warn" id="ly-err" hidden></p>
@@ -3639,8 +3640,9 @@ $("t-file").onchange = async () => {
 };
 
 // --- A LilyGO radio's own page: its state, and its settings, which are read from it and changed on it. What is changed
-// here stays as typed until it is saved; the rest follows the radio
-const LY = { j: null, t: null, busy: false, base: null, dirty: new Set(), saved: 0, asked: 0, sent: null };
+// here stays as typed until it is saved; the rest follows the radio. Those that only one kind of radio has it sends as groups
+// that say themselves what they are ("own"), so there is nothing made for them here (LY.own: each one's row, by its name)
+const LY = { j: null, t: null, busy: false, base: null, own: {}, dirty: new Set(), saved: 0, asked: 0, sent: null };
 const LY_IDS = ["radio_on", "call", "ssid", "freq_mhz", "power_dbm", "calling", "top", "trim_ppm", "beacon_min", "beacon_text", "beacon_wx",
   "screen_off", "contrast", "flip", "blink", "track_m", "usb_charge"];
 const watts = d => { const mw = Math.pow(10, d / 10); return mw >= 1000 ? (mw / 1000).toFixed(1) + " W" : mw < 1 ? "under 1 mW" : Math.round(mw) + " mW"; };
@@ -3657,8 +3659,8 @@ function lyDraw(j) {
     rows.push(["Radio inside", b.radio || "–"], ["Battery", st.battery_mv > 0 ? st.battery_pct + " %, " + (st.battery_mv / 1000).toFixed(2) + " V" + (st.charging ? ", charging" : "") : st.battery_mv === 0 ? "none in it" : "–"],
       ["GPS", (st.gps === "fix" ? "a fix, " + st.sats + " satellites" : st.gps === "looking" ? "looking, " + (st.sats || 0) + " satellites" : st.gps === "none" ? "none found" : "–")]);
     if (st.gps_name) rows.push(["", st.gps_name + (st.southpan ? ", with SouthPAN's corrections" : "")]);
-    rows.push(["Radio", st.radio || "–"], ["Unread on it", st.unread || "none"]);
-    if (s) rows.push(["Tropo Beam", s.version]);
+    rows.push(["Radio", st.radio || "–"], ...(st.own || []), ["Unread on it", st.unread || "none"]);
+    if (s) rows.push([s.app || "Tropo Beam", s.version]);
   }
   const key = JSON.stringify(rows), kv = $("ly-now");
   if (kv.dataset.k !== key) { kv.dataset.k = key; kv.textContent = "";
@@ -3704,7 +3706,37 @@ function lyFill(s) {
     if (e.type === "checkbox") e.checked = !!v; else if (document.activeElement !== e && e.value !== String(v)) e.value = v;
   }
   if (!LY.dirty.has("replies")) said.forEach((t, i) => { const e = rp.children[i]; if (document.activeElement !== e && e.value !== t) e.value = t; });
+  txt($("ly-oh"), "screen_off" in s ? "Its screen, track and battery" : "Its track");
+  lyOwn(s.own || []);
   lyMarks();
+}
+function lyOwnRow(r) {
+  const box = document.createElement(r.kind === "switch" ? "div" : "label"), name = document.createElement("span"), what = r.name + (r.kind === "range" ? ": " : "");
+  const e = document.createElement(r.kind === "choice" ? "select" : "input");
+  box.className = r.kind === "switch" ? "check" : "field"; name.append(what); e.id = "lo-" + r.id;
+  if (r.note && r.kind === "switch") { const n = document.createElement("small"); n.textContent = r.note; name.append(n); }
+  else if (r.note) name.append(" (" + r.note[0].toLowerCase() + r.note.slice(1) + ")");
+  if (r.kind === "switch") e.type = "checkbox";
+  else if (r.kind === "range") { const v = document.createElement("b"); name.append(v); e.type = "range"; e.min = r.min; e.max = r.max; e.step = 1; e.oninput = () => { v.textContent = e.value; lyTouch(r.id); }; }
+  else e.append(...r.options.map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; }));
+  if (r.kind !== "range") e.onchange = () => lyTouch(r.id);
+  box.append(name, e); return box;
+}
+function lyOwn(own) {
+  const box = $("ly-own"), key = JSON.stringify(own.map(g => [g.head, g.rows.map(r => Object.assign({}, r, { value: 0 }))]));
+  if (box.dataset.k !== key) {            // made again only when they are other ones
+    box.dataset.k = key;
+    box.replaceChildren(...own.map(g => { const c = document.createElement("div"), h = document.createElement("h2"); c.className = "card"; h.textContent = g.head;
+      c.append(h, ...g.rows.map(lyOwnRow)); for (const e of c.querySelectorAll(".check + .field")) e.style.marginTop = "12px"; return c; }));
+  }
+  LY.own = {};
+  for (const g of own) for (const r of g.rows) {
+    LY.own[r.id] = r;
+    const e = $("lo-" + r.id);
+    if (LY.dirty.has(r.id) || document.activeElement === e) continue;
+    if (r.kind === "switch") e.checked = !!r.value; else e.value = r.value;
+    if (r.kind === "range") txt(e.previousSibling.querySelector("b"), r.value);
+  }
 }
 function lyMarks() {
   const f = parseFloat($("ly-freq_mhz").value), s = LY.base;
@@ -3716,6 +3748,7 @@ for (const id of LY_IDS) $("ly-" + id).addEventListener($("ly-" + id).matches("i
 // A setting as its box has it now, the way the radio takes it
 const LY_NUM = ["ssid", "power_dbm", "calling", "top", "beacon_min", "screen_off", "contrast", "track_m"];
 function lyVal(id) {
+  if (LY.own[id]) { const e = $("lo-" + id); return LY.own[id].kind === "switch" ? e.checked : Number(e.value); }
   if (id === "replies") return [...$("ly-replies").children].map(e => e.value.trim());
   const e = $("ly-" + id);
   return e.type === "checkbox" ? e.checked : LY_NUM.includes(id) ? Number(e.value) : id === "trim_ppm" ? parseFloat(e.value.replace(",", ".")) || 0 :
@@ -4712,7 +4745,9 @@ const LILY = { "T-BEAM-SUPREME": "T-Beam Supreme", "T-BEAM-1W": "T-Beam 1W", "T-
 const KIND = { pick: null, lily: false, name: "The radio", radio: "", link: "70 cm link" };
 const linkOf = hz => hz >= 430e6 && hz <= 440e6 ? "70 cm link" : Math.floor(hz / 1e6) + " MHz link";
 const bandOf = radio => { const m = /(\d+) MHz/.exec(radio || ""); return m ? linkOf(m[1] * 1e6) : "Link"; };    // (till its channel is known)
-const plugIn = () => "Plug the " + (KIND.name === "The radio" ? "radio" : KIND.name) + "'s USB cable in";
+// (the P4 has two USB-C sockets: a radio answers on the one that it is flashed by)
+const plugIn = () => KIND.pick && KIND.pick.board === "T-DISPLAY-P4" ? "Plug a cable into the T-Display P4's USB-C socket, the one farther from its headphone socket" :
+  "Plug the " + (KIND.name === "The radio" ? "radio" : KIND.name) + "'s USB cable in";
 function drawKind(j) {
   const r = (j.bridge.gps && j.bridge.gps.radio) || null, p = KIND.pick, on = r && r.lily && (!p || p.board === r.board), lk = j.bridge.link;
   KIND.lily = p ? !!p.lily : !!(r && r.lily);
