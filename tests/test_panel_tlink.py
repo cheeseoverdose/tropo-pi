@@ -299,7 +299,7 @@ class TestPanelTlink(unittest.TestCase):
         self.assertEqual(self.c.post("/api/mail/settings", json={"link": "fm"}).get_json()["settings"]["link"], "fm")
         with open(os.path.join(os.path.dirname(tropo_pi.__file__), "panel.html"), encoding="utf-8") as f:
             page = f.read()
-        self.assertIn('<button data-v="70cm">70 cm link</button>', page)
+        self.assertIn('<button data-v="70cm" data-name="link">70 cm link</button>', page)
         self.assertIn("for mail check-ins (More > Mail, 70 cm link)", page)
 
     def test_the_links_channel(self):

@@ -2032,11 +2032,11 @@ def api_status():
     with dmr_lock:
         dmr_on = bool(dmr().settings()["on"])
     with tlink_lock:
-        tlink_on = bool(tlink_db().settings()["on"])
+        tlink_up = tlink_on(tlink_db())
     return jsonify(settings=s, sender=sender.status(), bridge=bridge_status(), pi=pi_status(), rx=rx_status(),
                    path=send_path(s), modes=[{"id": k, "name": MODES[k][1]} for k in SEND_MODES],
                    packet_unread=u["aprs"] + u["mailbox"], memos_unread=u["memos"], unread=u, packet_on=packet_on,
-                   aprs_heard=aprs_heard, dmr_on=dmr_on, tlink_on=tlink_on,
+                   aprs_heard=aprs_heard, dmr_on=dmr_on, tlink_on=tlink_up,
                    radio=radio_panel.status(), **mail_status_kw())
 
 
@@ -3033,6 +3033,40 @@ def dmr_file(mid):
                      download_name=dmr_link.clean_name(m["name"]))
 
 
+# --- A LilyGO radio on the cable (radio_lily.py): its own settings and its state, read and changed through the bridge ------
+
+@app.route("/api/board")
+def api_board():
+    """What the radio's own page shows: which radio, its settings, its state, and what became of the last change"""
+    br = bridge_status()
+    return jsonify(ok=True, board=br.get("board"), radio=(br.get("gps") or {}).get("radio"), service=br.get("service"),
+                   now=time.time())
+
+
+BOARD_SETS = {"radio_on": bool, "call": str, "ssid": int, "freq_mhz": str, "power_dbm": int, "calling": int, "top": int,
+              "beacon_min": int, "beacon_text": str, "beacon_wx": bool, "trim_ppm": (int, float), "replies": list,
+              "screen_off": int, "contrast": int, "flip": bool, "blink": bool, "track_m": int, "usb_charge": bool}
+
+
+@app.route("/api/board", methods=["POST"])
+def api_board_set():
+    """Settings to change on it: the radio checks each itself, and says which it refused (board's result, soon after)"""
+    new = (request.get_json(force=True) or {}).get("settings") or {}
+    if not (bridge_status().get("board") or {}).get("on"):
+        raise ValueError("The radio isn't answering on the cable")
+    for k, v in new.items():
+        if k not in BOARD_SETS or not isinstance(v, BOARD_SETS[k]) or (isinstance(v, bool) and BOARD_SETS[k] is not bool):
+            raise ValueError("No such setting: %s" % k)
+    if "replies" in new and not (len(new["replies"]) <= 8 and all(isinstance(r, str) and len(r) <= 80 for r in new["replies"])):
+        raise ValueError("Eight replies at most")
+    if not new:
+        raise ValueError("Nothing was changed")
+    t = time.time()         # (the page waits for a result from after this)
+    with pkt_lock:
+        pkt().add_cmd("board_set", new)
+    return ok(t=t)
+
+
 # --- The 70 cm link (the bridge runs it; both open link_store.py's file): messages and files with the stations on the
 # link's channel (the LilyGO radios, another Pi with its radio), each block acknowledged by the other radio ----------
 
@@ -3044,6 +3078,44 @@ tlink_lock = threading.Lock()   # one connection, shared by the server's threads
 TLINK_PHOTO = (("small", 2400), ("medium", 5000), ("large", link_store.FILE_MAX - 200))
 TLINK_WIDTHS = (640, 560) + mail_filter.WIDTHS + (140, 120)
 TLINK_UPLOAD_MAX = 30 << 20     # what the phone may send the Pi to shrink
+# A LilyGO radio on the cable (radio_lily.py) runs the link by itself, at whatever speed each station takes: 15 kbit/s and
+# more where the DM-32UV's is 1. More goes in the same time on the air then
+LILY_PHOTO = (("small", 6000), ("medium", 20000), ("large", 60000))
+LILY_FILE_MAX = 250 << 10
+
+
+def tlink_lily(br=None):
+    """The link's status when the radio on the cable is a LilyGO one, which runs the link itself; else None"""
+    st = (br if br is not None else bridge_status()).get("link") or {}
+    return st if st.get("radio") and st.get("whole") else None
+
+
+def tlink_on(db, br=None):
+    """The link is on: turned on here, or always, as a LilyGO radio has it. With that radio off the cable what is written
+    waits for it (the store knows which kind was there last)"""
+    br = bridge_status() if br is None else br
+    return bool(db.settings()["on"]) or tlink_lily(br) is not None or \
+        bool(db.get("whole") and not (br.get("link") or {}).get("radio"))
+
+
+def tlink_photo(br=None):
+    return LILY_PHOTO if tlink_lily(br) else TLINK_PHOTO
+
+
+def tlink_room(lily, to):
+    """The biggest file a LilyGO radio could get to that station now (to one it hasn't heard, by its best guess)"""
+    fits = lily.get("fits") or {}
+    n = fits.get(to or "", fits.get(""))
+    return LILY_FILE_MAX if n is None else min(LILY_FILE_MAX, n)
+
+
+def tlink_secs(nbytes, lily=None, level=None):
+    """About how long that is on the air: through a DM-32UV as its level has it; through a LilyGO radio at the level it
+    uses to that station (15 kbit/s to one it hasn't heard), its headers and checks told"""
+    if lily is None:
+        return tlink.least_air_s(nbytes)
+    rate = tlink.LEVELS[level][1] if level is not None and 0 < level < len(tlink.LEVELS) else 15000
+    return 1.5 + nbytes * 8 * 1.45 / rate
 
 
 def tlink_db():
@@ -3065,13 +3137,14 @@ def tlink_summary_items():
                 for m in tlink_db().list(50) if m["dir"] == "in" and not m["read"] and m["state"] == "received"]
 
 
-def tlink_view(m):
+def tlink_view(m, lily=None, levels=None):
     """A message or file as the page shows it"""
     v = {k: m[k] for k in ("id", "t", "dir", "peer", "kind", "text", "name", "bytes", "state", "error", "done", "total",
                            "t_done", "read", "img", "air_ms")}
     v["has_file"] = bool(m["file"])
     if m["dir"] == "out" and m["state"] in ("queued", "sending"):
-        v["est_s"] = round(tlink.air_s(m["total"] or m["bytes"] or 0))
+        n = m["total"] or m["bytes"] or 0
+        v["est_s"] = round(tlink.air_s(n) if lily is None else tlink_secs(n, lily, (levels or {}).get(m["peer"])))
     return v
 
 
@@ -3079,7 +3152,7 @@ def tlink_to(db, to=None):
     """The station to send to (the one given, or the one the page last sent to), with the link on: ValueError saying
     what's missing. It is the page's station from then on"""
     st = db.settings()
-    if not st["on"]:
+    if not tlink_on(db):
         raise ValueError("Turn the link on first")
     call = tlink.norm_call(to) if str(to or "").strip() else st["to"]
     if not call:
@@ -3098,19 +3171,24 @@ def api_tlink():
     files when their counter isn't the one the page has (?msgs=)"""
     with tlink_lock:
         db = tlink_db()
-        if request.args.get("read"):
-            db.mark_read()
         br = bridge_status()
-        revs = db.revs()
-        out = {"status": br.get("link"), "service": br.get("service"), "settings": db.settings(), "revs": revs,
-               "unread": db.unread(), "peers": db.peers(),
-               "channel": {"default": tlink.HZ_DEFAULT, "step": tlink.HZ_STEP,
-                           "spots": [{"hz": hz, "what": what} for hz, what in TLINK_SPOTS]},
-               "limits": {"text": link_store.TEXT_MAX, "file": link_store.FILE_MAX, "air_s": tlink.AIR_MAX_S,
-                          "file_s": round(tlink.least_air_s(link_store.FILE_MAX)),
-                          "photo": {n: {"bytes": b, "air_s": round(tlink.least_air_s(b))} for n, b in TLINK_PHOTO}}}
+        lily = tlink_lily(br)
+        if request.args.get("read"):
+            if lily and db.unread():
+                db.add_cmd("seen")          # the radio has them on its own list too: read there as well
+            db.mark_read()
+        revs, st, peers = db.revs(), db.settings(), db.peers()
+        levels = {p["call"]: p["level"] for p in peers}
+        file_max = tlink_room(lily, st["to"]) if lily else link_store.FILE_MAX
+        out = {"status": br.get("link"), "service": br.get("service"), "settings": st, "revs": revs,
+               "unread": db.unread(), "peers": peers,
+               "channel": tlink_channel(br, lily),
+               "limits": {"text": link_store.TEXT_MAX, "file": file_max, "air_s": tlink.AIR_MAX_S,
+                          "file_s": round(tlink_secs(file_max, lily, levels.get(st["to"]))),
+                          "photo": {n: {"bytes": b, "air_s": round(tlink_secs(b, lily, levels.get(st["to"])))}
+                                    for n, b in tlink_photo(br)}}}
         if request.args.get("msgs") != str(revs.get("msgs", 0)):
-            out["msgs"] = [tlink_view(m) for m in db.list(200)]
+            out["msgs"] = [tlink_view(m, lily, levels) for m in db.list(200)]
     return jsonify(out)
 
 
@@ -3126,12 +3204,25 @@ TLINK_SPOTS = ((tlink.HZ_DEFAULT, "Packet and data (the default)"), (432575000, 
                (432550000, "Narrow digital modes"))
 
 
+def tlink_channel(br, lily):
+    """Where the link's channel may be, and the frequencies to pick from: a DM-32UV's in 70 cm; a LilyGO radio's as that
+    radio says (the T-Beam Supreme's is 865.000 MHz in the first place)"""
+    s = ((br.get("board") or {}).get("settings") or {}) if lily else {}
+    spots = [{"hz": round(float(x["mhz"]) * 1e6), "what": x["what"][:1].upper() + x["what"][1:]} for x in s.get("freq_spots") or []]
+    if not lily or not spots:
+        return {"default": tlink.HZ_DEFAULT, "step": tlink.HZ_STEP, "spots": [{"hz": hz, "what": what} for hz, what in TLINK_SPOTS],
+                "ranges": [[tlink.HZ_MIN, tlink.HZ_MAX]], "text": "430 to 440 MHz"}
+    return {"default": spots[0]["hz"], "step": tlink.HZ_STEP, "spots": spots,
+            "ranges": [[round(a * 1e6), round(b * 1e6)] for a, b in s.get("freq_ranges") or []], "text": s.get("freq_range") or ""}
+
+
 @app.route("/api/tlink/hz", methods=["POST"])
 def api_tlink_hz():
     """The link's channel, set on the radio through the cable: {"hz": ...}, {"mhz": "432.65"}, {"step": 1 or -1}
     from where the radio is now (12.5 kHz), or {"default": true}"""
     j = request.get_json(force=True) or {}
-    st = bridge_status().get("link") or {}
+    br = bridge_status()
+    st, ch = br.get("link") or {}, tlink_channel(br, tlink_lily(br))
     if not st.get("radio"):
         raise ValueError("The radio isn't answering on the programming cable")
     if st.get("supported") is False:
@@ -3140,7 +3231,7 @@ def api_tlink_hz():
         raise ValueError("Something is going over the link: change the channel when it is done")
     try:
         if j.get("default"):
-            hz = tlink.HZ_DEFAULT
+            hz = ch["default"]
         elif "step" in j:
             if not st.get("hz"):
                 raise ValueError("The radio hasn't said where the link's channel is yet")
@@ -3152,9 +3243,10 @@ def api_tlink_hz():
     except (KeyError, TypeError, ValueError) as ex:
         if isinstance(ex, ValueError) and str(ex).startswith("The radio"):
             raise
-        raise ValueError("A frequency in MHz, like 432.650") from ex
-    if not tlink.HZ_MIN <= hz <= tlink.HZ_MAX:
-        raise ValueError("The 70 cm band is 430 to 440 MHz")
+        raise ValueError("A frequency in MHz, like %.3f" % (ch["default"] / 1e6)) from ex
+    if not any(a <= hz <= b for a, b in ch["ranges"]):
+        raise ValueError("The 70 cm band is 430 to 440 MHz" if not tlink_lily(br) else
+                         "This radio's channel can be %s" % ch["text"])
     with tlink_lock:
         tlink_db().add_cmd("hz", hz)
     return ok(hz=hz)
@@ -3188,6 +3280,7 @@ def api_tlink_file():
     if not data:
         raise ValueError("That file is empty")
     name = tlink.clean_name(request.form.get("name") or f.filename or "file")
+    lily = tlink_lily()
     with tlink_lock:
         peer = tlink_to(tlink_db(), request.form.get("to"))
     if peer == tlink.CALL_ALL:
@@ -3195,9 +3288,11 @@ def api_tlink_file():
     photo = (f.mimetype or "").lower() in mail_filter.PHOTO_TYPES or \
         name.lower().rsplit(".", 1)[-1] in ("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
     if photo:
-        most = dict(TLINK_PHOTO).get(request.form.get("size") or "medium")
+        most = dict(tlink_photo()).get(request.form.get("size") or "medium")
         if most is None:
             raise ValueError("Small, medium or large")
+        if lily:        # no more than would get there now: a weak station's level is slow
+            most = max(1500, min(most, tlink_room(lily, peer) - 200))
         try:
             im = mail_filter.open_image(data)
             got = mail_filter.webp_ready(data, im, most, TLINK_WIDTHS[0]) or \
@@ -3210,7 +3305,11 @@ def api_tlink_file():
         name = tlink.clean_name((os.path.splitext(name)[0][:30] or "photo") + ".webp")
     else:
         blob = data
-        if len(blob) > link_store.FILE_MAX:
+        if lily and len(blob) > tlink_room(lily, peer):
+            raise ValueError("%s is %s: a file to %s can be %s at most now, to fit in %s on the air (photos are shrunk "
+                             "instead)" % (name, mail_filter.size_text(len(blob)), peer,
+                                           mail_filter.size_text(tlink_room(lily, peer)), tlink.AIR_MAX_TEXT))
+        if not lily and len(blob) > link_store.FILE_MAX:
             raise ValueError("%s is %s: a file can be %d KB at most over the link through this radio (photos are "
                              "shrunk instead)" % (name, mail_filter.size_text(len(blob)), link_store.FILE_MAX // 1024))
     with tlink_lock:
@@ -3224,7 +3323,7 @@ def api_tlink_file():
 def api_tlink_again(mid):
     with tlink_lock:
         db = tlink_db()
-        if not db.settings()["on"]:
+        if not tlink_on(db):
             raise ValueError("Turn the link on first")
         return ok(id=db.again(mid))
 
@@ -3318,7 +3417,7 @@ def cam_send(cid, via, mode=None, size="medium", to=None, temp=False):
 
 def cam_room(via, size):
     """A photo as data that way at that size: (the bytes it may be, the widths the way's shrinker tries)"""
-    return (dict(DMR_PHOTO)[size], DMR_WIDTHS) if via == "dmr" else (dict(TLINK_PHOTO)[size], TLINK_WIDTHS)
+    return (dict(DMR_PHOTO)[size], DMR_WIDTHS) if via == "dmr" else (dict(tlink_photo())[size], TLINK_WIDTHS)
 
 
 def cam_per(via, mode=None, size="medium", upright=False):
@@ -3405,7 +3504,7 @@ def cam_ready():
         except ValueError:
             by_dmr = "DMR data is off"
     with tlink_lock:
-        by_link = None if tlink_db().settings()["on"] else "the 70 cm link is off"
+        by_link = None if tlink_on(tlink_db()) else "the 70 cm link is off"
     return {"sstv": sstv, "dmr": by_dmr, "tlink": by_link}
 
 
@@ -3531,7 +3630,7 @@ def api_camera():
     per = {via: cam_per(via, st["ask_mode"], size, up) for via in ("sstv", "dmr", "tlink")}
     # A photo sent as data in that size: its bytes at most, and how long those take on the air
     most = {via: cam_room(via, size)[0] for via in ("dmr", "tlink")}
-    air = {"dmr": dmr_link.air_s(most["dmr"], dmr_block()), "tlink": tlink.least_air_s(most["tlink"])}
+    air = {"dmr": dmr_link.air_s(most["dmr"], dmr_block()), "tlink": tlink_secs(most["tlink"], tlink_lily())}
     return jsonify(ok=True, camera=cam, photos=photos, settings=st, asked=CAM.asked(), ready=cam_ready(), mine=mine,
                    data={via: {"bytes": n, "air_s": round(air[via])} for via, n in most.items()},
                    sheets={via: {"per": g[0] * g[1], "pages": camera.sheets(len(photos), g) if photos else 0}

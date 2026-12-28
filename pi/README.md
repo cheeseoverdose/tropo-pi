@@ -1529,6 +1529,34 @@ type its blocks carry:
 | 5, text | UTF-8 |
 | 4, file | `01` (the version), the name's length (1 byte), the name (UTF-8, 60 bytes at most), the content's CRC-32 (4 bytes, little endian), the content |
 
+## A LilyGO radio in the DM-32UV's place
+
+A **T-Beam Supreme** with [Tropo Beam](https://github.com/cheeseoverdose/tropo-deck/blob/main/docs/tbeam-supreme.md)
+on it can be on the Pi's USB instead of the DM-32UV's programming cable: an
+ordinary USB cable, one that carries data. The Pi finds it by itself, and the
+pages speak of it. It has not been tried with a real one yet: it passes the
+tests with the radio's own firmware run on a computer
+(`tests/test_radio_lily_sim.py`).
+
+It is on another band (865 MHz to start with), so it talks to its own kind only:
+no DM-32UV and no 433 MHz board can hear it.
+
+| | With a T-Beam Supreme |
+|---|---|
+| GPS | its track, waypoints and courses copied, as the DM-32UV's are |
+| The link | run by the radio itself, always on, at the speed each station takes: 15 kbit/s and more. Photos go bigger (6, 20 or 60 KB), files up to what gets there in 2 min 30 s, some 200 KB with a good signal. The page says how much for the station picked. What came while it was off the cable (up to 40 messages) comes when it is plugged in |
+| APRS | over the link, on the link's channel: the stations are the LilyGO radios on it |
+| Packet radio | over the link too, between stations that each have such a radio |
+| Mail | over the link: set More > Mail to it at both stations |
+| Weather | the Kestrel's readings go to the radio, and in its beacons if you like |
+| Its settings | More > **T-Beam Supreme**: callsign, frequency, power, levels, beacon, replies, screen, track. The radio checks each one and says what it refused |
+| Not | DMR data, SSTV through the cable, voice memos, tuning to satellites, firmware and codeplug: those are a DM-32UV's, and grey with this one |
+
+How the two talk is in the firmware's `docs/cable.md`. The Pi's side is
+`radio_lily.py`. Which radio is inside, its name, and where its channel may be
+all come from the radio, so another LilyGO board whose firmware answers the same
+way needs nothing here.
+
 ## Maps, band plans, firmware and codeplug (More)
 
 **Repeater maps** shows NZART's ten repeater maps (VHF and UHF for each island,

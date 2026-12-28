@@ -119,7 +119,7 @@ class Driver:
         self.next_poll = self.next_read = self.next_cmds = self.next_peers = 0.0
         self.peers_seen = None
         store.fail_live("The Pi's radio service restarted")
-        if not store.settings()["on"]:
+        if not store.settings()["on"] and not store.get("whole"):
             store.fail_queued("The link was off")
 
     # --- the radio found, or gone ---
@@ -132,6 +132,10 @@ class Driver:
         if whole or self.whole:
             self.engine = radio_lily.Engine(self.now, self.link_error, self.no_answer) if whole else tlink.Engine(now=self.now)
         self.whole = whole
+        if radio is not None and bool(self.store.get("whole")) != whole:
+            self.store.put("whole", whole)      # (what is written while that radio is away waits for it)
+            if not whole and not self.store.settings()["on"]:
+                self.store.fail_queued("The link was off")
         self.supported = None if radio is None or features is None or FEATURE in features or whole else False
         self.st = None
         if self.settings is not None:
@@ -522,7 +526,7 @@ class Driver:
                                 POLL_ON_S if self.want else POLL_OFF_S)
         self.last_poll = now
         if now >= self.next_peers:
-            self.next_peers = now + PEERS_S
+            self.next_peers = now + (1.0 if self.whole else PEERS_S)    # (the engine there asks the radio, every so often)
             peers = self.engine.peer_list()
             seen = [(p["call"], p["top"], p["age"] // 30) for p in peers]
             if seen != self.peers_seen:

@@ -252,7 +252,7 @@ class Engine:
                 self.rx = None          # pushed out by newer ones meanwhile: whichever is next then
                 raise
         if len(r["buf"]) >= r["total"]:
-            self.taken, self.rx = r["seq"], None
+            self.taken, self.rx, self.next_peers = r["seq"], None, 0.0      # (who sent it is on the radio's list by now)
             self._events.append(("deliver", r["src"], r["dst"], r["ptype"], bytes(r["buf"]), r["seq"], r["age"]))
 
     def _coming(self, now, req):
@@ -310,6 +310,10 @@ class Control:
                 self._report()
             else:
                 self.asks.append(dict(arg or {}))
+
+    def stale(self):
+        """One of its settings was changed from here another way (the link's channel, the beacon's suffix): read again"""
+        self.next_settings = 0.0
 
     def busy(self):
         return self.radio is not None and bool(self.asks)

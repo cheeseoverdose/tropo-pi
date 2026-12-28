@@ -63,7 +63,8 @@ import gps_store  # noqa: E402
 import usb_choice  # noqa: E402
 
 SOF = b"\xA5\x5A"
-PING, VERSION, INFO_CHIP, NAV = 0x01, 0x02, 0x0B, 0x29
+PING, VERSION, INFO_CHIP, APRS, NAV = 0x01, 0x02, 0x0B, 0x11, 0x29
+APRS_OP_SET = 5
 NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES, NAV_FORGET = range(5)
 NAV_NONE, SLOT_END = 0xFFFFFFFF, 0xFFFF
 FORGET_FEATURE = "NAV_FORGET"       # the radio deletes a time span of its track when asked (NAV FORGET)
@@ -401,7 +402,10 @@ class RadioLink(threading.Thread):
         wait = GAP_S - (time.monotonic() - self.last_line)
         if wait > 0:
             time.sleep(wait)
-        return self.link.request(cmd, payload)
+        out = self.link.request(cmd, payload)
+        if cmd == APRS and payload[:1] == bytes([APRS_OP_SET]):
+            self.lily.stale()       # a setting of the radio's, changed from another page: its own page reads it again
+        return out
 
     def _gps(self, **kw):
         self.gps.update(kw, updated=time.time())

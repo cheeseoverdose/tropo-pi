@@ -143,9 +143,15 @@ class Two(unittest.TestCase):
         a, b = self.a, self.b
         self.ok(wait(lambda: a.st["aprs_radio"]["position"] and b.st["packet"]["on"], 30), a.st.get("aprs_radio"), b.st.get("packet"))
         self.assertTrue(a.st["aprs_radio"]["freq_ok"] and a.st["aprs_radio"]["link"])
-        a.pkt.add_cmd("aprs_beacon", {"ssid": 7, "wx": "off"})
-        self.ok(wait(lambda: a.st["aprs_beacon"]["state"] == "sent"), a.st.get("aprs_beacon"))
-        s = self.ok(wait(lambda: [x for x in b.pkt.aprs_stations() if x["call"] == "ZL0TST-7"]))[0]
+        heard = None
+        for _ in range(4):          # (a beacon goes once and nobody acknowledges it: the pretend air loses one in twenty-five)
+            a.st.pop("aprs_beacon", None)
+            a.pkt.add_cmd("aprs_beacon", {"ssid": 7, "wx": "off"})
+            self.ok(wait(lambda: a.st["aprs_beacon"]["state"] == "sent"), a.st.get("aprs_beacon"))
+            heard = wait(lambda: [x for x in b.pkt.aprs_stations() if x["call"] == "ZL0TST-7"], 5)
+            if heard:
+                break
+        s = self.ok(heard)[0]
         self.assertLess(abs(s["lat"] + 37.662), 0.01)
         self.assertIn("On the tops", s["comment"])
         # a message each way, the acknowledgement back
@@ -192,9 +198,12 @@ class Two(unittest.TestCase):
         a.lnk.add_cmd("stop", stop)
         self.ok(wait(lambda: a.lnk.msg(stop)["state"] == "failed", 30))
         self.assertEqual(a.lnk.msg(stop)["error"], "Stopped")
-        every = a.lnk.add("out", "QST", "text", "queued", text="Good night all", bytes=14)
-        self.ok(wait(lambda: a.lnk.msg(every)["state"] == "sent"), a.lnk.msg(every))
-        self.ok(wait(lambda: b.msgs(text="To everyone: Good night all")))
+        for _ in range(4):          # (nobody acknowledges one to everybody: the pretend air loses one in twenty-five)
+            every = a.lnk.add("out", "QST", "text", "queued", text="Good night all", bytes=14)
+            self.ok(wait(lambda: a.lnk.msg(every)["state"] == "sent"), a.lnk.msg(every))
+            if wait(lambda: b.msgs(text="To everyone: Good night all"), 5):
+                break
+        self.ok(b.msgs(text="To everyone: Good night all"))
 
     def test_6_packet(self):
         a, b = self.a, self.b
@@ -234,6 +243,50 @@ class Two(unittest.TestCase):
         self.assertFalse(a.st["link"]["whole"])
         a.plug()
         self.ok(wait(lambda: a.st["gps"].get("radio") and a.st["link"]["on"] and a.st["board"]["settings"], 30), a.st.get("gps"))
+
+
+@unittest.skipUnless(SIM and os.path.exists(SIM), "needs TROPO_DECK_SIM: Tropo Deck's cable-sim")
+class Mail(unittest.TestCase):
+    """A mail check-in between a tablet in the field and the home station, each with a T-Beam: mail_link.py's frames over
+    the radios' own link"""
+
+    def test_a_check_in(self):
+        import mail_format
+        import mail_home
+        import mail_store
+        import test_mail_link
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        p = random.randrange(20000, 50000)
+        field = Station(tmp, "field", p, p + 1, "ZL0TST-7", 0xA1B2C3D4E503)
+        self.addCleanup(field.unplug)
+        home = Station(tmp, "home", p + 1, p, "ZL0TST-10", 0xA1B2C3D4E504, ["--loss", "0.02"])
+        self.addCleanup(home.unplug)
+        fm, hm = (mail_store.Store(os.path.join(s.dir, "mail")) for s in (field, home))
+        fm.set_settings({"link": "70cm", "role": "field", "home_call": "ZL0TST-10"})
+        hm.set_settings({"link": "70cm", "role": "home", "address": "radio@example.com", "name": "Sam"})
+        hm.set_secret("abcd efgh ijkl mnop")
+        hm.approve("mum@example.com")
+        self.assertTrue(wait(lambda: field.st["link"]["on"] and home.st["link"]["on"]), field.log[-5:])
+        photo = test_mail_link.webp()
+        blob = mail_format.pack({"from": "ZL0TST-7", "to": ["mum@example.com"], "subject": "At the hut", "date": 1765930000,
+                                 "approve": True, "text": "Made it, river was fine.",
+                                 "atts": [{"name": "hut.webp", "kind": "photo", "data": photo}]})
+        fm.add("out", rcpt=["mum@example.com"], subject="At the hut", body="Made it, river was fine.", blob=blob, bytes=len(blob),
+               air_s=round(mail_format.air_s(len(blob)), 1), approve=1, atts=[{"name": "hut.webp", "kind": "photo", "bytes": len(photo)}],
+               notes=[], state="out")
+        mail_home.file_incoming(hm, test_mail_link.from_mum("Glad you're safe. Rain on Thursday.", "Weather").as_bytes())
+        fm.add_cmd("checkin")
+        self.assertTrue(wait(lambda: fm.get("checkin")["state"] in ("done", "failed", "stopped"), 120), field.log[-15:])
+        ck = fm.get("checkin")
+        self.assertEqual((ck["state"], ck["sent"], ck["got"]), ("done", 1, 1), (ck, field.log[-15:], home.log[-15:]))
+        m, = hm.box("send")         # at home: ready to go on through Gmail, the photo as it was
+        self.assertEqual((m["rcpt"], m["subject"]), (["mum@example.com"], "At the hut"))
+        m = hm.msg(m["id"])
+        with open(os.path.join(hm.folder_of(m["id"]), m["atts"][0]["file"]), "rb") as f:
+            self.assertEqual(f.read(), photo)
+        self.assertEqual([m["subject"] for m in fm.box("in")], ["Weather"])
+        self.assertEqual((field.lnk.list(), home.lnk.list()), ([], []))     # none of it is a message on the link's page
 
 
 if __name__ == "__main__":

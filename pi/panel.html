@@ -375,6 +375,13 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 /* What needs the DM-32UV on the programming cable: grey while it isn't there, a line saying so where it matters */
 body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
 .dm32note { display:none; color:var(--warn); } body.no-dm32 .dm32note { display:block; }
+/* A LilyGO radio in its place (the T-Beam Supreme): it runs the link by itself on its own band. What is said of one kind
+   doesn't show with the other, and what only a DM-32UV does stays grey */
+body:not(.lily) .w-lily:not(.w-both), body.lily .w-dm32:not(.w-both) { display:none !important; }     /* (w-both: shown for either) */
+body.lily #s-dmr [data-dm32], body.lily #s-fw [data-dm32], body.lily #s-ce [data-dm32], body.lily #s-cp [data-dm32], body.lily #s-sat [data-dm32] { opacity:.4; pointer-events:none; }
+body.lily #s-dmr .dm32note, body.lily #s-fw .dm32note, body.lily #s-ce .dm32note, body.lily #s-cp .dm32note, body.lily #s-sat .dm32note { display:block; }
+#ly-spots button { flex:1 1 100%; } #ly-spots small { display:block; font-weight:400; color:var(--dim); } #ly-spots .primary small { color:inherit; }
+#ly-replies input { width:100%; margin-bottom:8px; }
 
 /* The APRS page: its state and Listen, the map, the one picked, the list or the messenger */
 .ap-head { display:flex; align-items:center; gap:12px; padding:12px 14px; }
@@ -567,7 +574,8 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <a href="#" data-go="s-gps"><svg class="ic" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="14" rx="2"/><path d="M14 7V3M10 12h4M10 15h4"/></svg><span class="grow">Radio</span><span class="val" id="u-radio">–</span></a>
       <a href="#" data-go="s-gps"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg><span class="grow">GPS</span><span class="val" id="u-gps">–</span></a>
       <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/></svg><span class="grow">Weather</span><span class="val" id="u-wx">–</span></a>
-      <label><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet</span><span class="val" id="u-pkt">–</span><input type="checkbox" id="u-pkton" data-dm32></label>
+      <a href="#" data-go="s-tlk" class="w-lily"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 12h8M10 8.5a6 6 0 0 1 4 0M10 15.5a6 6 0 0 0 4 0"/></svg><span class="grow">Link</span><span class="val" id="u-lnk">–</span></a>
+      <label class="w-dm32"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet</span><span class="val" id="u-pkt">–</span><input type="checkbox" id="u-pkton" data-dm32></label>
     </div>
   </div>
   <div class="col">
@@ -575,7 +583,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note center" id="u-nonew" hidden style="margin:0 0 14px">Nothing new.</p>
     <div id="u-mail" hidden>
       <button class="primary wide" id="u-checkin" data-dm32>Check in now</button>
-      <p class="note dm32note">Checking in needs the DM-32UV on the programming cable.</p>
+      <p class="note dm32note"><span class="w-dm32">Checking in needs the DM-32UV on the programming cable.</span><span class="w-lily">Checking in needs the radio on the cable.</span></p>
       <p class="note center" id="u-mailnote" style="margin:6px 0 14px"></p>
     </div>
   </div>
@@ -594,7 +602,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <button class="primary wide" id="k-new">New message</button>
       <a href="#" class="ap-link" id="k-tomap" data-go="s-aprs">Stations heard, on the map ›</a>
       <div class="list" id="k-clist"></div>
-      <p class="note" id="k-cnone">Text messages with other APRS stations, through the radio's APRS (its frequency and callsign in Tools &gt; APRS). They work with packet off too, and stay here: the radio keeps the last 8.</p>
+      <p class="note" id="k-cnone">Text messages with other APRS stations, through the radio's APRS<span class="w-dm32"> (its frequency and callsign in Tools &gt; APRS)</span><span class="w-lily">, which goes over its link</span>. They <span class="w-dm32">work with packet off too, and </span>stay here<span class="w-dm32">: the radio keeps the last 8</span>.</p>
     </div>
     <div class="card pickone" id="k-pick"><p class="note" style="margin:0">Pick a conversation, or start a new one.</p></div>
     <div class="card" id="k-thread" hidden>
@@ -603,7 +611,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <label class="field" id="k-tofield" hidden><span>To: a callsign with its SSID, like ZL1ABC-7</span><input id="k-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-7"></label>
       <div class="bubbles" id="k-bubs"></div>
       <div class="inline"><input id="k-text" type="text" maxlength="67" placeholder="Message" autocomplete="off"><button class="primary" id="k-send">Send</button></div>
-      <p class="note dm32note">Yours wait here until the DM-32UV is on the programming cable, then go.</p>
+      <p class="note dm32note"><span class="w-dm32">Yours wait here until the DM-32UV is on the programming cable, then go.</span><span class="w-lily">Yours wait here until the radio is on the cable, then go.</span></p>
       <p class="note" id="k-count" style="text-align:right;margin-top:4px"></p>
       <div class="check"><span>Ask for delivery</span><input id="k-ack" type="checkbox" checked></div>
       <div class="check"><span>Add my GPS position</span><input id="k-pos" type="checkbox"></div>
@@ -622,7 +630,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
           <div class="row"><button class="primary" id="ml-checkin" data-dm32>Check in now</button><button id="ml-write">Write</button></div>
           <p class="note center" id="ml-last" style="margin:6px 0 14px"></p>
           <div class="card" style="padding:2px 14px"><div class="rows" style="padding:0">
-            <label><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="ml-pownote"></small></span><select class="pw" id="ml-power"></select></label>
+            <label class="w-dm32"><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="ml-pownote"></small></span><select class="pw" id="ml-power"></select></label>
           </div></div>
           <div class="card" id="ml-progress" hidden>
             <div class="hd"><h2 id="ml-pt" style="margin:0">Check-in</h2><span><b id="ml-pclock" style="font-size:20px"></b> <span class="note" style="margin:0">on the air so far</span></span></div>
@@ -645,7 +653,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
               <div class="r"><span class="grow">This station</span><span class="val" id="mr-call"></span></div>
               <div class="r"><span class="grow">Between</span><span class="val" id="mr-pair"></span></div>
               <div class="r"><span class="grow">Mail channel</span><span class="val" id="mr-mhz"></span></div>
-              <label><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="mr-pownote"></small></span><select class="pw" id="mr-power"></select></label>
+              <label class="w-dm32"><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="mr-pownote"></small></span><select class="pw" id="mr-power"></select></label>
               <div class="r"><span class="grow">Last check-in</span><span class="val" id="mr-last"></span></div>
             </div>
             <p class="note">It passes on only your field and home stations' mail, and only inside a check-in your field station starts: it never transmits on its own.</p>
@@ -664,7 +672,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
             <div class="rows" style="padding:0">
               <div class="r"><span class="grow">This station</span><span class="val" id="mh-call"></span></div>
               <div class="r"><span class="grow">Mail channel</span><span class="val" id="mh-mhz"></span></div>
-              <label><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="mh-pownote"></small></span><select class="pw" id="mh-power"></select></label>
+              <label class="w-dm32"><span class="grow" style="padding:8px 0">Power<small class="note" style="display:block;margin:2px 0 0" id="mh-pownote"></small></span><select class="pw" id="mh-power"></select></label>
               <div class="r"><span class="grow">Last check-in</span><span class="val" id="mh-heard"></span></div>
               <label><span class="grow" style="padding:8px 0">Answer check-ins<small class="note" style="display:block;margin:2px 0 0" id="mh-anote"></small></span><input type="checkbox" id="mh-answer"></label>
             </div>
@@ -807,7 +815,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note"><span id="cam-big"></span>Tap it to open it full size. Send it on:</p>
     <div class="btns cam-send" style="margin-top:0">
       <button id="cam-sstv">By SSTV<small>up to 640 × 496</small></button><button id="cam-dmr">Over DMR data<small id="cam-dmr-z"></small></button>
-      <button id="cam-tlk">Over the 70 cm link<small id="cam-tlk-z"></small></button><button id="cam-mail">In an email<small>shrunk to fit it</small></button>
+      <button id="cam-tlk"><span>Over the <span data-name="link">70 cm link</span></span><small id="cam-tlk-z"></small></button><button id="cam-mail">In an email<small>shrunk to fit it</small></button>
     </div>
     <p class="note">Over DMR data and the 70 cm link it goes in <span id="cam-z"></span> size. <a href="#" id="cam-toz" style="color:var(--accent)">Change it</a></p>
     <p class="note warn" id="cam-err" hidden></p>
@@ -826,18 +834,19 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="card">
     <h2>Asked for over the air</h2>
     <div class="check" style="border-top:0;padding-top:0"><span>Answer a request for a photo<small>Only from another station of your own callsign</small></span><input id="cam-ask" type="checkbox"></div>
-    <p class="note" id="cam-how">From your other station, send this one of these as a DMR data message or a 70 cm link message,
+    <p class="note w-dm32" id="cam-how">From your other station, send this one of these as a DMR data message or a 70 cm link message,
       whichever is turned on here (under More):</p>
+    <p class="note w-lily">From your other station, send this one of these as a message over the link:</p>
     <p class="note"><b>PHOTO</b> for a photo taken now.<br><b>LIST</b> for a sheet of the photos kept here, small, each with its
       number, the newest first. <b>LIST 2</b> for the next sheet.<br><b>PHOTO 17</b> for photo 17 again, in the most detail it can
       come in.</p>
     <p class="note">The answer comes back the same way. Anything longer is taken for talk, and nothing is sent.</p>
-    <p class="note">An APRS message asks too, and its answer is an SSTV picture, but not through a DM-32UV by itself: it hears
+    <p class="note w-dm32">An APRS message asks too, and its answer is an SSTV picture, but not through a DM-32UV by itself: it hears
       APRS only while Tools &gt; SSTV is closed, and sends a picture only while it is open. With a second radio on the sound card
       that keys itself (VOX, in More &gt; Sound card) the picture goes out through that one; PD120, ROBOT36, SCOTTIE1 or MARTIN1
       at the end of the message picks its mode.</p>
-    <p class="note" style="margin-bottom:0">An SSTV answer goes in (a photo asked for by its number, in PD 120)</p>
-    <div class="seg four" id="cam-mode" style="margin-top:8px"></div>
+    <p class="note w-dm32" style="margin-bottom:0">An SSTV answer goes in (a photo asked for by its number, in PD 120)</p>
+    <div class="seg four w-dm32" id="cam-mode" style="margin-top:8px"></div>
     <p class="note" style="margin-bottom:0">A photo or a sheet sent as data is (a photo asked for by its number, large; the
       bigger, the more small pictures on a sheet)</p>
     <div class="seg three" id="cam-size" style="margin-top:8px">
@@ -975,11 +984,12 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <a href="#" data-go="s-aprs"><svg class="ic" viewBox="0 0 24 24"><path d="M12 21s-5-4.6-5-9a5 5 0 0 1 10 0c0 4.4-5 9-5 9z"/><circle cx="12" cy="12" r="1.8"/><path d="M4 8.5a9 9 0 0 0 0 7M20 8.5a9 9 0 0 1 0 7"/></svg><span class="grow">APRS</span><span class="val" id="mo-aprs"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-pkt"><svg class="ic" viewBox="0 0 24 24"><path d="M5 11a7 7 0 0 1 14 0M8.5 11a3.5 3.5 0 0 1 7 0M12 11v10"/></svg><span class="grow">Packet radio</span><span class="val" id="mo-pkt"></span><span class="badge" id="mo-pktb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-dmr"><svg class="ic" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></svg><span class="grow">DMR data</span><span class="val" id="mo-dmr"></span><span class="badge" id="mo-dmrb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
-    <a href="#" data-go="s-tlk"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 12h8M10 8.5a6 6 0 0 1 4 0M10 15.5a6 6 0 0 0 4 0"/></svg><span class="grow">70 cm link</span><span class="val" id="mo-tlk"></span><span class="badge" id="mo-tlkb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
+    <a href="#" data-go="s-tlk"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="12" r="2"/><path d="M8 12h8M10 8.5a6 6 0 0 1 4 0M10 15.5a6 6 0 0 0 4 0"/></svg><span class="grow" data-name="link">70 cm link</span><span class="val" id="mo-tlk"></span><span class="badge" id="mo-tlkb" hidden></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-wx"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v10.5"/><path d="M9.5 5.5a2.5 2.5 0 0 1 5 0v8a4.5 4.5 0 1 1-5 0z"/><circle cx="12" cy="17" r="1.6"/></svg><span class="grow">Weather station</span><span class="val" id="mo-wx"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
   </div>
   <h3 class="grp">Radio</h3>
   <div class="card rows">
+    <a href="#" data-go="s-lily" class="w-lily"><svg class="ic" viewBox="0 0 24 24"><rect x="7" y="8" width="10" height="13" rx="2"/><path d="M12 8V3M10 12h4M10 16h4"/></svg><span class="grow" data-name="lily">The radio</span><span class="val" id="mo-lily"></span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-fw"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="grow">Firmware</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-ce"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13 7l4 4"/></svg><span class="grow">Codeplug</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
     <a href="#" data-go="s-cp"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><span class="grow">Codeplug backups</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></a>
@@ -1096,7 +1106,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="card ap-head">
       <span class="dot" id="ap-dot"></span>
       <div class="grow"><b id="ap-state">–</b><small id="ap-note"></small></div>
-      <label class="ap-listen"><span>Listen</span><input type="checkbox" id="ap-on" data-dm32></label>
+      <label class="ap-listen w-dm32"><span>Listen</span><input type="checkbox" id="ap-on" data-dm32></label>
     </div>
     <div class="card ap-mapcard"><div id="ap-mapbox"></div></div>
   </div>
@@ -1122,8 +1132,10 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
         <p class="note ap-key">Heard <i style="border-color:#66bb6a"></i>direct <i style="border-color:#4da3ff"></i>by digipeater <i style="border-color:#b388ff"></i>by internet</p>
         <div class="btns"><button id="ap-fit">Show them all</button><button class="danger" id="ap-clear">Clear the list</button></div>
       </div>
-      <p class="note">The radio passes the Pi what it hears while Listen is on: positions, objects, weather and status from
+      <p class="note w-dm32">The radio passes the Pi what it hears while Listen is on: positions, objects, weather and status from
         every APRS station in range, and those digipeaters and iGates send on. Its own APRS carries on as before.</p>
+      <p class="note w-lily">This radio's APRS goes over its link: the stations here are the LilyGO radios on the same channel.
+        APRS on 144.575 MHz is another band, which it can't hear.</p>
     </div>
     <div id="ap-msg" hidden></div>
     <!-- The radio's own beacon, sent from here (radio_aprs.py): the suffix and the weather picked first -->
@@ -1138,16 +1150,18 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
         <div class="seg three" id="ap-bwx" style="margin:6px 0 0">
           <button data-w="off"><span>Off</span><small>none</small></button>
           <button data-w="comment"><span>In the beacon</span><small>°C, %, hPa</small></button>
-          <button data-w="station"><span>Weather station</span><small>also as -13</small></button>
+          <button data-w="station" class="w-dm32"><span>Weather station</span><small>also as -13</small></button>
         </div>
         <p class="note" id="ap-bwxnote"></p>
         <button class="primary wide" id="ap-bsend" data-dm32 style="margin-top:12px">Send a beacon now</button>
         <p class="note" id="ap-bres" hidden></p>
       </div>
-      <p class="note">It goes as the radio's Tools &gt; APRS &gt; Send position now: on the radio's APRS frequency,
+      <p class="note w-dm32">It goes as the radio's Tools &gt; APRS &gt; Send position now: on the radio's APRS frequency,
         whatever channel it is on (it tunes there, waits for a clear channel, sends, then goes back to your channel), at
         its APRS power, with its symbol, comment and path. The suffix and the weather you pick stay set on the radio, for
         its own beacons too.</p>
+      <p class="note w-lily">It goes over the link, on the link's channel. The suffix and the weather you pick stay set on the
+        radio, for the beacons it sends by itself too (their text and how often: the radio's own page).</p>
     </div>
   </div>
 </section>
@@ -1159,7 +1173,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <button id="k-onoff" style="flex:none;min-width:104px" data-dm32>Turn on</button>
     </div>
     <p class="note" id="k-note"></p>
-    <p class="note dm32note">Packet needs the DM-32UV on the programming cable: the radio is the modem.</p>
+    <p class="note dm32note"><span class="w-dm32">Packet needs the DM-32UV on the programming cable: the radio is the modem.</span><span class="w-lily">Packet needs the radio on the cable: its link carries it.</span></p>
   </div>
   <div class="tabs4" id="k-tabs">
     <button data-k="term" class="on">Terminal</button>
@@ -1272,15 +1286,15 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   </div>
 </section>
 
-<section id="s-tlk" data-tab="s-more" data-title="70 cm link">
+<section id="s-tlk" data-tab="s-more" data-title="70 cm link" data-named="link">
   <div class="card">
     <div class="row" style="align-items:center">
       <div style="flex:3"><div class="big" id="t-state" style="font-size:22px">–</div></div>
-      <button id="t-onoff" style="flex:none;min-width:104px" data-dm32>Turn on</button>
+      <button id="t-onoff" class="w-dm32" style="flex:none;min-width:104px" data-dm32>Turn on</button>
     </div>
     <p class="note" id="t-note"></p>
-    <p class="note dm32note">The link needs the DM-32UV on the programming cable: the radio is the modem.</p>
-    <div class="check"><span>Keep it on after a restart<small>For a station left on its own, like the one at home: after a power cut the Pi turns the link on again by itself. Otherwise it is off each time the Pi starts.</small></span><input id="t-keep" type="checkbox"></div>
+    <p class="note dm32note"><span class="w-dm32">The link needs the DM-32UV on the programming cable: the radio is the modem.</span></p>
+    <div class="check w-dm32"><span>Keep it on after a restart<small>For a station left on its own, like the one at home: after a power cut the Pi turns the link on again by itself. Otherwise it is off each time the Pi starts.</small></span><input id="t-keep" type="checkbox"></div>
   </div>
   <div class="card" id="t-chan">
     <h2>The link's channel</h2>
@@ -1291,8 +1305,8 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     </div>
     <p class="note" id="t-fnote"></p>
     <div class="btns" id="t-spots"></div>
-    <div class="inline"><input id="t-mhz" type="text" inputmode="decimal" placeholder="432.650" autocomplete="off"><button id="t-fset" data-dm32>Set</button></div>
-    <p class="note">The − and + buttons tune 12.5 kHz at a time. This sets the radio's Tools &gt; APRS Frequency for the link; the radio itself still has to sit on a channel there (FM, 25 kHz), and every radio on the link on the same one.</p>
+    <div class="inline" style="margin-top:8px"><input id="t-mhz" type="text" inputmode="decimal" placeholder="432.650" autocomplete="off"><button id="t-fset" data-dm32>Set</button></div>
+    <p class="note">The − and + buttons tune 12.5 kHz at a time. <span class="w-dm32">This sets the radio's Tools &gt; APRS Frequency for the link; the radio itself still has to sit on a channel there (FM, 25 kHz), and every radio on the link on the same one.</span><span class="w-lily">Every radio on the link has to be on the same channel, with the same calling level (the radio's own page).</span></p>
   </div>
   <div class="card">
     <h2>Stations heard</h2>
@@ -1495,16 +1509,16 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
 
 <section id="s-mailset" data-tab="s-more" data-title="Mail">
   <div class="card">
-    <p class="note" style="margin-top:0">Email by radio takes two Pis, each with its DM-32UV: this one in the field checks in over the radio with the one at home, which fetches and sends your mail through Gmail. Where the two can't hear each other, a third can be a relay between them. Mail goes on the air in the open, readable by anyone listening: keep it personal, nothing for business, nothing secret.</p>
-    <div class="seg four" id="ms-role"><button data-r="off">Off</button><button data-r="field">In the field</button><button data-r="home">At home</button><button data-r="relay">Relay</button></div>
+    <p class="note" style="margin-top:0">Email by radio takes two Pis, each with its <span class="w-dm32">DM-32UV</span><span class="w-lily">radio</span>: this one in the field checks in over the radio with the one at home, which fetches and sends your mail through Gmail. Where the two can't hear each other, a third can be a relay between them. Mail goes on the air in the open, readable by anyone listening: keep it personal, nothing for business, nothing secret.</p>
+    <div class="seg four" id="ms-role"><button data-r="off">Off</button><button data-r="field">In the field</button><button data-r="home">At home</button><button data-r="relay" class="w-dm32">Relay</button></div>
   </div>
   <div class="card" id="ms-linkcard" hidden>
     <h2>Check-ins go by</h2>
-    <div class="seg three" id="ms-link"><button data-v="fm">FM packet</button><button data-v="dmr">DMR data</button><button data-v="70cm">70 cm link</button></div>
+    <div class="seg three" id="ms-link"><button data-v="fm" class="w-dm32">FM packet</button><button data-v="dmr" class="w-dm32">DMR data</button><button data-v="70cm" data-name="link">70 cm link</button></div>
     <label class="field" id="ms-peerbox" hidden><span>Your other station's radio: its DMR ID</span><input id="ms-peer" type="text" inputmode="numeric" placeholder="5300123" autocomplete="off" spellcheck="false"></label>
     <p class="note" id="ms-linknote"></p>
   </div>
-  <div class="card" id="ms-powercard" hidden>
+  <div class="card w-dm32" id="ms-powercard" hidden>
     <h2>Power</h2>
     <label class="field"><span>Mail goes at</span><select id="ms-power"></select></label>
     <p class="note" id="ms-pownote"></p>
@@ -1570,6 +1584,52 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
       <div class="r"><span class="grow">A file other than a photo</span><span class="val">5 KB, packed</span></div>
     </div>
   </div>
+</section>
+
+<!-- A LilyGO radio's own settings (radio_lily.py): the radio checks each change itself -->
+<section id="s-lily" data-tab="s-more" data-title="The radio" data-named="lily">
+  <div class="card">
+    <h2 id="ly-h">Now</h2>
+    <div class="kv" id="ly-now"></div>
+    <p class="note" id="ly-note"></p>
+  </div>
+  <fieldset id="ly-set" style="border:0;margin:0;padding:0;min-width:0" disabled hidden>
+  <div class="card">
+    <h2>Radio</h2>
+    <div class="check first"><span>Radio on</span><input type="checkbox" id="ly-radio_on"></div>
+    <label class="field"><span>Callsign: letters and digits, no SSID</span><input type="text" id="ly-call" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+    <label class="field"><span>SSID</span><select id="ly-ssid"></select></label>
+    <label class="field"><span>Frequency, MHz: <span id="ly-range" style="display:inline"></span></span><input type="text" id="ly-freq_mhz" inputmode="decimal" autocomplete="off"></label>
+    <div class="btns" id="ly-spots" style="margin:0 0 12px"></div>
+    <label class="field"><span>Power</span><select id="ly-power_dbm"></select></label>
+    <label class="field"><span>Calling level: how each transmission begins. The same on every radio on the link</span><select id="ly-calling"></select></label>
+    <label class="field"><span>Fastest level: it goes up to this while the signal carries it</span><select id="ly-top"></select></label>
+    <p class="note" id="ly-topnote" style="margin-top:-6px" hidden></p>
+    <label class="field"><span>Frequency trim, ppm: + when it runs high</span><input type="text" id="ly-trim_ppm" inputmode="text" autocomplete="off"></label>
+  </div>
+  <div class="card">
+    <h2>Position beacon</h2>
+    <label class="field"><span>By itself</span><select id="ly-beacon_min"><option value="0">Off</option><option value="2">Every 2 minutes</option><option value="5">Every 5 minutes</option><option value="10">Every 10 minutes</option><option value="30">Every 30 minutes</option></select></label>
+    <label class="field"><span>Its text</span><input type="text" id="ly-beacon_text" maxlength="35" autocomplete="off"></label>
+    <div class="check"><span>The weather in it<small>What the Kestrel DROP reads, passed on from here</small></span><input type="checkbox" id="ly-beacon_wx"></div>
+  </div>
+  <div class="card">
+    <h2>Set replies</h2>
+    <p class="note" style="margin-top:0">Messages to pick from on the radio itself.</p>
+    <div id="ly-replies"></div>
+  </div>
+  <div class="card">
+    <h2>Its screen, track and battery</h2>
+    <label class="field"><span>Screen off after</span><select id="ly-screen_off"><option value="0">15 s</option><option value="1">30 s</option><option value="2">1 minute</option><option value="3">2 minutes</option><option value="4">5 minutes</option><option value="5">Never</option></select></label>
+    <label class="field"><span>Contrast</span><select id="ly-contrast"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select></label>
+    <div class="check"><span>Turn the screen over</span><input type="checkbox" id="ly-flip"></div>
+    <div class="check"><span>Blink the light for messages</span><input type="checkbox" id="ly-blink"></div>
+    <label class="field" style="margin-top:12px"><span>Track: a point every</span><select id="ly-track_m"></select></label>
+    <div class="check"><span>Charge its battery from here<small>Otherwise it only runs from the cable. A charger always charges it</small></span><input type="checkbox" id="ly-usb_charge"></div>
+  </div>
+  <button class="primary wide" id="ly-save" disabled>Save on the radio</button>
+  </fieldset>
+  <p class="note warn" id="ly-err" hidden></p>
 </section>
 
 <section id="s-pi" data-tab="s-more" data-title="The Pi">
@@ -1784,6 +1844,7 @@ function go(id, quiet) {
   if (id === "s-pkt") pkPoll();
   if (id === "s-dmr") { dmRev = null; dmPoll(); }
   if (id === "s-tlk") { tkRev = null; tkPoll(); }
+  if (id === "s-lily") lyPoll();
   if (id === "s-aprs") apShow();
   if (id === "s-msg") mSeg(msgSeg);
   if (R_PAGE[id]) { rSub = R_PAGE[id]; rLoad(); }
@@ -1800,8 +1861,10 @@ function go(id, quiet) {
   for (const el of $("s-more").children) {
     if (el.matches("h3.grp")) { const h = document.createElement("h4"); h.textContent = el.textContent; box.appendChild(h); continue; }
     for (const a of el.querySelectorAll("a[data-go]")) {
-      const b = document.createElement("button"); b.dataset.s = a.dataset.go;
-      b.append(a.querySelector("svg.ic").cloneNode(true), a.querySelector(".grow").textContent);
+      const b = document.createElement("button"), g = a.querySelector(".grow"); b.dataset.s = a.dataset.go;
+      if (a.classList.contains("w-lily")) b.className = "w-lily";
+      if (g.dataset.name) { const n = document.createElement("span"); n.dataset.name = g.dataset.name; n.textContent = g.textContent; b.append(a.querySelector("svg.ic").cloneNode(true), n); }
+      else b.append(a.querySelector("svg.ic").cloneNode(true), g.textContent);
       const badge = a.querySelector(".badge");
       if (badge) { const c = badge.cloneNode(true); c.id = "nav-" + badge.id; b.appendChild(c); }
       box.appendChild(b);
@@ -2861,12 +2924,13 @@ function drawPk(j) {
   if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
   else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tropo on it)."; }
   else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no packet radio: update Tropo."; warn = true; }
-  else if (!s.on && !st.on) { state = "Off"; note = "APRS messages work with packet off. Turn it on for the terminal, the mailbox, the chat and the stations heard."; }
+  else if (!s.on && (!st.on || st.listen)) { state = "Off"; note = "APRS messages work with packet off. Turn it on for the terminal, the mailbox, the chat and the stations heard."; }
   else if (st.kiss) { state = "Can't start"; note = "Turn off KISS on USB on the radio (Tools > APRS): it holds the cable."; warn = true; }
   else if (!st.on) { state = "Starting…"; }
   else {
     state = "On, " + mhz(st.rx_hz);
-    note = !st.rx ? "Not hearing anything: put the radio on an FM channel, with Tools > SSTV closed." :
+    note = st.listen ? "Its frames go over the link, on the link's channel, as " + (st.term_call || st.call) + ": the stations at the other end have a LilyGO radio on it too." :
+      !st.rx ? "Not hearing anything: put the radio on an FM channel, with Tools > SSTV closed." :
       st.can_send ? "Hearing and sending on the radio's channel" + (st.narrow ? " (12.5 kHz)" : "") + ", as " + (st.term_call || st.call) + "." :
       "Hearing only: this channel can't send packet (it needs FM simplex, in the amateur band, transmit allowed).";
     note += " Heard " + st.heard + ", sent " + st.sent + (st.dropped ? ", unsent " + st.dropped : "") + (st.lost ? ", lost " + st.lost : "") + ".";
@@ -3266,11 +3330,17 @@ async function tkPoll() {
   tkT = setTimeout(tkPoll, going ? 400 : 1200);
 }
 function drawTk(j) {
-  const st = j.status, s = j.settings;
+  const st = j.status, s = j.settings, lily = st && st.radio ? !!st.whole : KIND.lily;
   let state, note = "", warn = false;
   if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
+  else if (lily && !(st && st.radio)) { state = "Waiting for the radio"; note = KIND.pick && KIND.pick.soon ? KIND.pick.soon : plugIn() + "."; }
   else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tropo on it)."; }
   else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no data over the link: put Tropo on it in More > Firmware."; warn = true; }
+  else if (lily) {
+    // a radio that is always on the link, by itself
+    state = st.on ? "On, " + mhz(st.hz) : "Off"; warn = !!st.note;
+    note = st.note ? st.note + "." : "The radio is always on it, as " + st.call + ", and picks the speed for each station by itself, up to " + st.top + ".";
+  }
   else if (!s.on && st.mail && st.on) { state = "Off";
     // on for mail alone: said, so the radio's data mode isn't a surprise
     note = "The radio is in the link's data mode for mail check-ins (More > Mail, 70 cm link)" + (st.hz ? ", on " + mhz(st.hz) : "") +
@@ -3288,13 +3358,14 @@ function drawTk(j) {
   txt($("t-state"), state); cls($("t-state"), "big " + (warn ? "warn" : st && st.on ? "good" : ""));
   txt($("t-note"), note);
   drawTkChan(j);
-  txt($("t-onoff"), s.on ? "Turn off" : "Turn on"); cls($("t-onoff"), s.on ? "" : "primary");
+  txt($("t-onoff"), s.on ? "Turn off" : "Turn on"); $("t-onoff").classList.toggle("primary", !s.on);
   $("t-keep").checked = !!s.keep;
   if (document.activeElement !== $("t-to") && !$("t-to").value) $("t-to").value = s.to || "";
   const L = j.limits;
   for (const z of ["small", "medium", "large"]) txt($("t-z-" + z), "about " + dur2(L.photo[z].air_s));
-  txt($("t-lim"), "A photo is shrunk to the size picked. Any other file can be " + Math.round(L.file / 1024) + " KB at most through this radio, about " + dur2(L.file_s) +
-    " on the air. One message or file is never on the air more than " + (L.air_s / 60) + " minutes in all: it stops by itself before that. Nothing is encrypted, and every burst begins with both callsigns.");
+  txt($("t-lim"), "A photo is shrunk to the size picked. " + (lily && !(st && st.radio) ? "" : "Any other file can be " + Math.round(L.file / 1024) + " KB at most " +
+    (lily ? (s.to && s.to !== "QST" ? "to " + s.to : "to a station not heard yet") + " now" : "through this radio") + ", about " + dur2(L.file_s) +
+    " on the air. ") + "One message or file is never on the air more than " + (L.air_s / 60) + " minutes in all: it stops by itself before that. Nothing is encrypted, and every burst begins with both callsigns.");
   const c = st && st.coming;
   hid($("t-coming"), !c); if (c) txt($("t-coming"), "Coming from " + c.from + ": " + Math.round(100 * c.done / Math.max(1, c.total)) + "% of " + kb(c.total));
   drawTkPeers(j.peers || []);
@@ -3305,14 +3376,18 @@ function drawTkChan(j) {
   const st = j.status, ch = j.channel || { spots: [] }, hz = st && st.radio && st.supported !== false ? st.hz : null;
   hid($("t-chan"), !hz);
   if (!hz) return;
-  txt($("t-hz"), mhz(hz));
+  txt($("t-hz"), mhz(hz)); $("t-mhz").placeholder = (ch.default / 1e6).toFixed(3);
   const spot = ch.spots.find(x => x.hz === hz);
-  txt($("t-fnote"), hz === ch.default ? "The default: New Zealand's band plan keeps it for packet and data." :
+  if (st.whole) txt($("t-fnote"), (hz === ch.default ? "The default" + (hz >= 864e6 && hz < 868e6 ? ": in New Zealand 864 to 868 MHz needs no licence, and it suits the aerial an 868 radio comes with." : ".") :
+    (spot ? spot.what + ". " : "") + "Not the default, " + mhz(ch.default) + ": the other radios on the link have to be moved too.") +
+    (hz >= 915e6 && hz <= 928e6 ? " It wants a 915 MHz aerial." : ""));
+  else txt($("t-fnote"), hz === ch.default ? "The default: New Zealand's band plan keeps it for packet and data." :
     (spot ? spot.what + " in New Zealand's band plan. " : "") + "Not the default, " + mhz(ch.default) + ": the other radios on the link have to be moved too.");
   cls($("t-fnote"), "note" + (hz === ch.default ? "" : " warn"));
   const box = $("t-spots");
-  if (box.dataset.n !== String(ch.spots.length)) {
-    box.textContent = ""; box.dataset.n = String(ch.spots.length);
+  const spots = JSON.stringify(ch.spots);
+  if (box.dataset.n !== spots) {
+    box.textContent = ""; box.dataset.n = spots;
     for (const x of ch.spots) {
       const b = document.createElement("button"); b.dataset.hz = x.hz; b.dataset.dm32 = "";
       b.innerHTML = "<span></span><small style='display:block;font-weight:400'></small>";
@@ -3333,7 +3408,7 @@ $("t-fup").onclick = () => tkHz({ step: 1 });
 $("t-fset").onclick = () => { const v = $("t-mhz").value.trim(); if (v) tkHz({ mhz: v }).then(() => { $("t-mhz").value = ""; }); };
 
 function drawTkPeers(peers) {
-  const key = JSON.stringify(peers.map(p => [p.call, p.top, Math.round(p.t / 60)])); if (key === tkPeersDrawn) return; tkPeersDrawn = key;
+  const key = JSON.stringify([KIND.lily, peers.map(p => [p.call, p.top, Math.round(p.t / 60)])]); if (key === tkPeersDrawn) return; tkPeersDrawn = key;
   const box = $("t-peers"); box.textContent = "";
   for (const p of peers) {
     const a = document.createElement("div"), b = document.createElement("div"), l = document.createElement("a");
@@ -3341,7 +3416,8 @@ function drawTkPeers(peers) {
     a.appendChild(l); b.textContent = p.name + " · " + when(p.t); box.appendChild(a); box.appendChild(b);
   }
   hid($("t-nopeers"), peers.length > 0); hid(box, !peers.length);
-  txt($("t-speed"), peers.length ? "The speed is the fastest that station's radio has. Through this radio everything goes at 1 kbit/s, the speed every radio on the link has; two LilyGO radios pick a faster one between themselves." : "");
+  txt($("t-speed"), peers.length && KIND.lily ? "The speed is the fastest that station's radio has. Yours goes as fast as both can while the signal carries it, and slower as it gets weak." :
+    peers.length ? "The speed is the fastest that station's radio has. Through this radio everything goes at 1 kbit/s, the speed every radio on the link has; two LilyGO radios pick a faster one between themselves." : "");
 }
 function tkState(m) {
   const file = m.kind === "file", air = m.air_ms ? " · " + secs(m.air_ms / 1000) + " on the air" : "";
@@ -3438,6 +3514,98 @@ $("t-file").onchange = async () => {
   catch (e) { tkErr(e.message); }
 };
 
+// --- A LilyGO radio's own page: its state, and its settings, which are read from it and changed on it. What is changed
+// here stays as typed until it is saved; the rest follows the radio
+const LY = { j: null, t: null, busy: false, base: null, dirty: new Set(), saved: 0, asked: 0, sent: null };
+const LY_IDS = ["radio_on", "call", "ssid", "freq_mhz", "power_dbm", "calling", "top", "trim_ppm", "beacon_min", "beacon_text", "beacon_wx",
+  "screen_off", "contrast", "flip", "blink", "track_m", "usb_charge"];
+const watts = d => { const mw = Math.pow(10, d / 10); return mw >= 1000 ? (mw / 1000).toFixed(1) + " W" : mw < 1 ? "under 1 mW" : Math.round(mw) + " mW"; };
+async function lyPoll() {
+  clearTimeout(LY.t);
+  if (cur !== "s-lily" || LY.busy) return;
+  LY.busy = true;
+  try { LY.j = await api("/api/board"); lyDraw(LY.j); } catch (e) { /* the status line says so */ } finally { LY.busy = false; }
+  LY.t = setTimeout(lyPoll, LY.saved ? 400 : 1500);
+}
+function lyDraw(j) {
+  const b = j.board, on = !!(b && b.on) && (!KIND.pick || KIND.pick.board === b.name), s = on ? b.settings : null, st = (on && b.state) || {}, rows = [];
+  if (on) {
+    rows.push(["Radio inside", b.radio || "–"], ["Battery", st.battery_mv > 0 ? st.battery_pct + " %, " + (st.battery_mv / 1000).toFixed(2) + " V" + (st.charging ? ", charging" : "") : st.battery_mv === 0 ? "none in it" : "–"],
+      ["GPS", (st.gps === "fix" ? "a fix, " + st.sats + " satellites" : st.gps === "looking" ? "looking, " + (st.sats || 0) + " satellites" : st.gps === "none" ? "none found" : "–")]);
+    if (st.gps_name) rows.push(["", st.gps_name + (st.southpan ? ", with SouthPAN's corrections" : "")]);
+    rows.push(["Radio", st.radio || "–"], ["Unread on it", st.unread || "none"]);
+    if (s) rows.push(["Tropo Beam", s.version]);
+  }
+  const key = JSON.stringify(rows), kv = $("ly-now");
+  if (kv.dataset.k !== key) { kv.dataset.k = key; kv.textContent = "";
+    for (const [k, v] of rows) { const a = document.createElement("div"), c = document.createElement("div"); a.textContent = k; c.textContent = v; kv.append(a, c); } }
+  txt($("ly-note"), on ? s ? "" : "Reading its settings…" : KIND.pick && KIND.pick.soon ? KIND.pick.soon : plugIn() + ": its settings are read from it.");
+  $("ly-set").disabled = !s; hid($("ly-set"), !s);
+  if (s) lyFill(s);
+  const r = b && b.result;
+  if (LY.saved && LY.asked && r && r.t >= LY.asked) {
+    LY.saved = 0;
+    // What it took isn't a change any more, unless it was changed again meanwhile; what it refused stays in its box
+    const no = r.refused || [], sent = LY.sent || {};
+    for (const id in sent) if (!r.error && !no.some(x => x.field === id) && JSON.stringify(lyVal(id)) === JSON.stringify(sent[id])) LY.dirty.delete(id);
+    if (s) lyFill(s);
+    lyErr(r.error || no.map(x => x.why).join(". ") + (no.length ? (Object.keys(sent).length > no.length ? ". The rest is saved." : ".") : ""));
+    if (!r.error && !no.length) toast("Saved on the radio");
+  } else if (LY.saved && Date.now() - LY.saved > 15000) { LY.saved = 0; lyErr("The radio hasn't answered: is its cable in?"); }
+  $("ly-save").disabled = !s || !LY.dirty.size || !!LY.saved; txt($("ly-save"), LY.saved ? "Saving…" : "Save on the radio");
+}
+function lyErr(t) { txt($("ly-err"), t || ""); hid($("ly-err"), !t); }
+function lyOpts(id, list) {        // [value, text]: made again only when they differ
+  const e = $("ly-" + id), key = JSON.stringify(list); if (e.dataset.k === key) return; e.dataset.k = key; const was = e.value;
+  e.replaceChildren(...list.map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; })); if (was) e.value = was;
+}
+function lyFill(s) {
+  lyOpts("ssid", Array.from({ length: 16 }, (_, i) => [i, i ? "-" + i : "None"]));
+  const pw = []; for (let d = s.power_max; d >= s.power_min; d--) pw.push([d, d + " dBm (" + watts(d) + ")"]);
+  lyOpts("power_dbm", pw); lyOpts("calling", (s.callings || []).map(c => [c.id, c.name])); lyOpts("top", (s.levels || []).map(l => [l.id, l.name]));
+  lyOpts("track_m", Array.from({ length: 10 }, (_, i) => [5 * i + 5, (5 * i + 5) + " m"]));
+  txt($("ly-range"), s.freq_range || "");
+  const box = $("ly-spots"), key = JSON.stringify(s.freq_spots);
+  if (box.dataset.k !== key) { box.dataset.k = key; box.replaceChildren(...(s.freq_spots || []).map(x => {
+    const b = document.createElement("button"), m = document.createElement("small"); b.type = "button"; b.dataset.mhz = x.mhz; b.append(x.mhz + " MHz", m); m.textContent = x.what;
+    b.onclick = () => { $("ly-freq_mhz").value = x.mhz; lyTouch("freq_mhz"); }; return b; })); }
+  const rp = $("ly-replies"), said = s.replies || []; hid(rp.closest(".card"), !s.replies);     // (a radio with a keyboard has none)
+  if (rp.children.length !== said.length) rp.replaceChildren(...said.map((_, i) => { const e = document.createElement("input"); e.type = "text"; e.maxLength = s.reply_len || 40;
+    e.placeholder = "Reply " + (i + 1) + " (empty: none)"; e.autocomplete = "off"; e.oninput = () => lyTouch("replies"); return e; }));
+  LY.base = s;
+  for (const id of LY_IDS) {
+    const e = $("ly-" + id), box = e.closest(".check, .field"); hid(box, !(id in s));
+    if (!(id in s) || LY.dirty.has(id)) continue;
+    const v = id === "trim_ppm" ? (s[id] >= 0 ? "+" : "") + Number(s[id]).toFixed(2) : s[id];
+    if (e.type === "checkbox") e.checked = !!v; else if (document.activeElement !== e && e.value !== String(v)) e.value = v;
+  }
+  if (!LY.dirty.has("replies")) said.forEach((t, i) => { const e = rp.children[i]; if (document.activeElement !== e && e.value !== t) e.value = t; });
+  lyMarks();
+}
+function lyMarks() {
+  const f = parseFloat($("ly-freq_mhz").value), s = LY.base;
+  for (const b of $("ly-spots").children) b.classList.toggle("primary", Math.abs(parseFloat(b.dataset.mhz) - f) < 5e-5);
+  const l = s && (s.levels || []).find(x => String(x.id) === $("ly-top").value); txt($("ly-topnote"), l && l.note ? l.note + "." : ""); hid($("ly-topnote"), !(l && l.note));
+}
+function lyTouch(id) { LY.dirty.add(id); lyErr(""); lyMarks(); $("ly-save").disabled = !LY.base || !!LY.saved; }
+for (const id of LY_IDS) $("ly-" + id).addEventListener($("ly-" + id).matches("input[type=text]") ? "input" : "change", () => lyTouch(id));
+// A setting as its box has it now, the way the radio takes it
+const LY_NUM = ["ssid", "power_dbm", "calling", "top", "beacon_min", "screen_off", "contrast", "track_m"];
+function lyVal(id) {
+  if (id === "replies") return [...$("ly-replies").children].map(e => e.value.trim());
+  const e = $("ly-" + id);
+  return e.type === "checkbox" ? e.checked : LY_NUM.includes(id) ? Number(e.value) : id === "trim_ppm" ? parseFloat(e.value.replace(",", ".")) || 0 :
+    id === "call" ? e.value.trim().toUpperCase() : id === "freq_mhz" ? e.value.trim().replace(",", ".") : e.value;
+}
+$("ly-save").onclick = async () => {
+  const out = {};
+  for (const id of LY.dirty) out[id] = lyVal(id);
+  if (!Object.keys(out).length || LY.saved) return;
+  // Its answer is the first one after this: by the clock of the computer both come from (asked)
+  try { LY.sent = out; LY.asked = 0; LY.saved = Date.now(); LY.asked = (await api("/api/board", { body: { settings: out } })).t; lyPoll(); }
+  catch (e) { LY.saved = 0; lyErr(e.message); }
+};
+
 // --- APRS: the stations the radio hears, on the map and in a list, and the messenger beside them ---
 const APRS_HZ = [144575000, 432575000];       // New Zealand's APRS channels (the band plan): 2 m and 70 cm
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
@@ -3522,7 +3690,7 @@ function drawStations() {
   }
   txt($("ap-n"), list.length ? String(list.length) : "");
   txt($("ap-none"), "None heard in the last " + apHours + (apHours === 1 ? " hour." : " hours.") +
-    (PK && PK.settings && !PK.settings.on ? " Turn on Listen at the top to hear them." : ""));
+    (PK && PK.settings && !PK.settings.on && !(PK.status && PK.status.listen) ? " Turn on Listen at the top to hear them." : ""));
   hid($("ap-none"), list.length > 0);
   if (amap) {
     amap.setOverlay({ fix: apMe(), sel: apSel, stations: list.map(s => ({ id: s.id, name: s.call, lat: s.lat, lon: s.lon,
@@ -3612,7 +3780,7 @@ $("ap-on").onchange = async () => {
 const SSID_HINT = ["no suffix: home station", "another station", "another station", "another station", "another station",
   "phone app", "special event, camping", "handheld", "boat, second car", "car", "iGate, internet", "balloon, aircraft",
   "tracker", "weather station", "truck", "another station"];
-const LAST_WHY = { interval: "on its interval", smart: "SmartBeaconing", turn: "a turn", distance: "its distance",
+const LAST_WHY = { time: "on its interval", interval: "on its interval", smart: "SmartBeaconing", turn: "a turn", distance: "its distance",
   ptt: "after PTT", manual: "by hand", boot: "at start-up", first: "its first" };
 let apB = { ssid: null, wx: null, edited: false, asked: 0, want: null }, apR = null;
 for (let i = 0; i < 16; i++) { const o = document.createElement("option"); o.value = i;
@@ -3622,7 +3790,7 @@ function drawBeacon(j) {
   if (!r) rows.push(["Radio", "not on the cable"]);
   else if (!r.built) rows.push(["Radio", "its firmware has no APRS"]);
   else {
-    rows.push(["Sends as", r.call || "no callsign"], ["APRS frequency", r.freq_hz ? mhz(r.freq_hz) : "none"],
+    rows.push(["Sends as", r.call || "no callsign"], [r.link ? "Goes out on" : "APRS frequency", r.freq_hz ? mhz(r.freq_hz) + (r.link ? ", the link's channel" : "") : "none"],
       ["Last beacon", r.last_t ? ago(now - r.last_t) + (LAST_WHY[r.last_why] ? ", " + LAST_WHY[r.last_why] : "") : "none yet"],
       ["Automatic beacons", r.auto ? "on" : "off"]);
     if (r.path) rows.push(["Path", r.path]);
@@ -3676,16 +3844,17 @@ $("ap-bfix").onclick = async () => {
 
 // Whether it's hearing APRS: the radio on the cable, packet mode on (Listen), on an FM channel, on an APRS frequency
 function drawAprsHead(j) {
-  const st = j.status, on = !!(j.settings && j.settings.on), now = apNow();
+  const st = j.status, lily = !!(st && st.listen), on = lily || !!(j.settings && j.settings.on), now = apNow();
   let state, note = "", tone = "";
   if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; tone = "warn"; }
   else if (!st || !st.radio) { state = "Radio not on the cable"; note = "The Pi hears APRS through the radio: plug in its programming cable."; tone = "warn"; }
   else if (st.supported === false) { state = "Not on this radio"; note = "Update Tropo: this firmware has no packet mode."; tone = "warn"; }
   else if (!on) { state = "Not listening"; note = "Turn on Listen to hear the stations around you."; }
   else if (st.kiss) { state = "Can't listen"; note = "Turn off KISS on USB on the radio (Tools > APRS): it holds the cable."; tone = "warn"; }
+  else if (lily && !st.rx) { state = "The radio is off"; note = "Turn it on in More > " + KIND.name + "."; tone = "warn"; }
   else if (!st.on) state = "Starting…";
   else if (!st.rx) { state = "Not hearing anything"; note = "Put the radio on an FM channel, with Tools > SSTV closed."; tone = "warn"; }
-  else if (!APRS_HZ.some(h => Math.abs(st.rx_hz - h) <= 2500)) { state = "Listening on " + mhz(st.rx_hz); tone = "warn";
+  else if (!lily && !APRS_HZ.some(h => Math.abs(st.rx_hz - h) <= 2500)) { state = "Listening on " + mhz(st.rx_hz); tone = "warn";
     note = "APRS in New Zealand is on 144.575 MHz: put the radio on it to hear the stations."; }
   else {
     state = "Listening on " + mhz(st.rx_hz); tone = "good";
@@ -4413,7 +4582,30 @@ $("r-jdone").onclick = () => { if (S && S.radio && S.radio.job) rJobSeen = S.rad
 // The DM-32UV on the programming cable, answering (or busy with a job, or lent to RadioFoundry's editor): what needs
 // it works; without it, that greys (body.no-dm32). Gone only after 20 s, so a moment's unplugging doesn't flicker it
 let dmSeen = 0;
+// Which kind of radio the pages speak of: the one on the cable; or the one picked, on a tablet that has a switch for it
+// (KIND.pick: {board, name, radio, link, lily}). Where a name of the link or of the radio stands (data-name), it is put
+const LILY = { "T-BEAM-SUPREME": "T-Beam Supreme", "T-BEAM-1W": "T-Beam 1W", "T-DECK": "T-Deck", "T-DISPLAY-P4": "T-Display P4" };
+const KIND = { pick: null, lily: false, name: "The radio", radio: "", link: "70 cm link" };
+const linkOf = hz => hz >= 430e6 && hz <= 440e6 ? "70 cm link" : Math.floor(hz / 1e6) + " MHz link";
+const bandOf = radio => { const m = /(\d+) MHz/.exec(radio || ""); return m ? linkOf(m[1] * 1e6) : "Link"; };    // (till its channel is known)
+const plugIn = () => "Plug the " + (KIND.name === "The radio" ? "radio" : KIND.name) + "'s USB cable in";
+function drawKind(j) {
+  const r = (j.bridge.gps && j.bridge.gps.radio) || null, p = KIND.pick, on = r && r.lily && (!p || p.board === r.board), lk = j.bridge.link;
+  KIND.lily = p ? !!p.lily : !!(r && r.lily);
+  KIND.name = p ? p.name : on ? LILY[r.board] || r.board : "The radio";
+  KIND.radio = on && r.radio ? r.radio : p ? p.radio : "";
+  KIND.link = on && lk && lk.hz ? linkOf(lk.hz) : p && p.link ? p.link : on ? bandOf(r.radio) : "70 cm link";
+  document.body.classList.toggle("lily", KIND.lily);
+  const name = { link: KIND.link, lily: KIND.name };
+  for (const e of document.querySelectorAll("[data-name]")) txt(e, name[e.dataset.name]);
+  for (const s of document.querySelectorAll("section[data-named]")) {
+    s.dataset.title = name[s.dataset.named]; if (cur === s.id) txt($("ttl"), s.dataset.title); }
+  txt($("mo-lily"), KIND.radio);
+  const up = on && lk && lk.on;
+  txt($("u-lnk"), up ? "On · " + mhz(lk.hz) : on && lk && lk.note ? "Off" : "–"); cls($("u-lnk"), "val" + (up ? lk.note ? " warn" : " good" : ""));
+}
 function drawDm32(j) {
+  drawKind(j);
   const st = (j.bridge && j.bridge.gps && j.bridge.gps.state) || "off";
   const up = ["connected", "copying", "up to date"].includes(st) || !!(j.radio && j.radio.cable);
   if (up) dmSeen = Date.now();
@@ -4550,7 +4742,7 @@ $("poweroff").onclick = async () => await ask("Shut the Pi down? Wait for its gr
 let sumT = 0;
 function drawSum(j) {
   const L = j.bridge.gps || {}, st = L.state || "off", up = ["connected", "copying", "up to date"].includes(st);
-  txt($("u-radio"), up ? "On the cable" : ({ "no cable": "No cable", looking: "Cable in: asking…", "no answer": "Not answering",
+  txt($("u-radio"), up ? L.radio && L.radio.lily ? (LILY[L.radio.board] || L.radio.board) + " on the cable" : "On the cable" : ({ "no cable": "No cable", looking: "Cable in: asking…", "no answer": "Not answering",
     off: "Bridge stopped" })[st] || st);
   cls($("u-radio"), "val" + (up ? " good" : st === "no answer" || st === "off" ? " warn" : ""));
   const info = L.info, f = info && info.fix;
@@ -5018,7 +5210,9 @@ function drawMailSet() {
   const dmr = st.link === "dmr", l70 = st.link === "70cm";
   hid($("ms-linkcard"), role !== "field" && role !== "home");
   for (const b of $("ms-link").children) b.classList.toggle("on", b.dataset.v === (dmr ? "dmr" : l70 ? "70cm" : "fm"));
-  txt($("ms-linknote"), l70 ?
+  txt($("ms-linknote"), KIND.lily ? (l70 ?
+    "The check-in goes over the link, on its channel, to your other station's radio by its callsign, and each piece is acknowledged. That station needs a LilyGO radio with the same kind of band inside, on the same channel. " +
+    "Each station's SSID here has to be its radio's own." : "Mail is set to go by " + (dmr ? "DMR data" : "FM packet") + ", which this radio hasn't: pick the link.") : l70 ?
     "70 cm link: the check-in goes on the link's channel (432.650 MHz unless you changed it on the radio), to your other station's radio by its callsign, and each piece is acknowledged. " +
     "Each station's SSID here has to be its radio's own (Tools > APRS > SSID on the radio). Both Pis set to the 70 cm link here. " +
     (role === "home" ? "This station keeps its radio in the link's data mode to answer. " : "") + "Not through a relay. A piece takes nearly twice as long as by FM packet, so less fits in a check-in. It hasn't been on the air yet: FM packet is the proven way." :
