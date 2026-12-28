@@ -43,8 +43,8 @@ AGAIN = (0.0, 0.35, 1.1)                # a new message goes out this often: a p
 DAY = 86400
 MAGIC = b"TCh1"
 HELLO, HAVE, WANT, POST = 1, 2, 3, 4
-OTHER, PI, TABLET, P4, TDECK, TBEAM, DM32 = range(7)
-KINDS = ("Tropo device", "Pi", "tablet", "T-Display P4", "T-Deck", "T-Beam", "DM-32UV")
+OTHER, PI, TABLET, P4, TDECK, TBEAM = range(6)
+KINDS = ("Tropo device", "Pi", "tablet", "T-Display P4", "T-Deck", "T-Beam")
 GONE, GUESS = 1, 2                      # a message's flags: it was taken down; when it was written is a guess
 
 
@@ -171,20 +171,20 @@ class Chat:
 
     # --- What is done here ----------------------------------------------------------------------------------------------
 
-    def post(self, text, who=None, kind=None, on=None):
-        """A message put on the board, for everybody. ValueError when there is nothing in it"""
+    def post(self, text, who=None):
+        """A message put on the board, for everybody, by who (as last time when it isn't said). ValueError when there is
+        nothing in it"""
         text = clean(text, TEXT_MAX, lines=True)
         if not text:
             raise ValueError("There is nothing in that message")
         with self.lock:
-            if who is not None and kind is None:
+            if who is not None:
                 self.name_is(who)
             now, sure = self.now()
             newest = max([p["t"] for p in self.board.posts.values() if p["t"] < now + DAY] or [0])
             t = max(int(now), newest + 1)       # under all that is there, whatever this device's clock says
-            p = {"id": secrets.randbits(64), "t": t, "flags": 0 if sure else GUESS, "kind": self.kind if kind is None else kind,
-                 "who": clean(self.board.name if who is None else who, NAME_MAX), "on": clean(self.device() if on is None else on, NAME_MAX),
-                 "text": text, "mine": True}
+            p = {"id": secrets.randbits(64), "t": t, "flags": 0 if sure else GUESS, "kind": self.kind, "who": self.board.name,
+                 "on": clean(self.device(), NAME_MAX), "text": text, "mine": True}
             self.board.add(p)
             self._changed()
             for s in AGAIN:
