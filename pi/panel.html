@@ -171,6 +171,9 @@ details.card[open] summary { margin-bottom:10px; }
 .bub small { display:block; color:var(--dim); font-size:12px; margin-top:3px; }
 .bubbles.board { max-height:none !important; overflow:visible; margin:14px 0 0; }
 .board .bub > span { white-space:pre-wrap; overflow-wrap:anywhere; } .board .bub > b { display:block; color:var(--accent); font-size:14px; }
+.board .bub a.pic { display:block; margin:5px 0 3px; } .board .bub a.pic img { width:auto; height:auto; max-width:100%; max-height:min(46vh, 420px); margin:0; background:#1a2128; } .board .bub .wait { display:block; color:var(--dim); font-size:14px; }
+.board-pic { display:flex; align-items:center; gap:12px; margin-bottom:10px; } .board-pic img { height:84px; max-width:150px; object-fit:cover; border-radius:8px; }
+.board-in > label.btn { flex:none; padding:11px; }
 .board-in { align-items:flex-end; } .board-in textarea { min-height:48px; max-height:160px; resize:none; }
 .bub small a { color:var(--warn); margin-left:8px; }
 .term { background:#0a0d10; border-radius:10px; padding:8px 9px; height:44vh; overflow:auto; white-space:pre-wrap;
@@ -758,13 +761,16 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div id="m-chat" class="msplit" hidden>
     <div class="card">
       <h2>Tropo Chat</h2>
-      <p class="note" style="margin-top:0">A message board shared by every Tropo device on the same Wi-Fi: Pi, tablet, T-Display P4, T-Deck and T-Beam. What you post
-        shows on all of them, with your name. It needs no radio and no internet, and nothing goes on the air. Anyone with a Tropo device on this Wi-Fi can read it.</p>
+      <p class="note" style="margin-top:0">A message board shared by every Tropo device on the same Wi-Fi: Pi, tablet, T-Display P4, T-Deck and T-Beam. What you post,
+        photos too, shows on all of them, with your name. It needs no radio and no internet, and nothing goes on the air. Anyone with a Tropo device on this Wi-Fi can read it.</p>
       <p class="note" id="ct-here" style="margin-bottom:0"></p>
     </div>
     <div class="card">
       <label class="field"><span>Your name</span><input id="ct-name" type="text" maxlength="24" autocomplete="nickname" spellcheck="false" placeholder="It goes with what you post"></label>
-      <div class="inline board-in"><textarea id="ct-text" rows="1" maxlength="480" placeholder="Message to everyone" autocomplete="off"></textarea><button class="primary" id="ct-send">Post</button></div>
+      <div class="board-pic" id="ct-pic" hidden><img id="ct-picim" alt="The photo that goes with it"><button id="ct-picx">Leave the photo out</button></div>
+      <div class="inline board-in"><label class="btn" id="ct-add" aria-label="Add a photo"><svg class="ic" viewBox="0 0 24 24"><path d="M4 8h3.2L9 5.5h6L16.8 8H20a1 1 0 0 1 1 1v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.3" r="3.6"/></svg><input id="ct-file" type="file" accept="image/*" hidden></label>
+        <textarea id="ct-text" rows="1" maxlength="480" placeholder="Message to everyone" autocomplete="off"></textarea><button class="primary" id="ct-send">Post</button></div>
+      <div class="meter" id="ct-up" style="margin-top:10px" hidden><i></i></div>
       <p class="note warn" id="ct-err" hidden></p>
       <p class="note" id="ct-none" style="margin-bottom:0" hidden>Nothing on the board yet.</p>
       <div class="bubbles board" id="ct-list" hidden></div>
@@ -837,6 +843,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="btns cam-send" style="margin-top:0">
       <button id="cam-sstv">By SSTV<small>up to 640 × 496</small></button><button id="cam-dmr">Over DMR data<small id="cam-dmr-z"></small></button>
       <button id="cam-tlk"><span>Over the <span data-name="link">70 cm link</span></span><small id="cam-tlk-z"></small></button><button id="cam-mail">In an email<small>shrunk to fit it</small></button>
+      <button id="cam-chat" style="flex-basis:100%">On Tropo Chat<small>for every Tropo device on this Wi-Fi</small></button>
     </div>
     <p class="note">Over DMR data and the 70 cm link it goes in <span id="cam-z"></span> size. <a href="#" id="cam-toz" style="color:var(--accent)">Change it</a></p>
     <p class="note warn" id="cam-err" hidden></p>
@@ -1969,13 +1976,20 @@ function ctPosts() {                            // the newest at the top, as on 
     const b = document.createElement("div"), w = document.createElement("b"), t = document.createElement("span"), s = document.createElement("small");
     b.className = p.mine ? "bub out" : "bub"; w.textContent = p.who || "On " + ctIs({ name: p.on, what: p.what });
     t.textContent = p.text;
+    let pic = null;
+    if (p.photo) {
+      if (p.photo.here) {
+        pic = document.createElement("a"); pic.className = "pic"; pic.href = "/chat/" + p.id + ".jpg"; pic.target = "_blank";
+        const im = document.createElement("img"); im.loading = "lazy"; im.width = p.photo.w; im.height = p.photo.h; im.alt = "A photo"; im.src = pic.href + "?small=1"; pic.append(im);
+      } else { pic = document.createElement("span"); pic.className = "wait"; pic.textContent = "Its photo is on its way…"; }
+    }
     s.textContent = [p.who && "on " + (p.mine ? "this " + p.what : ctIs({ name: p.on, what: p.what })), p.t && when(p.t)].filter(Boolean).join(" · ");
     if (p.mine) {
       const a = document.createElement("a"); a.href = "#"; a.className = "del"; a.textContent = "Take down"; s.append(a);
       a.onclick = async e => { e.preventDefault();
         if (await ask("Take this message down, on every device?", "Take it down", true)) api("/api/chat/" + p.id, { method: "DELETE" }).then(() => ctPoll()).catch(x => toast(x.message)); };
     }
-    b.append(w, t, s); g.append(b);
+    b.append(w, ...(pic ? [pic] : []), ...(p.text ? [t] : []), s); g.append(b);
   }
   hid(g, !all.length); hid($("ct-none"), all.length > 0);
   hid($("ct-more"), some.length === all.length); txt($("ct-more"), "Show the older " + (all.length - some.length));
@@ -1983,12 +1997,33 @@ function ctPosts() {                            // the newest at the top, as on 
 $("ct-more").onclick = () => { ctAll = true; ctPosts(); };
 function ctGrow() { const t = $("ct-text"); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; }
 $("ct-text").oninput = ctGrow;
+// A photo with it: one of the phone's, or one of the camera's here ({ file } or { camera })
+let ctPic = null;
+function ctPhoto(p, src) {
+  if (ctPic && ctPic.url) URL.revokeObjectURL(ctPic.url);
+  ctPic = p; if (p) $("ct-picim").src = src; hid($("ct-pic"), !p); $("ct-file").value = "";
+}
+$("ct-file").onchange = () => { const f = $("ct-file").files[0]; if (!f) return; const url = URL.createObjectURL(f); ctPhoto({ file: f, url }, url); };
+$("ct-picx").onclick = () => ctPhoto(null);
+function ctUp(text, who) {                      // with a photo of the phone's: how far it has gone is shown
+  return new Promise((done, not) => {
+    const fd = new FormData(), x = new XMLHttpRequest(), m = $("ct-up"); fd.append("text", text); fd.append("who", who); fd.append("photo", ctPic.file, "photo");
+    x.open("POST", "/api/chat"); x.setRequestHeader("X-Tropo", "1"); m.firstChild.style.width = "0"; hid(m, false);
+    x.upload.onprogress = e => { if (e.lengthComputable) m.firstChild.style.width = 100 * e.loaded / e.total + "%"; };
+    x.onload = () => { hid(m, true); let j = {}; try { j = JSON.parse(x.responseText); } catch (e) { /* not from here */ }
+      if (x.status === 200 && j.ok) done(j); else not(new Error(j.error || "HTTP " + x.status)); };
+    x.onerror = () => { hid(m, true); not(new Error("It didn't go: is this still on the Pi's Wi-Fi?")); };
+    x.send(fd);
+  });
+}
 $("ct-send").onclick = async () => {
-  const t = $("ct-text"), b = $("ct-send");
-  if (!t.value.trim()) { t.focus(); return; }
+  const t = $("ct-text"), b = $("ct-send"), who = $("ct-name").value;
+  if (!t.value.trim() && !ctPic) { t.focus(); return; }
   b.disabled = true; hid($("ct-err"), true);
-  try { await api("/api/chat", { body: { text: t.value, who: $("ct-name").value } }); t.value = ""; ctGrow(); await ctPoll(); }
-  catch (e) { txt($("ct-err"), e.message); hid($("ct-err"), false); }
+  try {
+    if (ctPic && ctPic.file) await ctUp(t.value, who); else await api("/api/chat", { body: { text: t.value, who, camera: ctPic ? ctPic.camera : undefined } });
+    t.value = ""; ctGrow(); ctPhoto(null); await ctPoll();
+  } catch (e) { txt($("ct-err"), e.message); hid($("ct-err"), false); }
   b.disabled = false;
 };
 $("ct-text").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("ct-send").click(); } };
@@ -2243,6 +2278,10 @@ async function cmSend(via) {
 $("cam-toz").onclick = e => { e.preventDefault(); scrollToEl($("cam-size")); };
 $("cam-sstv").onclick = () => cmSend("sstv"); $("cam-dmr").onclick = () => cmSend("dmr");
 $("cam-tlk").onclick = () => cmSend("tlink"); $("cam-mail").onclick = () => cmSend("mail");
+$("cam-chat").onclick = () => {                 // it goes with what is written there
+  const p = CM && CM.photos.find(x => x.id === cmSel); if (!p) return;
+  go("s-msg"); mSeg("chat"); ctPhoto({ camera: p.id }, "/camera/" + p.id + "/thumb.jpg?turn=" + p.turn);
+};
 $("cam-del").onclick = async () => {
   if (!cmSel || !await ask("Delete this photo from the Pi?", "Delete", true)) return;
   try { await api("/api/camera/" + cmSel, { method: "DELETE" }); cmSel = null; await cmLoad(); } catch (e) { toast(e.message); }

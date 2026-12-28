@@ -578,6 +578,11 @@ whether a radio is plugged in or not. Nothing goes on the air, and it needs no
 internet: at home the devices are on the house's Wi-Fi, and away from it on
 the Pi's own.
 
+- **Photos:** the camera button beside the message takes one of your phone's,
+  and a photo of the Pi's own camera goes there from its page (**On Tropo
+  Chat**). It is made small enough (1280 dots and 256 KB at most), and what a
+  camera writes into a photo, such as where it was taken, is left out.
+
 - **No device in the middle.** Each has a copy of the board, the newest 100
   messages. One that was off, or somewhere else, gets what it missed from any
   of the others within a minute of coming back. A Pi that is on two networks

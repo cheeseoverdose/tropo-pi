@@ -859,7 +859,7 @@ def summary_items(limit=5):
     said = CHAT.newest()
     if said:
         items.append({"kind": "chat", "who": said["who"] or said["on"] or said["what"], "t": said["t"] or time.time(),
-                      "ref": said["id"], "text": "Tropo Chat · " + said["text"]})
+                      "ref": said["id"], "text": "Tropo Chat · " + (said["text"] or "A photo")})
     items.sort(key=lambda x: x["t"] or 0, reverse=True)
     return items[:limit]
 
@@ -887,14 +887,27 @@ CHAT = chat.Chat(CHAT_DIR, chat.PI, chat_name, sure=clock_right, log=lambda *a: 
 @app.route("/api/chat", methods=["GET", "POST"])
 def api_chat():
     """GET: the board, oldest message first, who else is on this Wi-Fi, and the name last written with (?rev=: without
-    the messages when they are still those). POST {text, who}: a message put on it, for everybody"""
+    the messages when they are still those). POST {text, who, camera}: a message put on it, for everybody, with that one of
+    the camera's photos; or as a form, with a photo of the phone's (photo)"""
     if request.method == "POST":
+        if request.files:
+            f = request.files.get("photo")
+            return ok(id=CHAT.post(request.form.get("text") or "", request.form.get("who"), photo=f.stream if f else None))
         j = request.get_json(force=True) or {}
-        return ok(id=CHAT.post(j.get("text") or "", j.get("who")))
+        return ok(id=CHAT.post(j.get("text") or "", j.get("who"), photo=CAM.photo(str(j["camera"])) if j.get("camera") else None))
     rev = request.args.get("rev", type=int)
     if not rev:
         CHAT.look()                     # it was opened just now
     return jsonify(ok=True, **CHAT.state(rev))
+
+
+@app.route("/chat/<pid>.jpg")
+def chat_photo(pid):
+    """A message's photo (?small=1: for the list)"""
+    try:
+        return send_file(io.BytesIO(CHAT.photo(pid, small=request.args.get("small") == "1")), mimetype="image/jpeg", max_age=86400)
+    except ValueError:
+        abort(404)
 
 
 @app.route("/api/chat/read", methods=["POST"])

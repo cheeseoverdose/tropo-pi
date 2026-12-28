@@ -2,6 +2,7 @@
 # test_chat.py - Tropo Chat (pi/chat.py): several devices on one network, all of it on this computer: each on an address of
 # its own in 127.0.0.0/8, where a packet for everybody goes to each of them, or gets lost.
 
+import io
 import os
 import random
 import struct
@@ -44,6 +45,8 @@ class Lossy(chat.Chat):
 
 
 class ChatTest(unittest.TestCase):
+    used = 0
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -54,7 +57,8 @@ class ChatTest(unittest.TestCase):
 
     def device(self, air, name, kind=chat.PI, at=None, start=True, **kw):
         self.n += 1
-        at = at or "127.0.%d.%d" % (os.getpid() % 250, self.n)
+        ChatTest.used += 1                              # (a new one each time: another test's may still be closing)
+        at = at or "127.0.%d.%d" % (os.getpid() % 250, 1 + ChatTest.used % 250)
         c = Lossy(os.path.join(self.tmp.name, name), kind, lambda: name, ways=air.ways, port=PORT, at=at, **kw)
         c.air, c.where = air, at
         if start:
@@ -75,6 +79,7 @@ class ChatTest(unittest.TestCase):
         c.leave = leave
         self.addCleanup(leave)
         self.assertTrue(until(lambda: c._sock is not None))
+        time.sleep(0.1)
 
     def texts(self, c):
         return [p["text"] for p in c.state()["posts"]]
@@ -200,7 +205,7 @@ class ChatTest(unittest.TestCase):
         head = b"TCh1" + bytes([4, 1]) + b"abcdef"
         good = a._post(dict(id=5, t=int(time.time()), flags=0, kind=1, who="w", on="o", text="text"))
         good = good[:6] + b"abcdef" + good[12:]
-        for d in (b"", b"TCh1", b"GET / HTTP/1.1", head, head + b"\xff" * 30, good[:-1], good[:30], head[:4] + bytes([2, 1]) + b"abcdef" + bytes([200]) + b"x" * 20,
+        for d in (b"", b"TCh1", b"GET / HTTP/1.1", head, head + b"\xff" * 30, good[:-13], good[:30], head[:4] + bytes([2, 1]) + b"abcdef" + bytes([200]) + b"x" * 20,
                   head[:4] + bytes([1, 1]) + b"abcdef", head[:4] + bytes([9, 1]) + b"abcdef" + b"z" * 50):
             try:
                 a.heard(d, ("127.0.0.9", 9))
@@ -220,6 +225,75 @@ class ChatTest(unittest.TestCase):
             a._out.clear()
         a.board.save()
         self.assertLessEqual(len(a.state()["posts"]), chat.KEEP)
+
+    @staticmethod
+    def picture(size=(3000, 2000), noise=False, **kw):
+        from PIL import Image
+        im = Image.frombytes("RGB", size, os.urandom(size[0] * size[1] * 3)) if noise else Image.new("RGB", size, (30, 120, 60))
+        im.paste((250, 200, 40), (0, 0, size[0] // 3, size[1] // 3))            # its top left corner
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=92, **kw)
+        return b.getvalue()
+
+    def test_a_photo_goes_with_a_message(self):
+        from PIL import Image
+        air = Air()
+        a, b, c = self.device(air, "a"), self.device(air, "b"), self.device(air, "c")
+        c.leave()
+        e = Image.Exif()
+        e[0x0112] = 6                                   # on its side; and where it was taken
+        e.get_ifd(0x8825).update({1: "S", 2: (36.0, 50.0, 0.0), 3: "E", 4: (175.0, 42.0, 0.0)})
+        pid = a.post("A kahawai", who="A", photo=self.picture(exif=e))
+        self.assertTrue(until(lambda: self.texts(b) == ["A kahawai"], 3))
+        self.assertTrue(until(lambda: b.state()["posts"][0]["photo"]["here"], 5))
+        p = b.state()["posts"][0]["photo"]
+        self.assertEqual((p["w"], p["h"]), (853, 1280))
+        data = b.photo(pid)
+        self.assertEqual(data, a.photo(pid))
+        im = Image.open(io.BytesIO(data))
+        self.assertEqual((im.size, dict(im.getexif()), im.info.get("progressive")), ((853, 1280), {}, None))
+        self.assertGreater(im.getpixel((840, 20))[0], 200)                      # upright: that corner is at the top right
+        self.assertNotIn(b"Exif", data)
+        self.assertLess(len(b.photo(pid, small=True)), len(data))
+        self.assertEqual(max(Image.open(io.BytesIO(b.photo(pid, small=True))).size), 640)
+        # One that was off gets it from another than who took it
+        a.leave()
+        self.join(air, c)
+        self.assertTrue(until(lambda: [p["photo"]["here"] for p in c.state()["posts"]] == [True], 12))
+        self.assertEqual(c.photo(pid), data)
+        # Taken down: its photo goes too
+        self.join(air, a)
+        a.down(pid)
+        self.assertTrue(until(lambda: not self.texts(b) and not self.texts(c), 8))
+        self.assertTrue(until(lambda: not any(n.endswith(".jpg") for x in (a, b, c) for n in os.listdir(x.board.photos)), 5))
+        with self.assertRaisesRegex(ValueError, "isn't here"):
+            b.photo(pid)
+
+    def test_photos_that_arent(self):
+        a = chat.Chat(os.path.join(self.tmp.name, "a"))
+        with self.assertRaisesRegex(ValueError, "isn't a photo"):
+            a.post("x", photo=b"not a picture")
+        self.assertEqual(self.texts(a), [])
+        data, w, h = chat.shrink(self.picture((2600, 2600), noise=True))        # as hard to pack as a picture gets
+        self.assertLessEqual(len(data), chat.PHOTO_MAX)
+        a.post("", photo=self.picture((640, 480)))                              # without a word
+        self.assertEqual(self.texts(a), [""])
+        for bad in ("../../etc/passwd", "zz", "0" * 16, "-" + "1" * 15):
+            with self.assertRaisesRegex(ValueError, "isn't here"):
+                a.photo(bad)
+
+    def test_a_photo_that_came_wrong_is_asked_for_elsewhere(self):
+        air = Air()
+        a, bad, c = self.device(air, "a"), self.device(air, "bad"), self.device(air, "c", start=False)
+        pid = a.post("one", who="A", photo=self.picture())
+        self.assertTrue(until(lambda: bad.state()["posts"] and bad.state()["posts"][0]["photo"]["here"], 5))
+        whole = bad.photo(pid)
+        with open(bad.board.photo(int(pid, 16)), "wb") as f:
+            f.write(whole[:-2000] + bytes(2000))
+        c._from[int(pid, 16)] = bad.where
+        self.join(air, c)
+        self.assertTrue(until(lambda: c.state()["posts"] and c.state()["posts"][0]["photo"]["here"], 12))
+        self.assertEqual(c.photo(pid), whole)
 
     def test_text_is_cut_between_characters(self):
         self.assertEqual(chat.clean("a\tb\r\nc\x00", 99, lines=True), "a b\nc")

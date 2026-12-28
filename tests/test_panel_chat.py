@@ -3,6 +3,7 @@
 # board and to another device on the Wi-Fi, what comes from there is on the page, its badge and the Summary, and it needs no
 # radio for any of it.
 
+import io
 import os
 import sys
 import tempfile
@@ -70,7 +71,7 @@ class TestPanelChat(unittest.TestCase):
         j = self.get("/api/chat?rev=0")
         self.assertEqual([p["text"] for p in j["posts"]], ["Fish are biting", "Where?"])
         self.assertEqual(j["name"], "Nathan")
-        self.assertEqual([(h["what"], h["name"]) for h in j["here"]], [("T-Display P4", "P4")])
+        self.assertTrue(until(lambda: [(h["what"], h["name"]) for h in self.get("/api/chat")["here"]] == [("T-Display P4", "P4")]))
         self.assertNotIn("posts", self.get("/api/chat?rev=%d" % j["rev"]))
         self.c.post("/api/chat/read", json={}, headers=PANEL)
         self.assertEqual(self.get("/api/status")["unread"]["chat"], 0)
@@ -82,6 +83,23 @@ class TestPanelChat(unittest.TestCase):
         self.assertTrue(until(lambda: [p["text"] for p in self.p4.state()["posts"]] == ["Where?"]))
         for bad in ({"text": "  "}, {"text": ""}, {}):
             self.assertEqual(self.c.post("/api/chat", json=bad, headers=PANEL).status_code, 400)
+
+    def test_photos(self):
+        from PIL import Image
+        b = io.BytesIO()
+        Image.new("RGB", (4000, 3000), (200, 30, 30)).save(b, "JPEG", quality=95)
+        r = self.c.post("/api/chat", data={"text": "Look", "who": "Nathan", "photo": (io.BytesIO(b.getvalue()), "IMG_1.JPG")}, headers=PANEL)
+        self.assertTrue(r.get_json()["ok"], r.data)
+        pid = r.get_json()["id"]
+        self.assertTrue(until(lambda: any(p["id"] == pid and p["photo"]["here"] for p in self.p4.state()["posts"])))
+        self.assertEqual(self.c.get("/chat/%s.jpg" % pid).data, self.p4.photo(pid))
+        self.assertEqual(Image.open(io.BytesIO(self.c.get("/chat/%s.jpg?small=1" % pid).data)).size, (640, 480))
+        self.assertEqual(self.c.get("/chat/0000000000000000.jpg").status_code, 404)
+        r = self.c.post("/api/chat", data={"text": "Look", "photo": (io.BytesIO(b"a letter"), "letter.txt")}, headers=PANEL)
+        self.assertEqual((r.status_code, "isn't a photo" in r.get_json()["error"]), (400, True))
+        self.c.delete("/api/chat/" + pid, headers=PANEL)
+        self.assertEqual(self.c.get("/chat/%s.jpg" % pid).status_code, 404)
+        self.assertTrue(until(lambda: not os.path.exists(self.pi.board.photo(int(pid, 16)))))
 
     def test_the_page_has_it_whatever_the_radio(self):
         with open(os.path.join(HERE, "..", "pi", "panel.html"), encoding="utf-8") as f:
