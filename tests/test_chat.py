@@ -87,13 +87,13 @@ class ChatTest(unittest.TestCase):
     def test_a_message_is_on_all_of_them_at_once(self):
         air = Air()
         a, b, c = self.device(air, "tropo"), self.device(air, "Tropo Tab", chat.TABLET), self.device(air, "P4", chat.P4)
-        a.post("Kia ora! \u2615\nLunch at 12", who="Nathan")
+        a.post("Kia ora! \u2615\nLunch at 12", who="Kiri")
         self.assertTrue(until(lambda: len(self.texts(b)) == 1 and len(self.texts(c)) == 1, 2))
         p = b.state()["posts"][0]
-        self.assertEqual((p["text"], p["who"], p["on"], p["what"], p["mine"]), ("Kia ora! \u2615\nLunch at 12", "Nathan", "tropo", "Pi", False))
+        self.assertEqual((p["text"], p["who"], p["on"], p["what"], p["mine"]), ("Kia ora! \u2615\nLunch at 12", "Kiri", "tropo", "Pi", False))
         self.assertLess(abs(p["t"] - time.time()), 5)
         self.assertEqual((a.unread(), b.unread(), c.unread()), (0, 1, 1))
-        self.assertEqual(b.newest()["who"], "Nathan")
+        self.assertEqual(b.newest()["who"], "Kiri")
         b.read()
         self.assertEqual((b.unread(), b.newest()), (0, None))
         b.post("On my way")                     # (it has no name yet: nobody's)
@@ -114,6 +114,15 @@ class ChatTest(unittest.TestCase):
         late.post(late_only, who="L")
         self.join(air, late)
         self.assertTrue(until(lambda: self.texts(a) == self.texts(late) and len(self.texts(a)) == 32, 10), (self.texts(a)[-3:], self.texts(late)[-3:]))
+
+    def test_one_that_comes_hears_of_the_others_soon(self):
+        chat.HELLO_S = 600.0                            # (not at their next turn)
+        air = Air()
+        a, b = self.device(air, "a"), self.device(air, "b", chat.TABLET)
+        self.assertTrue(until(lambda: len(a.state()["here"]) == 1 and len(b.state()["here"]) == 1))
+        c = self.device(air, "c", chat.P4, sure=lambda: False)
+        self.assertTrue(until(lambda: [h["what"] for h in c.state()["here"]] == ["Pi", "tablet"], 5))
+        self.assertTrue(c.now()[1], "and so what the time is")
 
     def test_much_is_lost_and_all_arrive(self):
         air = Air(loss=0.4)
@@ -188,14 +197,14 @@ class ChatTest(unittest.TestCase):
     def test_it_is_kept(self):
         air = Air()
         a = self.device(air, "a")
-        a.name_is("  Nathan \u0007 ")
+        a.name_is("  Kiri \u0007 ")
         pid = a.post("kept")
         a.read()
         a.leave()
         again = chat.Chat(os.path.join(self.tmp.name, "a"), port=PORT)
         s = again.state()
         self.assertEqual((s["name"], s["posts"][0]["text"], s["posts"][0]["id"], s["posts"][0]["mine"], s["posts"][0]["who"], again.unread()),
-                         ("Nathan", "kept", pid, True, "Nathan", 0))
+                         ("Kiri", "kept", pid, True, "Kiri", 0))
         with open(os.path.join(self.tmp.name, "a", "chat.json"), "w") as f:
             f.write("{broken")
         self.assertEqual(chat.Chat(os.path.join(self.tmp.name, "a")).state()["posts"], [])

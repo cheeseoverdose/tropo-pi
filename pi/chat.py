@@ -385,8 +385,10 @@ class Chat:
             if h is None:
                 if len(self.here) > 200:
                     self.here = {a: x for a, x in self.here.items() if now - x["t"] < HERE_S}
-                h = self.here[frm] = {"kind": d[5], "name": "", "t": now, "sent": -9.0, "same": False}
+                h = self.here[frm] = {"kind": d[5], "name": "", "t": -HERE_S, "sent": -9.0, "same": False}
                 self._photo.set()               # (it may have a photo that nobody else had)
+            if now - h["t"] >= HERE_S:          # it has just come: it is to know soon that this one is here, and what the time is
+                self._hello = min(self._hello, now + 0.3 + 1.2 * random.random())
             h["t"], h["kind"] = now, d[5]
             if what == HELLO:
                 n, sure, t, digest, ln = struct.unpack_from("<BBIQB", d, 12)
