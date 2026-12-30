@@ -1,7 +1,6 @@
 # radio_lily.py - a LilyGO radio with Tropo on it on the USB cable, in the DM-32UV's place, for radio_link.py (the
-# cable's one owner): the T-Beam Supreme and the T-Display P4; the T-Deck once its firmware answers on USB too (the
-# firmware's docs/cable.md). It speaks the DM-32UV's debug link, so the GPS copy, APRS and packet are as with one. Two
-# things are its own:
+# cable's one owner): the T-Beam Supreme, the T-Deck and the T-Display P4 (the firmware's docs/cable.md). It speaks the
+# DM-32UV's debug link, so the GPS copy, APRS and packet are as with one. Two things are its own:
 #
 #   the link   such a radio runs the whole of it by itself, at whatever level each station takes, all the time it is on
 #              (LINK_MSG in its VERSION features). A message or a file is handed to it whole, and what comes is fetched
@@ -12,7 +11,10 @@
 # What it is called, which radio is in it and which bands that one covers all come from the radio. So do the settings that
 # only it has ("own": groups of rows that say themselves what they are), and which of them there are: own_ok() goes by that.
 #
-# A T-Beam's USB is its processor's own. The T-Display P4 has a USB serial chip before it, a CH343P: its port has a speed,
+# LilyGO sells the T-Deck with a radio for 433 MHz or with one for 868 and 915 MHz, and its firmware is told which it is: that is
+# one of its settings, so what is inside it can become another while it is here (Control._read).
+#
+# A T-Beam's or a T-Deck's USB is its processor's own. The T-Display P4 has a USB serial chip before it, a CH343P: its port has a speed,
 # which starts at 115200 and is put up once the radio has answered (speed_up), and its two control lines go straight to the
 # processor's reset (RTS) and to its BOOT button (DTR), so both have to stay off (bare_lines).
 
@@ -387,7 +389,7 @@ class Control:
                 self._put(self.asks.popleft(), now)
             elif self.settings is None or now >= self.next_settings:
                 self.next_settings = now + SETTINGS_S
-                self.settings = self._get(0)
+                self._read()
                 self._report()
             else:
                 self.next_state = now + STATE_S
@@ -414,6 +416,13 @@ class Control:
             if self.no_answer is not None and isinstance(ex, self.no_answer):
                 raise
 
+    def _read(self):
+        """Its settings, and with them which radio is inside, where they say: a T-Deck is told that (about is radio_link's own, so
+        everything that speaks of the radio has it)"""
+        self.settings = self._get(0)
+        if self.settings.get("radio"):
+            self.about["radio"] = self.settings["radio"]
+
     def _get(self, which):
         out = b""
         while True:
@@ -438,7 +447,7 @@ class Control:
             if self.no_answer is not None and isinstance(ex, self.no_answer):
                 raise
             error = "The radio didn't take it: %s" % ex
-        self.settings = self._get(0)
+        self._read()
         self.next_settings = now + SETTINGS_S
         self.result = {"t": self.wall(), "error": error, "refused": refused}
         self._report()

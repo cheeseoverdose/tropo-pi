@@ -369,7 +369,7 @@ class Service:
         """(us, them) as (call, ssid) for our role; ValueError saying what's missing"""
         st = st or self.settings()
         if self.base is None:
-            raise ValueError("The radio has no callsign: set it in Tools > APRS")
+            raise ValueError("The radio has no callsign: set it in its settings (a DM-32UV's Tools > APRS)")
         if st["role"] == "field":
             if not st["home_call"]:
                 raise ValueError("Set your home station's callsign first (More > Mail)")
@@ -403,7 +403,7 @@ class Service:
         """relay: (us, field, home) as (call, ssid); ValueError saying what's missing"""
         st = st or self.settings()
         if self.base is None:
-            raise ValueError("The radio has no callsign: set it in Tools > APRS")
+            raise ValueError("The radio has no callsign: set it in its settings (a DM-32UV's Tools > APRS)")
         if not st["home_call"]:
             raise ValueError("Set your home station's callsign first (More > Mail)")
         us = (self.base, int(st["relay_ssid"]))

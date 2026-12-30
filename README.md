@@ -1,13 +1,13 @@
 # Tropo Pi
 
 The Raspberry Pi side of **Tropo**, a ham radio and maps system for the
-Baofeng DM-32UV and LilyGO's 70 cm radios:
+Baofeng DM-32UV and LilyGO's radios:
 
 | Part | What it is |
 |---|---|
 | [Tropo](https://github.com/cheeseoverdose/tropo) | Firmware for the DM-32UV: SSTV, APRS, packet, DMR data, the 70 cm link, weather, navigation on a North Island map |
 | **Tropo Pi** (this) | A Raspberry Pi beside the radio, run from your phone, iPad or computer over the Pi's own Wi-Fi: it sends files and messages through the radio, flashes its firmware over the programming cable, and updates itself from its own page |
-| [Tropo Deck, Tropo Beam](https://github.com/cheeseoverdose/tropo-deck) | Firmware for the T-Deck and the T-Beam 1W on 70 cm, with the topographic maps; and for the T-Beam Supreme on 865 MHz, which can take the DM-32UV's place on the Pi's cable |
+| [Tropo Deck, Tropo Beam](https://github.com/cheeseoverdose/tropo-deck) | Firmware for the T-Deck (70 cm or 865 MHz, by the radio inside it), with the topographic maps, the T-Beam 1W (70 cm) and the T-Beam Supreme (865 MHz). A T-Deck or a T-Beam Supreme can take the DM-32UV's place on the Pi's cable |
 
 Ham radio and maps, and nothing else.
 
@@ -37,9 +37,10 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
     wasn't. See [pi/README.md](pi/README.md#dmr-data).
   - **Packet radio**: a terminal for BBSs and nodes, your own mailbox, the
     channel's chat, and the radio as a KISS TNC for apps on the Wi-Fi.
-- **Or a LilyGO radio in the DM-32UV's place**: a T-Beam Supreme or a T-Display
-  P4 on the USB cable runs the link by itself, at up to 15 kbit/s and more, with
-  its GPS track, APRS, packet radio, mail and settings on the same pages. See
+- **Or a LilyGO radio in the DM-32UV's place**: a T-Beam Supreme, a T-Deck or a
+  T-Display P4 on the USB cable runs the link by itself, at up to 15 kbit/s and
+  more, with its GPS track, APRS, packet radio, mail and settings on the same
+  pages. See
   [pi/README.md](pi/README.md#a-lilygo-radio-in-the-dm-32uvs-place).
 - **APRS**: the stations the radio hears (positions, Mic-E, objects, weather
   stations, digipeaters, iGates) on the radio's own map with their trails,
@@ -87,8 +88,8 @@ limit (2 minutes for one message or file on the 70 cm link, 2.5 for DMR data
 and a mail check-in), repeats included.
 
 **Where it stands:** everything here passes its tests against stand-ins for
-the radio (a T-Beam Supreme's and a T-Display P4's are their firmware's own code,
-run on a computer). The 70 cm link through the DM-32UV is new and has not been on
+the radio (a T-Beam Supreme's, a T-Deck's and a T-Display P4's are their
+firmware's own code, run on a computer). The 70 cm link through the DM-32UV is new and has not been on
 the air yet: treat its first contacts as a bench test.
 
 | Folder | What it is |

@@ -616,7 +616,7 @@ class Engine:
     # --- what the user does (the panel, through the store's commands) ---
     def connect(self, call, via=""):
         if self.mycall is None:
-            raise ValueError("No callsign: set it in the radio's Tools > APRS")
+            raise ValueError("The radio has no callsign: set it in its settings (a DM-32UV's Tools > APRS)")
         if self.term is not None and self.term.state != DISCONNECTED:
             raise ValueError("Already connected to %s: disconnect first" % self.term.name)
         remote = ax25.parse_call(call)
@@ -646,7 +646,7 @@ class Engine:
             self._event("term", kind="tx", peer=self.term.name, text=text)
             return "link"
         if self.mycall is None:
-            raise ValueError("No callsign: set it in the radio's Tools > APRS")
+            raise ValueError("The radio has no callsign: set it in its settings (a DM-32UV's Tools > APRS)")
         if not text.strip():
             raise ValueError("Nothing to send: not connected, an empty line goes nowhere")
         data = text.replace("\n", "\r").encode("latin-1", "replace")

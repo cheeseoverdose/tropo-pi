@@ -3,7 +3,8 @@
 # air between them), and the Pi's own radio service (radio_link.RadioLink) on each: found, the GPS copied, settings
 # read and changed, APRS beacons and messages, texts, files and mail over the link, packet radio, and the plug pulled.
 # Run with TROPO_DECK_SIM=<Tropo Deck>/host/build/cable-sim (make -C host build/cable-sim there); left out without it.
-# The same with two T-Display P4s, whose port has a speed and whose screens run behind it: TROPO_DECK_SIM_P4=.../cable-sim-p4
+# The same with two T-Decks, whose screens run behind it, and with a T-Deck and a T-Beam Supreme: TROPO_DECK_SIM_TDECK=.../cable-sim-tdeck.
+# And with two T-Display P4s, whose port has a speed as well: TROPO_DECK_SIM_P4=.../cable-sim-p4
 import binascii
 import json
 import os
@@ -25,6 +26,7 @@ import radio_link     # noqa: E402
 import tlink          # noqa: E402
 
 SIM = os.environ.get("TROPO_DECK_SIM")
+SIM_TDECK = os.environ.get("TROPO_DECK_SIM_TDECK")
 SIM_P4 = os.environ.get("TROPO_DECK_SIM_P4")
 SPEED = 12              # the radios' clock, and the air, run this many times as fast
 
@@ -86,7 +88,8 @@ def needs(sim, what):
 
 
 class Two(unittest.TestCase):
-    SIM, SPEED = SIM, SPEED
+    SIM, SPEED, SIM_B = SIM, SPEED, None        # (SIM_B: what the other one is, where it is another)
+    EXTRA, EXTRA_B = (), ()
     NEEDS = "TROPO_DECK_SIM: Tropo Deck's cable-sim"
     BOARD, RADIO, HZ, OTHER_HZ, OFF_BAND, BAND = "T-BEAM-SUPREME", "SX1262, 865 MHz", 865000000, 866000000, "869.5", "864.25 to 867.75"
     POINTS = 20             # of the walk's track, within 40 s
@@ -94,10 +97,12 @@ class Two(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         needs(cls.SIM, cls.NEEDS)
+        if cls.SIM_B is not None:
+            needs(cls.SIM_B or None, cls.NEEDS)
         cls.tmp = tempfile.mkdtemp()
         p = random.randrange(20000, 50000)
-        cls.a = Station(cls.tmp, "a", p, p + 1, "ZL0TST-7", 0xA1B2C3D4E501, (), cls.SIM, cls.SPEED)
-        cls.b = Station(cls.tmp, "b", p + 1, p, "ZL2XYZ-9", 0xA1B2C3D4E502, ["--loss", "0.02"], cls.SIM, cls.SPEED)
+        cls.a = Station(cls.tmp, "a", p, p + 1, "ZL0TST-7", 0xA1B2C3D4E501, cls.EXTRA, cls.SIM, cls.SPEED)
+        cls.b = Station(cls.tmp, "b", p + 1, p, "ZL2XYZ-9", 0xA1B2C3D4E502, ["--loss", "0.02", *cls.EXTRA_B], cls.SIM_B or cls.SIM, cls.SPEED)
 
     @classmethod
     def tearDownClass(cls):
@@ -262,6 +267,87 @@ class Two(unittest.TestCase):
         self.ok(wait(lambda: a.st["gps"].get("radio") and a.st["link"]["on"] and a.st["board"]["settings"], 30), a.st.get("gps"))
 
 
+class TwoDecks(Two):
+    """Two T-Decks with the 868/915 MHz radio: on the channel that a T-Beam Supreme has"""
+
+    SIM, EXTRA, EXTRA_B = SIM_TDECK, ("--deck", "1"), ("--deck", "1")
+    NEEDS = "TROPO_DECK_SIM_TDECK: Tropo Deck's cable-sim-tdeck"
+    BOARD = "T-DECK"
+
+    def its_own(self, b):
+        self.assertEqual((b["settings"]["board"], b["settings"]["app"]), ("LilyGO T-Deck", "Tropo Deck"))
+        self.assertEqual(b["settings"]["freq_ranges"], [[864.25, 867.75], [915.25, 927.75]])
+        self.assertEqual(b["state"]["own"], [["Its map", "None on its card"]])
+
+    def test_3a_its_own_settings(self):
+        self.change({"night": True, "brightness": 5, "kb_light": True, "volume": 11, "beep": False}, ["volume"])
+        own = radio_lily.own_rows(self.a.st["board"]["settings"])
+        self.assertEqual([own[k]["value"] for k in ("deck", "night", "brightness", "kb_light", "beep")], [1, True, 5, True, False])
+
+    def change(self, new, refused=()):
+        a, t = self.a, time.time()
+        a.pkt.add_cmd("board_set", new)
+        r = self.ok(wait(lambda: a.st["board"]["result"] if (a.st["board"]["result"] or {}).get("t", 0) >= t else None))
+        self.assertEqual(([x["field"] for x in r["refused"]], r["error"]), (list(refused), None))
+        return a.st["board"]["settings"]
+
+    def test_3b_which_t_deck(self):
+        """It is told from here that it is one for 433 MHz, and then that it isn't: what is inside it, its channel and its levels go with that"""
+        a = self.a
+        s = self.change({"deck": 0})
+        self.assertEqual((s["freq_mhz"], s["freq_ranges"], s["calling"], s["dm32"]), ("432.650", [[430, 440]], 0, True))
+        self.ok(wait(lambda: a.st["link"]["hz"] == 432650000 and a.st["gps"]["radio"]["radio"] == "SX1262, 433 MHz" and a.st["board"]["radio"] == "SX1262, 433 MHz"))
+        s = self.change({"deck": 1})
+        self.assertEqual((s["freq_mhz"], len(s["freq_ranges"]), s["dm32"], s["callings"][0]["name"]), ("865.000", 2, False, "LoRa SF7 (the usual one)"))
+        self.ok(wait(lambda: a.st["link"]["hz"] == self.HZ and a.st["gps"]["radio"]["radio"] == self.RADIO))
+
+
+class DeckAndBeam(TwoDecks):
+    """A T-Deck with the 868/915 MHz radio and a T-Beam Supreme: as they come they hear each other"""
+
+    SIM_B, EXTRA_B = SIM or "", ()
+
+
+class BeamAndDeck(Two):
+    """... and the other way about"""
+
+    SIM_B, EXTRA_B, NEEDS = SIM_TDECK or "", ("--deck", "1"), "TROPO_DECK_SIM and TROPO_DECK_SIM_TDECK"
+
+
+class DeckOnUhf(TwoDecks):
+    """Two T-Decks with the 433 MHz radio"""
+
+    EXTRA, EXTRA_B = ("--deck", "0"), ("--deck", "0")
+    RADIO, HZ, OTHER_HZ, OFF_BAND, BAND = "SX1262, 433 MHz", 432650000, 433500000, "450.5", "430 to 440 MHz"
+
+    def its_own(self, b):
+        self.assertEqual((b["settings"]["board"], b["settings"]["freq_ranges"], b["settings"]["dm32"]), ("LilyGO T-Deck", [[430, 440]], True))
+
+    test_3a_its_own_settings = test_3b_which_t_deck = None
+
+
+class DeckNotTold(unittest.TestCase):
+    """A T-Deck straight from the box, with nobody at it: it is found, says that it hasn't been told which it is, and is told from here"""
+
+    def test_it(self):
+        needs(SIM_TDECK, TwoDecks.NEEDS)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        p = random.randrange(20000, 50000)
+        a = Station(tmp, "a", p, p + 1, "", 0xA1B2C3D4E505, (), SIM_TDECK, SPEED)
+        self.addCleanup(a.unplug)
+        b = wait(lambda: a.st["board"]["settings"] and a.st["board"]["state"] and a.st["board"])
+        self.assertEqual((b["radio"], b["settings"]["call"], b["state"]["own"][0]), ("SX1262, 433 MHz", "", ["Which T-Deck", "Not chosen yet"]))
+        # nothing goes without a callsign, and it says where that is set: a LilyGO radio has no Tools > APRS
+        why = "The radio has no callsign: set it in its settings"
+        self.assertTrue(wait(lambda: a.st["link"]["note"] == why and a.st["aprs_radio"]["block_text"] == why), (a.st.get("link"), a.st.get("aprs_radio")))
+        a.pkt.aprs_queue("ZL2XYZ-9", "Kettle on?")
+        self.assertTrue(wait(lambda: a.pkt.aprs_thread("ZL2XYZ-9")[0]["state"] == "failed"), a.pkt.aprs_thread("ZL2XYZ-9"))
+        self.assertEqual(a.pkt.aprs_thread("ZL2XYZ-9")[0]["error"], "The radio couldn't send it. It needs your callsign, and its radio turned on")
+        a.pkt.add_cmd("board_set", {"deck": 1, "call": "ZL0TST", "ssid": 7})
+        self.assertTrue(wait(lambda: a.st["link"]["hz"] == 865000000 and a.st["link"]["call"] == "ZL0TST-7" and a.st["board"]["state"]["own"][0][0] == "Its map"), a.st.get("board"))
+
+
 class TwoP4(Two):
     """Two T-Display P4s. (Their clock is only twice as fast: a port that has a speed goes back to the first one after 15 s
     in which nobody asks for anything)"""
@@ -305,7 +391,7 @@ class Mail(unittest.TestCase):
     """A mail check-in between a tablet in the field and the home station, each with a T-Beam: mail_link.py's frames over
     the radios' own link"""
 
-    SIM, SPEED, NEEDS = SIM, SPEED, Two.NEEDS
+    SIM, SPEED, EXTRA, NEEDS = SIM, SPEED, (), Two.NEEDS
 
     @classmethod
     def setUpClass(cls):
@@ -319,9 +405,9 @@ class Mail(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         p = random.randrange(20000, 50000)
-        field = Station(tmp, "field", p, p + 1, "ZL0TST-7", 0xA1B2C3D4E503, (), self.SIM, self.SPEED)
+        field = Station(tmp, "field", p, p + 1, "ZL0TST-7", 0xA1B2C3D4E503, self.EXTRA, self.SIM, self.SPEED)
         self.addCleanup(field.unplug)
-        home = Station(tmp, "home", p + 1, p, "ZL0TST-10", 0xA1B2C3D4E504, ["--loss", "0.02"], self.SIM, self.SPEED)
+        home = Station(tmp, "home", p + 1, p, "ZL0TST-10", 0xA1B2C3D4E504, ["--loss", "0.02", *self.EXTRA], self.SIM, self.SPEED)
         self.addCleanup(home.unplug)
         fm, hm = (mail_store.Store(os.path.join(s.dir, "mail")) for s in (field, home))
         fm.set_settings({"link": "70cm", "role": "field", "home_call": "ZL0TST-10"})
@@ -348,6 +434,12 @@ class Mail(unittest.TestCase):
             self.assertEqual(f.read(), photo)
         self.assertEqual([m["subject"] for m in fm.box("in")], ["Weather"])
         self.assertEqual((field.lnk.list(), home.lnk.list()), ([], []))     # none of it is a message on the link's page
+
+
+class MailDeck(Mail):
+    """... each with a T-Deck"""
+
+    SIM, EXTRA, NEEDS = SIM_TDECK, ("--deck", "1"), TwoDecks.NEEDS
 
 
 class MailP4(Mail):

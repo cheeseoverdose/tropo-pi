@@ -29,7 +29,7 @@ import radio_link    # noqa: E402
 import radio_lily    # noqa: E402
 import tlink         # noqa: E402
 import tropo_pi      # noqa: E402
-from fake_lily import SETTINGS, SETTINGS_P4, STATE, STATE_P4, Board, FakeLily, FakeP4  # noqa: E402
+from fake_lily import NOT_TOLD, SETTINGS, SETTINGS_DECK, SETTINGS_DECK_433, SETTINGS_P4, STATE, STATE_DECK, STATE_P4, Board, FakeDeck, FakeLily, FakeP4  # noqa: E402
 from radio_link import LinkError, NoAnswer      # noqa: E402
 
 try:
@@ -379,6 +379,33 @@ class TestP4(unittest.TestCase):
             self.assertEqual(radio_lily.own_rows(none), {})
 
 
+class TestDeck(unittest.TestCase):
+    """A T-Deck on the bridge's cable: it is told which radio is inside it"""
+
+    until, bridge = TestOnTheCable.until, TestP4.bridge
+
+    def test_told_from_here(self):
+        with FakeDeck(told=False) as r:
+            rl = self.bridge(r)
+            b = self.until(lambda: self.st["board"]["settings"] and self.st["board"]["state"] and self.st["board"])
+            self.assertEqual({k: self.st["gps"]["radio"][k] for k in ("board", "radio", "lily", "id")},
+                             {"board": "T-DECK", "radio": "SX1262, 433 MHz", "lily": True, "id": r.uid.hex()})
+            self.assertEqual((b["radio"], b["state"]["own"][0]), ("SX1262, 433 MHz", NOT_TOLD))
+            self.until(lambda: self.st["link"]["hz"] == 432650000)
+            rl.lily.command("board_set", {"deck": 1, "freq_mhz": "926.500"})
+            b = self.until(lambda: self.st["board"]["result"] and self.st["board"])
+            self.assertEqual((b["result"]["refused"], b["radio"], b["settings"]["freq_mhz"]), ([], "SX1262, 865 MHz", "926.500"))
+            # ... and so the rest of what is said of the radio, without its plug having been out
+            self.until(lambda: self.st["gps"]["radio"]["radio"] == "SX1262, 865 MHz" and self.st["link"]["hz"] == 926500000)
+            self.until(lambda: self.st["board"]["state"]["own"][0] != NOT_TOLD)
+            self.assertEqual(self.st["gps"]["radio"]["board"], "T-DECK")
+            # it goes, and comes back as what it is by now
+            r.dead = True
+            self.until(lambda: self.st["gps"]["state"] == "no answer")
+            r.dead = False
+            self.until(lambda: (self.st["gps"].get("radio") or {}).get("radio") == "SX1262, 865 MHz")
+
+
 class TestPanel(unittest.TestCase):
     """The panel with a T-Beam Supreme on the cable, as the bridge's status file has it"""
 
@@ -557,6 +584,42 @@ class TestItsPage(unittest.TestCase):
         g.wait_for_function("!document.querySelector('#lo-night')")
         self.assertEqual((g.is_visible("#ly-contrast"), g.text_content("#ly-oh"), self.now().get("Tropo Beam")), (True, "Its screen, track and battery", "0.1"))
         self.assertNotIn("Antenna", self.now())
+        self.assertEqual(self.errors, [])
+
+    def test_a_t_deck(self):
+        """One that hasn't been told which radio is inside it asks that first, with nothing chosen; from then on it is a setting like the others"""
+        g, asks = self.page, dict(copy.deepcopy(SETTINGS_DECK), **copy.deepcopy(SETTINGS_DECK_433))
+        asks["own"][0]["first"], radio_lily.own_rows(asks)["deck"]["value"] = True, 0
+        self.bridge("T-DECK", "SX1262, 433 MHz", asks, dict(STATE_DECK, own=[NOT_TOLD] + STATE_DECK["own"]))
+        g.goto(self.url + "#lily")
+        g.wait_for_function("document.body.classList.contains('lily')")
+        g.evaluate("go('s-lily')")
+        g.wait_for_selector("#ly-first #lo-deck")
+        now = self.now()
+        self.assertEqual((now["Which T-Deck"], now["Radio inside"], now["Its map"]), ("Not chosen yet", "SX1262, 433 MHz", "Topo50 and Topo250, North Island"))
+        self.assertEqual(g.evaluate("[$('lo-deck').value, $('lo-deck').selectedOptions[0].textContent, $('ly-save').disabled]"), ["", "Choose", True])
+        self.assertEqual(g.evaluate("[$('ly-freq_mhz').value, $('ly-range').textContent]"), ["432.650", "430 to 440 MHz"])
+        g.fill("#ly-call", "ZL2TDK")
+        g.select_option("#lo-deck", "1")
+        if os.environ.get("PICS"):
+            g.locator("#s-lily").screenshot(path=os.path.join(os.environ["PICS"], "deck-asks.png"))
+        # its answer is slow: it is asked again meanwhile, and what was chosen stays
+        g.click("#ly-save")
+        g.wait_for_function("LY.asked > 0")
+        self.assertEqual(tropo_pi.pkt().take_cmds(), [("board_set", {"call": "ZL2TDK", "deck": 1})])
+        g.wait_for_timeout(1000)
+        self.assertEqual(g.input_value("#lo-deck"), "1")
+        # it says so: the question goes to its place among the others, with the answer in it, and all the rest is that band's
+        told = dict(copy.deepcopy(SETTINGS_DECK), call="ZL2TDK")
+        self.bridge("T-DECK", "SX1262, 865 MHz", told, STATE_DECK, {"t": time.time() + 1, "error": None, "refused": []})
+        g.wait_for_function("!LY.saved")
+        self.assertEqual(g.evaluate("[$('ly-first').childElementCount, !!document.querySelector('#ly-own #lo-deck'), $('lo-deck').value, [...LY.dirty].length, $('ly-save').disabled]"),
+                         [0, True, "1", 0, True])
+        self.assertEqual(g.evaluate("[$('ly-freq_mhz').value, $('ly-spots').childElementCount, $('ly-calling').selectedOptions[0].textContent]"), ["865.000", 2, "LoRa SF7 (the usual one)"])
+        self.assertEqual((self.now()["Radio inside"], "Which T-Deck" in self.now()), ("SX1262, 865 MHz", False))
+        self.assertEqual(g.evaluate("[...document.querySelectorAll('#ly-own h2')].map(e => e.textContent)"), ["Which T-Deck it is", "Its screen", "When a message comes"])
+        if os.environ.get("PICS"):
+            g.locator("#s-lily").screenshot(path=os.path.join(os.environ["PICS"], "deck-page.png"))
         self.assertEqual(self.errors, [])
 
 

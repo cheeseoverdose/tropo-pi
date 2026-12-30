@@ -55,6 +55,12 @@ def over_link(v):
     return v.get("aprs.way") == "link"
 
 
+def blocked(v):
+    """What keeps the radio from sending its position, in words (None: nothing does). A LilyGO radio has no Tools menu"""
+    why = v.get("aprs.block")
+    return "The radio has no callsign: set it in its settings" if why == "no_call" and over_link(v) else BLOCK.get(why)
+
+
 def _int(v, default=0):
     try:
         return int(v)
@@ -139,7 +145,7 @@ class Control:
         wx = v.get("set.aprs_wx")
         return {"built": True, "call": v.get("aprs.call") or None, "freq_hz": hz, "freq_ok": over_link(v) or freq_ok(hz),
                 "link": over_link(v),
-                "block": v.get("aprs.block", "ok"), "block_text": BLOCK.get(v.get("aprs.block")),
+                "block": v.get("aprs.block", "ok"), "block_text": blocked(v),
                 "position": v.get("aprs.pos_valid") == "1", "ssid": _int(v.get("set.aprs_ssid")),
                 "wx": WX_NAME.get(_int(wx, -1)) if wx is not None else None, "wx_settable": wx is not None,
                 "auto": v.get("set.aprs_tx") == "1", "symbol": v.get("set.aprs_symbol"), "path": v.get("set.aprs_path"),
@@ -160,8 +166,8 @@ class Control:
         if not over_link(v) and not freq_ok(hz):
             raise ValueError("The radio's APRS frequency is %.3f MHz, not New Zealand's 144.575: nothing went"
                              % (hz / 1e6))
-        if v.get("aprs.block") in BLOCK:
-            raise ValueError(BLOCK[v["aprs.block"]])
+        if blocked(v):
+            raise ValueError(blocked(v))
         ssid = arg.get("ssid")
         if ssid is not None and str(ssid) != v.get("set.aprs_ssid"):
             self._set(F_SSID, int(ssid))

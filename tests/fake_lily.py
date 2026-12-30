@@ -3,10 +3,10 @@
 # by test_radio_lily_sim.py): the firmware's docs/cable.md in Python, as much as the Pi and the tablet ask of it. Board
 # answers LINK and BOARD; FakeLily is the whole radio on a pseudo-terminal, with a GPS track and packet radio too
 # (Tropo Tab's tests plug it in as a T-Beam Supreme). FakeP4 is a T-Display P4: settings of its own, and a port that has
-# a speed, so that what comes at another one is rubbish to it.
+# a speed, so that what comes at another one is rubbish to it. FakeDeck is a T-Deck, which is told which radio is inside it.
 #
 #   with FakeLily() as r:  ...r.port...           (r.port: the device to open, at any baud rate; a FakeP4's at 115200)
-#   tests/fake_lily.py [p4]                       one by itself, for a program to be tried with
+#   tests/fake_lily.py [p4|deck]                  one by itself, for a program to be tried with
 
 import binascii
 import copy
@@ -61,6 +61,33 @@ SETTINGS_P4 = {
             {"id": "gps_stays", "name": "GPS on with the screen off", "note": "Even when nothing needs it", "kind": "switch", "value": False}]}]}
 STATE_P4 = {"battery_mv": 3910, "battery_pct": 67, "charging": True, "gps": "fix", "sats": 14, "radio": "listening", "unread": 0, "heard": 0,
             "own": [["Antenna", "The one inside the case"], ["Its card", "28.0 GB free of 128 GB"]]}
+
+
+# A T-Deck's, as its firmware gives them: with the 868/915 MHz radio; and what is another with the one for 433 MHz (its row "deck" is 0 then)
+SETTINGS_DECK = {
+    "board": "LilyGO T-Deck", "radio": "SX1262, 865 MHz", "app": "Tropo Deck", "version": "0.1", "call": "ZL0TST", "ssid": 7,
+    "freq_mhz": "865.000", "freq_min": 864.25, "freq_max": 927.75, "freq_range": "864.25 to 867.75 or 915.25 to 927.75 MHz",
+    "freq_ranges": [[864.25, 867.75], [915.25, 927.75]], "dm32": False, "power_dbm": 22, "power_min": -9, "power_max": 22, "radio_on": True,
+    "calling": 2, "callings": [{"id": 2, "name": "LoRa SF7 (the usual one)", "dm32": False}, {"id": 12, "name": "Fast: 100k, close range", "dm32": False}],
+    "freq_spots": [{"mhz": "865.000", "what": "licence-free (default)"}, {"mhz": "926.500", "what": "33 cm ham band, wide"}],
+    "top": 6, "levels": [{"id": 6, "name": "15k"}, {"id": 11, "name": "38k wide", "note": "38k is about 60 kHz wide: use a clear frequency"}],
+    "beacon_min": 0, "beacon_text": "T-Deck", "beacon_wx": False, "trim_ppm": 0.0, "track_m": 15, "own": [
+        {"head": "Which T-Deck it is", "rows": [
+            {"id": "deck", "name": "Radio inside", "note": "Its frequency starts again on that band", "kind": "choice",
+             "options": [[0, "433 MHz (70 cm)"], [1, "868 or 915 MHz"], [2, "868/915, tried on 70 cm"]], "value": 1}]},
+        {"head": "Its screen", "rows": [
+            {"id": "brightness", "name": "Brightness", "kind": "range", "min": 1, "max": 16, "value": 12},
+            {"id": "night", "name": "Night colors", "note": "Red on black", "kind": "switch", "value": False},
+            {"id": "kb_light", "name": "Keyboard light", "kind": "switch", "value": False}]},
+        {"head": "When a message comes", "rows": [
+            {"id": "beep", "name": "Beep", "kind": "switch", "value": True},
+            {"id": "volume", "name": "Volume of voice memos", "kind": "range", "min": 1, "max": 10, "value": 8},
+            {"id": "keep", "name": "Keep what comes for here", "note": "Up to 40 messages and files, while nothing is on its cable", "kind": "switch", "value": True}]}]}
+SETTINGS_DECK_433 = dict({k: SETTINGS_P4[k] for k in ("freq_mhz", "freq_min", "freq_max", "freq_range", "freq_ranges", "dm32", "calling", "callings", "freq_spots")},
+                         radio="SX1262, 433 MHz")
+STATE_DECK = {"battery_mv": 3910, "battery_pct": 67, "gps": "fix", "sats": 14, "radio": "listening", "unread": 0, "heard": 0,
+              "own": [["Its map", "Topo50 and Topo250, North Island"]]}
+NOT_TOLD = ["Which T-Deck", "Not chosen yet"]       # (until somebody has said which it is, its state has this first, and its settings say that that goes first)
 
 
 class Board:
@@ -355,8 +382,40 @@ class FakeP4(FakeLily):
             self.bauds.append(self.baud)
 
 
+class FakeDeck(FakeLily):
+    """A T-Deck, with the radio for 868 and 915 MHz in it or (deck=0) with the one for 433; told=False: nobody has said which yet, and it takes itself for the latter"""
+
+    def __init__(self, deck=1, told=True, **kw):
+        super().__init__(**dict({"board": "T-DECK", "uid": b"T-DECK\xa1\xb2\xc3\xd4\xe5\x03"}, **kw))
+        self.settings, self.state, self.told = copy.deepcopy(SETTINGS_DECK), copy.deepcopy(STATE_DECK), True
+        self._is(deck if told else 0)
+        if not told:
+            self.told, self.state["own"], self.settings["own"][0]["first"] = False, [NOT_TOLD] + self.state["own"], True
+
+    def _is(self, deck):
+        self.settings.update(copy.deepcopy(SETTINGS_DECK_433 if deck != 1 else {k: SETTINGS_DECK[k] for k in SETTINGS_DECK_433}))
+        if deck == 2:
+            self.settings["radio"] = SETTINGS_DECK["radio"]
+        radio_lily.own_rows(self.settings)["deck"]["value"] = deck
+        self.hz = round(float(self.settings["freq_mhz"]) * 1e6)
+        self.version = self.version.split(b"radio=")[0] + b"radio=" + self.settings["radio"].encode() + b"\n" + self.version.split(b"radio=")[1].split(b"\n", 1)[1]
+
+    def request(self, cmd, q):
+        put = json.loads(q[1:]) if q[0] == radio_lily.B_PUT else {}
+        deck = put.get("deck")
+        if deck in (0, 1, 2):               # that first: the rest is of that band then
+            if deck != radio_lily.own_rows(self.settings)["deck"]["value"]:
+                self._is(deck)
+            if not self.told:
+                self.told, self.state["own"] = True, self.state["own"][1:]
+                del self.settings["own"][0]["first"]
+        back = super().request(cmd, q)
+        self.hz = round(float(self.settings["freq_mhz"]) * 1e6)
+        return back
+
+
 if __name__ == "__main__":
-    with (FakeP4 if sys.argv[1:] == ["p4"] else FakeLily)() as r:
+    with {"p4": FakeP4, "deck": FakeDeck}.get("".join(sys.argv[1:]), FakeLily)() as r:
         print(r.port, flush=True)
         while True:
             time.sleep(60)

@@ -381,7 +381,7 @@ svg.prof text { fill:var(--dim); font-size:11px; }
 /* What needs the DM-32UV on the programming cable: grey while it isn't there, a line saying so where it matters */
 body.no-dm32 [data-dm32] { opacity:.4; pointer-events:none; }
 .dm32note { display:none; color:var(--warn); } body.no-dm32 .dm32note { display:block; }
-/* A LilyGO radio in its place (the T-Beam Supreme): it runs the link by itself on its own band. What is said of one kind
+/* A LilyGO radio in its place (a T-Beam Supreme, a T-Deck, a T-Display P4): it runs the link by itself on its own band. What is said of one kind
    doesn't show with the other, and what only a DM-32UV does stays grey */
 body:not(.lily) .w-lily:not(.w-both), body.lily .w-dm32:not(.w-both) { display:none !important; }     /* (w-both: shown for either) */
 body.lily #s-dmr [data-dm32], body.lily #s-fw [data-dm32], body.lily #s-ce [data-dm32], body.lily #s-cp [data-dm32], body.lily #s-sat [data-dm32] { opacity:.4; pointer-events:none; }
@@ -1622,6 +1622,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <p class="note" id="ly-note"></p>
   </div>
   <fieldset id="ly-set" style="border:0;margin:0;padding:0;min-width:0" disabled hidden>
+  <div id="ly-first"></div>
   <div class="card">
     <h2>Radio</h2>
     <div class="check first"><span>Radio on</span><input type="checkbox" id="ly-radio_on"></div>
@@ -3458,7 +3459,7 @@ function drawTk(j) {
   const st = j.status, s = j.settings, lily = st && st.radio ? !!st.whole : KIND.lily;
   let state, note = "", warn = false;
   if (j.service && j.service !== "active") { state = "Bridge stopped"; note = "Start it in More > Weather station: it runs the programming cable."; warn = true; }
-  else if (lily && !(st && st.radio)) { state = "Waiting for the radio"; note = KIND.pick && KIND.pick.soon ? KIND.pick.soon : plugIn() + "."; }
+  else if (lily && !(st && st.radio)) { state = "Waiting for the radio"; note = plugIn() + "."; }
   else if (!st || !st.radio) { state = s.on ? "Waiting for the radio" : "Off"; note = "Plug the programming cable into the radio (Tropo on it)."; }
   else if (st.supported === false) { state = "Not on this radio"; note = "The radio's firmware has no data over the link: put Tropo on it in More > Firmware."; warn = true; }
   else if (lily) {
@@ -3665,7 +3666,7 @@ function lyDraw(j) {
   const key = JSON.stringify(rows), kv = $("ly-now");
   if (kv.dataset.k !== key) { kv.dataset.k = key; kv.textContent = "";
     for (const [k, v] of rows) { const a = document.createElement("div"), c = document.createElement("div"); a.textContent = k; c.textContent = v; kv.append(a, c); } }
-  txt($("ly-note"), on ? s ? "" : "Reading its settings…" : KIND.pick && KIND.pick.soon ? KIND.pick.soon : plugIn() + ": its settings are read from it.");
+  txt($("ly-note"), on ? s ? "" : "Reading its settings…" : plugIn() + ": its settings are read from it.");
   $("ly-set").disabled = !s; hid($("ly-set"), !s);
   if (s) lyFill(s);
   const r = b && b.result;
@@ -3710,7 +3711,7 @@ function lyFill(s) {
   lyOwn(s.own || []);
   lyMarks();
 }
-function lyOwnRow(r) {
+function lyOwnRow(r, first) {
   const box = document.createElement(r.kind === "switch" ? "div" : "label"), name = document.createElement("span"), what = r.name + (r.kind === "range" ? ": " : "");
   const e = document.createElement(r.kind === "choice" ? "select" : "input");
   box.className = r.kind === "switch" ? "check" : "field"; name.append(what); e.id = "lo-" + r.id;
@@ -3718,23 +3719,27 @@ function lyOwnRow(r) {
   else if (r.note) name.append(" (" + r.note[0].toLowerCase() + r.note.slice(1) + ")");
   if (r.kind === "switch") e.type = "checkbox";
   else if (r.kind === "range") { const v = document.createElement("b"); name.append(v); e.type = "range"; e.min = r.min; e.max = r.max; e.step = 1; e.oninput = () => { v.textContent = e.value; lyTouch(r.id); }; }
-  else e.append(...r.options.map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; return o; }));
+  else e.append(...(first ? [["", "Choose"]] : []).concat(r.options).map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; o.disabled = v === ""; return o; }));
   if (r.kind !== "range") e.onchange = () => lyTouch(r.id);
   box.append(name, e); return box;
 }
+// (first: a group that the radio wants answered before the rest, as a T-Deck which radio is inside it. It is at the top until then, with
+// nothing chosen, as what it goes by meanwhile is only a guess)
 function lyOwn(own) {
-  const box = $("ly-own"), key = JSON.stringify(own.map(g => [g.head, g.rows.map(r => Object.assign({}, r, { value: 0 }))]));
-  if (box.dataset.k !== key) {            // made again only when they are other ones
-    box.dataset.k = key;
-    box.replaceChildren(...own.map(g => { const c = document.createElement("div"), h = document.createElement("h2"); c.className = "card"; h.textContent = g.head;
-      c.append(h, ...g.rows.map(lyOwnRow)); for (const e of c.querySelectorAll(".check + .field")) e.style.marginTop = "12px"; return c; }));
+  const box = $("ly-own"), key = JSON.stringify(own.map(g => [g.head, !!g.first, g.rows.map(r => Object.assign({}, r, { value: 0 }))]));
+  if (box.dataset.k !== key) {            // made again only when they are other ones: with what was changed in them and isn't saved
+    const kept = Object.keys(LY.own).filter(id => LY.dirty.has(id)).map(id => [id, lyVal(id)]);
+    box.dataset.k = key; box.replaceChildren(); $("ly-first").replaceChildren();
+    for (const g of own) { const c = document.createElement("div"), h = document.createElement("h2"); c.className = "card"; h.textContent = g.head;
+      c.append(h, ...g.rows.map(r => lyOwnRow(r, g.first))); for (const e of c.querySelectorAll(".check + .field")) e.style.marginTop = "12px"; (g.first ? $("ly-first") : box).append(c); }
+    for (const [id, v] of kept) { const e = $("lo-" + id); if (!e) continue; if (e.type === "checkbox") e.checked = v; else e.value = v; if (e.type === "range") txt(e.previousSibling.querySelector("b"), v); }
   }
   LY.own = {};
   for (const g of own) for (const r of g.rows) {
     LY.own[r.id] = r;
     const e = $("lo-" + r.id);
     if (LY.dirty.has(r.id) || document.activeElement === e) continue;
-    if (r.kind === "switch") e.checked = !!r.value; else e.value = r.value;
+    if (r.kind === "switch") e.checked = !!r.value; else e.value = g.first ? "" : r.value;
     if (r.kind === "range") txt(e.previousSibling.querySelector("b"), r.value);
   }
 }

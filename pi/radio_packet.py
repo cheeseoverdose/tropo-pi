@@ -614,7 +614,8 @@ class Driver:
         try:
             self._req(struct.pack("<BBH", OP_MSG_SEND, opts, len(line)))
         except self.link_error as ex:
-            why = {"refused": "The radio couldn't send it: it needs its callsign and APRS frequency (Tools > APRS)" +
+            why = {"refused": "The radio couldn't send it. It needs your callsign, and its radio turned on" if self.listen else
+                   "The radio couldn't send it: it needs its callsign and APRS frequency (Tools > APRS)" +
                    (", and a GPS position to add" if nxt["pos"] else ""),
                    "bad argument": "The radio didn't take it"}.get(str(ex))
             if why is None:

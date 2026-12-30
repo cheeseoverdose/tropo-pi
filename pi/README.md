@@ -1564,15 +1564,21 @@ type its blocks carry:
 ## A LilyGO radio in the DM-32UV's place
 
 A **T-Beam Supreme** with [Tropo Beam](https://github.com/cheeseoverdose/tropo-deck/blob/main/docs/tbeam-supreme.md)
-on it, or a **T-Display P4** with [Tropo P4](https://github.com/cheeseoverdose/tropo-deck/blob/t-display-p4/docs/t-display-p4.md),
+on it, a **T-Deck** with [Tropo Deck](https://github.com/cheeseoverdose/tropo-deck/blob/main/docs/t-deck.md),
+or a **T-Display P4** with [Tropo P4](https://github.com/cheeseoverdose/tropo-deck/blob/t-display-p4/docs/t-display-p4.md),
 can be on the Pi's USB instead of the DM-32UV's programming cable: an ordinary
 USB cable, one that carries data. The Pi finds it by itself, and the pages speak
-of it. Neither has been tried with a real one yet: they pass the tests with the
+of it. None has been tried with a real one yet: they pass the tests with the
 radio's own firmware run on a computer (`tests/test_radio_lily_sim.py`).
 
-The T-Beam Supreme is on another band (865 MHz to start with), so it talks to its
-own kind only: no DM-32UV and no 433 MHz board can hear it. The P4 is on 70 cm,
-where the T-Deck, the T-Beam 1W and the DM-32UV are.
+LilyGO sells the T-Deck with one of two radios inside, for 433 MHz or for 868 and
+915 MHz, and nothing on it tells which. It asks once, on its own screen; if nobody
+has answered there, its page here has the question at the top.
+
+The T-Beam Supreme and a T-Deck for 868/915 MHz are on another band (865 MHz to
+start with, both), so they talk to each other and to nothing else: no DM-32UV and
+no 433 MHz board can hear them. The P4 and a T-Deck for 433 MHz are on 70 cm,
+where the T-Beam 1W and the DM-32UV are.
 
 The P4 has two USB-C sockets. The Pi's cable goes into the one farther from its
 headphone socket, which is the one it is flashed by. It charges from there. The P4
@@ -1589,7 +1595,7 @@ keeps the P4 from starting at all until it lets go.
 | Packet radio | over the link too, between stations that each have such a radio |
 | Mail | over the link: set More > Mail to it at both stations |
 | Weather | the Kestrel's readings go to the radio, and in its beacons if you like |
-| Its settings | More > **T-Beam Supreme** or **T-Display P4**: callsign, frequency, power, levels, beacon, track, and what each has of its own (the T-Beam's replies; the P4's screen, sounds and battery saver). The radio checks each one and says what it refused |
+| Its settings | More > **T-Beam Supreme**, **T-Deck** or **T-Display P4**: callsign, frequency, power, levels, beacon, track, and what each has of its own (the T-Beam's replies; which radio is in a T-Deck; the T-Deck's and the P4's screen and sounds; the P4's battery saver). The radio checks each one and says what it refused |
 | Not | DMR data, SSTV through the cable, voice memos, tuning to satellites, firmware and codeplug: those are a DM-32UV's, and grey with this one |
 
 How the two talk is in the firmware's `docs/cable.md`. The Pi's side is

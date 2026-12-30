@@ -341,7 +341,7 @@ class Service:
         """A memo the panel asked to send: its store row (id, peer, mode, ms) and its Codec2 bits. Its frames go to the
         driver's queue at once, in order"""
         if self.call is None:
-            raise ValueError("No callsign: set it in the radio's Tools > APRS")
+            raise ValueError("The radio has no callsign: set it in its settings (a DM-32UV's Tools > APRS)")
         dst = (ANYONE, 0) if not row.get("peer") else ax25.parse_call(row["peer"])
         o = Outgoing(row["id"], self.call, dst, self.next_memo, row["mode"], bits, row["ms"], via)
         frames = o.all_frames(ax25.call_text(*self.call))
