@@ -1068,8 +1068,8 @@
         "Drag to move, right-drag to turn and tilt, scroll to zoom. Click for the depth.", 9000);
     };
     greet();
-    labels.spots = (await get("spots.json").catch(e => { console.warn(e); return []; })).map(([x, y, d, rank]) =>
-      ({ x: x - SCENE.cx, y: y - SCENE.cy, d, rank }));
+    labels.spots = (await get("spots.json").catch(e => { console.warn(e); return []; })).map(([x, y, d, rank, whole]) =>
+      ({ x: x - SCENE.cx, y: y - SCENE.cy, d, rank, whole }));
     labels.when = 0;
     dirty();
     setInterval(() => { // the tide goes on

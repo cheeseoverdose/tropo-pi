@@ -852,12 +852,23 @@ the world's ocean grid, a depth every 450 m: a rough estimate, in which a
 seamount can be hundreds of metres out. North of 35°54′ S it is no more than a
 smooth guess between the tracks. A tap says which it is.
 
+**Slipper Island and the Aldermen**: LINZ's laser survey of 2025 has the coast from
+Tairua to Whangamatā, both harbours, and the sea out to 770 m from Slipper Island.
+Round the islands themselves nobody has surveyed. There the depths, down to about
+23 m, are worked out from the colour of the water in 146 clear days of satellite
+photos, and their finer detail from LINZ's aerial photos: within about 1 m by Slipper
+Island and 2 m by the Aldermen, nine times in ten, going by LINZ's laser and NASA's.
+They are told in whole metres, and a tap says where they are from. **A narrow rock can
+come up much higher than the map shows.** The islands, their stacks and what dries at
+low tide are from LINZ's land laser. Past 23 m it is the estimate again.
+
 **The Aldermen's reefs and dive spots** (McGregor's Reef, Jim's Pin, Stingray
 Rock and 42 more) are names read off a hand-drawn dive map: good to 30 m or so,
-60 m at worst, and rougher close round the islands. A depth beside a name that
-says "dive map" is that map's. No ship has surveyed there, so the sea floor drawn
-under it is an estimate and can be far from it. Len's Reef (9.3 m) is different:
-the 2020 survey has it.
+60 m at worst, and rougher close round the islands. Ten of the reefs and rocks,
+McGregor's Reef among them, have since been moved to where photos show the rock
+itself, eight of them to within about 3 m. Jim's Pin, Nudibranch Reef, Ironsides and
+Gray's Pin don't show in any. A depth beside a name that says "dive map" is that
+map's. Len's Reef (9.3 m) is in the 2020 survey.
 
 **Round Motiti**, Tokoroa Shoal, Motunau Patch (Muatai) and Keel Rock have their
 names where the 2012 survey found their tops. (Keel Rock is on the only rock there
@@ -879,7 +890,7 @@ reserve is drawn: check DOC's and the regional council's maps before you fish.
 Nor has the Coromandel coast a tide of its own: it is Tauranga's everywhere,
 which is an hour and more out off Coromandel Harbour.
 
-The map is 278 MB, so it doesn't come with an update of the Pi: the Pi fetches
+The map is 323 MB, so it doesn't come with an update of the Pi: the Pi fetches
 it by itself the first time it has the internet after one (Ethernet at home),
 and keeps it. After that the page needs no internet. Until then it says how far
 the fetch has got, and **Get it now** starts it. `journalctl -u tropo-fetch`

@@ -75,7 +75,7 @@ class Labels {
     this.v = view;
     this.pen = canvas.getContext("2d");
     this.names = []; // {name, second, x, y, kind, rank, main: the island's own, known, stands}
-    this.spots = []; // {x, y, d, rank}, in order of rank
+    this.spots = []; // {x, y, d, rank, whole: told in whole metres}, in order of rank
     this.pins = []; // your own points: {id, name, kind, x, y, open: its card shows}
     this.mark = null; // draws a pin: (pen, x, y, kind, open) (places.js)
     this.shown = []; // the names and pins on the screen: {n, p: where its place is, x, y: where a tap on it lands}
@@ -361,7 +361,8 @@ class Labels {
       if (p[2] <= 0 || size * k / p[2] < (was ? 57 : 62)) continue;
       if (p[0] < 4 || p[0] > W - 4 || p[1] < 8 || p[1] > H - 4) continue;
       const whole = String(Math.floor(s.d + 1e-6));
-      const tenth = s.d >= 31 ? "" : String(Math.floor((s.d * 10 + 1e-6) % 10));
+      // (one from satellite photos is good to a metre or two: whole metres)
+      const tenth = s.whole || s.d >= 31 ? "" : String(Math.floor((s.d * 10 + 1e-6) % 10));
       const wide = whole.length * 7.4 + (tenth ? 5.6 : 0);
       if (!free(p[0] - wide / 2 - 5, p[1] - 8, p[0] + wide / 2 + 5, p[1] + 8, was ? 3 : 0)) continue;
       if (!v.seen(s.x, s.y, -s.d * Z + 1.5, was ? 2 : 1)) continue;
