@@ -1,7 +1,7 @@
 # Tropo Pi's 3D sea floor: the map
 
 This branch holds only a map, no program. The 3D sea floor on Tropo Pi (`pi/sea3d/` on the main branch, `/3d` on the Pi)
-draws it. It is 278 MB, too much to come with every update of the Pi, so the Pi fetches it from here once
+draws it. It is 323 MB, too much to come with every update of the Pi, so the Pi fetches it from here once
 (`pi/sea3d_store.py`) and checks every file against the list that came with its update (`pi/maps/sea3d.json`: this
 branch's commit, and each file's length and SHA-256).
 
@@ -22,6 +22,16 @@ of it; round them the land is a rough shape, and the sea between them is an esti
 - **The islands' land by laser, 2021**: LINZ's 1 m heights, flown from January to March 2021, here every 2 m: Great Mercury,
   Red Mercury, Stanley, Double, Korapuki, Atiu (Middle) and Green Islands, Cuvier, Castle, Slipper and Shoe Islands, the
   Aldermen, and a strip of the coast between Opoutere and Pauanui. Good to about 0.2 m up and down and 1 m sideways.
+- **The coast from Tairua to Whangamatā, and the sea west of Slipper Island, by laser, 2025**: LINZ's 3D Coastal Mapping survey
+  (Tairua to Whangamatā, flown from February 2025 to February 2026), 141 km² of sea floor, beach and
+  harbour, down to 36 m and to within 770 m of Slipper Island: a height every 2 m, and on rough ground, where LINZ's 1 m heights show
+  more than that, every 1 m (91 squares of level 0). A rock's top is kept as high as the 1 m heights have it. Kind 2 in the squares; its small
+  holes, 0.9 km² in all, are closed from their edges (kind 4). Lifted 1.2 m to chart datum, as the islands' land is: on low land the two agree within 2 cm.
+- **Round Slipper Island and the Aldermen, down to about 23 m, from satellite and aerial photos**: where no ship or laser has been, 13 km²,
+  kind 10. How that was done, and how good it is, is told under *Depths from photos*, below.
+- **The islands themselves**: LINZ's land laser (Waikato 2021, 1 m), flown at low tide, so the stacks and what dries are in it (kinds 3 and 2,
+  every 2 m). Small rocks standing on their own, which it had smoothed away, are drawn from the aerial photos: their outlines are real, their
+  heights a guess (kind 7, or 5 where they don't stand above high water).
 - **White Island (Whakaari), Motiti and Motunau (Plate Island) by laser, 2019 to 2022**: the same heights, from LINZ's Bay of
   Plenty survey. What covers White Island was traced from photos taken from the air, laid over those heights: kinds 12 (bare
   ash and rock), 13 (the crater's floor), 14 (pale sand and crusts) and 15 (the crater's lake), grass, and bush whose height is
@@ -51,6 +61,9 @@ of it; round them the land is a rough shape, and the sea between them is an esti
   its depth lines paler and fewer, and a depth's card says it is an estimate. Within 2 km of a survey it is bent to meet the
   survey at its edge. Where the surveys of 2012, 2020 and 2024 went, the Bay of Plenty grid had been within 1.8 m of them
   half the time and within 6.5 m nine times in ten; at worst 59 m out: it misses rocks and pinnacles between soundings.
+  Between Slipper Island, the Aldermen and the coast it is moved to meet the laser of 2025 and the photos' depths as well, and
+  shoals it had where the photos show no bottom have been taken out. The plainest of those (9 of them, less than 10 m down in the old estimate, 150 m or
+  more from a shore, with no bottom and no white water in the photos) are still marked, as "Shoal?".
   Close in round White Island it ran land and sea together, up to 200 m out; there it slopes from the shore to where the grid
   is 10 m deep.
 - **Further out, where neither grid reaches** (north-east of the Mercury Islands, east of Great Barrier): what research ships'
@@ -69,12 +82,12 @@ of it; round them the land is a rough shape, and the sea between them is an esti
 
 | File | What it is |
 |---|---|
-| `t/<level>_<column>_<row>.png` | The surface, in squares of 512 x 512 cells. Level 0 has cells of 1 m (Mayor Island and its shore), level 1 of 2 m (the sonar, as the ships measured it, and Great Mercury's laser), then 4, 8 and 16 m; level 5, of 32 m, is there wherever something is known finer than every 60 m or so, and the six coarser ones (64 to 2048 m) have everything. Columns and rows count from where the map's corner was before it grew to the west and the south, so they can be under nought: `t/7_-5_-3.png` |
+| `t/<level>_<column>_<row>.png` | The surface, in squares of 512 x 512 cells. Level 0 has cells of 1 m (Mayor Island and its shore, and the rough ground of 2025's laser), level 1 of 2 m (the sonar, as the ships measured it, and the lasers' sea floor), then 4, 8 and 16 m; level 5, of 32 m, is there wherever something is known finer than every 60 m or so, and the six coarser ones (64 to 2048 m) have everything. Columns and rows count from where the map's corner was before it grew to the west and the south, so they can be under nought: `t/7_-5_-3.png` |
 | `tiles.json` | Each square: level, column, row (as in its name), its lowest and highest, in metres; and a 1 where all of it is the plain map's |
 | `about.json` | What the map is called; `world`: its south-west corner, its side, how many levels, the middle that positions on the page are counted from, each level's step and offset, its highest ground, how far in from its corner the squares' names count from (`from`), how far the view's middle may go (`ring`: a middle, how far to the east and west, 1, and how far to the north and south) and how far off it may be looked at from (`far`); `places`: where to go to (name, second name, east, north, how far off, facing, tilt, and for one to be seen whole how wide and how tall it is); `surveys`: which survey's depths lie where (west, south, east, north, what to say of them) |
 | `names.json` | Names, rocks, heights: name, second name (or a few words on it, as a dive map's depth), east, north, kind, how important, and for a name of the rough map how far off it still shows |
 | `pinnacles.json` | Tops that stand 6 m or more over the ground round them: name (none for most of the Coromandel survey's), 1 if it is a published name, east, north, depth, how far it stands, how important |
-| `spots.json` | Spot depths, each the shallowest of its patch, rounded down to 0.1 m: east, north, depth, 0 for the widest patches to 4 for the closest; in that order |
+| `spots.json` | Spot depths, each the shallowest of its patch, rounded down to 0.1 m: east, north, depth, 0 for the widest patches to 4 for the closest; in that order. By the shores of 2025's laser and of the satellite photos it is the top of a rock or a bank, or else the place farthest from the shore. One with a 1 after that is from satellite photos, and in whole metres |
 | `reserve.json` | The corners of the Tūhua (Mayor Island) Marine Reserve |
 | `shore.json`, `tracks.json` | The high-water line (each goes on from its last place to its first, but for those that start with a 0: they are open) and Mayor Island's walking tracks |
 | `tides.json` | Tauranga's tide as 35 waves, and its mean level: `pi/sea3d/geo.js` says how they go together |
@@ -95,7 +108,7 @@ of levels 0 to 4 whose lowest or highest (in `tiles.json`) is more than its leve
 two by White Island and two on a hill behind the Coromandel coast. The third
 picture says what each cell is: 1 ship, 2 laser over water, 3 land, 4 a gap closed from its edges, 5 a guess, 6 an
 estimate from a coarse grid (NIWA's), 7 an islet with no height, 8 lake, 9 land as a rough shape, and from 16 up land with bush on it, a fifth
-of a metre a step; 10 is ships' sonar as GMRT has it, 11 the world's ocean grid or a guess between ships' tracks; 251 is land whose height isn't
+of a metre a step; 10 is ships' sonar as GMRT has it, or (by Slipper Island and the Aldermen) a depth from satellite photos, 11 the world's ocean grid or a guess between ships' tracks; 251 is land whose height isn't
 known and 252 sea whose depth isn't: what they have for one is for the picture alone. `pi/sea3d/reader.js` reads them.
 
 What isn't in it: the high protection areas of 2025 round the
@@ -103,12 +116,51 @@ Aldermen and Slipper Island (only Mayor Island's marine reserve is drawn), and a
 Coromandel coast (the tide is Tauranga's everywhere, which is wrong off Coromandel Harbour by an hour and more; where the sea is
 the plain map's the page says nothing of the tide).
 
+## Depths from photos
+
+Clear shallow water shows how deep it is by its colour: red light goes in the first metres, green and blue go further. For the sea
+round Slipper Island and the Aldermen, which nobody has surveyed, the depths were worked out from that (31 December 2026):
+
+- **The photos**: Sentinel-2's, 10 m a dot, 2017 to 2026. Of 927 usable days the 146 clearest were laid over each other. In each the
+  sun's glitter was taken off by the near infrared, and so was what deep water sends back; the rest was averaged, each day by how
+  clearly it shows the bottom.
+- **What they were learnt from**: a small neural network was shown the colours where LINZ's laser of 2025 has the depth, and by
+  the Mercury Islands where the laser of 2013 has it. The water by the Aldermen is clearer than by the coast: how much, was found from
+  NASA's laser satellite, ICESat-2, which passes over them eight times a year.
+- **How good they are.** Beside Slipper Island 14 km² of LINZ's laser was hidden and the depths there worked out without it: from 5 to
+  20 m down, two in three came within 0.6 m of the laser and nine in ten within 1.1 m (NIWA's grid: 3.4 and 4.9 m); down to 25 m, nine in ten within 1.4 m. Between the laser and the island NASA's
+  laser has 113 readings on 5 days, none of them used: nine in ten within 0.8 m (one, 14 m off, is taken for a false one). By the Aldermen, on passes left out of the learning, two in
+  three come within 1.1 m and nine in ten within 2.3 m. On rough reef deeper than 14 m they are worse, by 3 m and more.
+- **Where they lie**: the satellite's picture lay 2 m too far east and 4.3 m too far north, going by the patterns of the sea floor in LINZ's
+  laser and aerial photos, and was moved by that.
+- **Finer than the satellite's 10 m dots: LINZ's aerial photos.** Five surveys, 2012 to 2026, 20 to 50 cm a dot, evened to 2 m. The red, which
+  sees only the surface, was taken off the blue and the green, and each survey was measured in its own contrast and weighed by how well it agrees with the
+  others: waves and glitter differ from one to the next, the bottom does not. How that goes with relief of 3 to 40 m across was learnt from
+  LINZ's laser. Learnt by the coast and tried at Slipper Island, where it hadn't been, it took off about a quarter of the satellite's error in reefs
+  12 to 40 m across down to 10 m deep (0.68 > 0.53 m from 4 to 7 m), a tenth down to 14 m, and nothing deeper. It fades out from 17 to 22 m. Relief of 3 to 12 m across it
+  has only in part: its likeness to the laser's is 0.5 down to 10 m, 0.3 to 14 m.
+- **Close under the shores**, where a satellite dot always holds some land, the aerial photos' own colours say how deep it is, learnt against the satellite's depths 14
+  to 250 m off the same shore. Tried against LINZ's laser on the rocky coast by Pauanui: two in three within 0.8 to 1.1 m, nine in ten within 1.4 to 1.8 m.
+- **What they can't see**: a rock narrower than a dot or two comes out too deep. Len's Reef, 9.3 m at its top, looks like 18 m. So
+  rocks near the surface were looked for in another way: foam and bare rock are bright in the near infrared, and water is black. What
+  is bright below a certain tide and dark above it dries at that tide; what is bright on some low-tide days only is a rock close
+  under the surface, whose height is a guess (kind 5). McGregor's Reef is one of those: in two of the aerial surveys its rock shows brown at the surface, and there is a second head 23 m south-west of it.
+- Four rocks of the dive map that the photos don't show, or hardly, are put in as one narrow peak each, as deep as it or the dive guides say
+  (kind 5): Jim's Pin 12 m, Stingray Rock 8 m, Nudibranch Reef 18 m, Ironsides 24 m.
+- **What was evened out**: only the photos' own grain, on flat ground.
+- Past 23 m or so the photos see nothing, and it is NIWA's estimate again (kind 6).
+
 ## Where it comes from, and the licenses
 
 | What | Source | License |
 |---|---|---|
 | Surveyed depths | Toitū Te Whenua Land Information New Zealand (LINZ): Bay of Plenty multibeam survey HS39, 2012, Coromandel multibeam survey HS71, 2020, and Bay of Plenty multibeam survey HS79, 2024-25, a depth every 2 m each; Auckland Explosives Dumping Ground multibeam survey, 2008, a depth every 5 m; Shipping Lane 1 multibeam surveys HS6 and HS15, 1999 to 2004, a depth every 20 m | CC BY 4.0 |
 | The sea between the surveys (kind 6), and the land where the 8 m model has no sheet here (Auckland, Great Barrier, Whakatāne) | NIWA: the Bay of Plenty 25 m bathymetry model (Lamarche, G., Guntz, M., Mackay, K., Pallentin, A., and Mackay, E., 2018. Bay of Plenty. NIWA Miscellaneous Chart Series 109) and the Hauraki Gulf 20 m grid (the file `Hauraki_topobathy_DEM`) | **Not CC BY**: see below |
+| The coast from Tairua to Whangamatā and west of Slipper Island (kind 2 there) | LINZ: Waikato - Tairua to Whangamatā Coastal LiDAR 2m DEM (2025-2026) | CC BY 4.0 |
+| Round Slipper Island and the Aldermen (kind 10 there) | Worked out from Copernicus Sentinel-2 photos, level 2A, as cloud-optimised files from Element 84's open data on AWS. Contains modified Copernicus Sentinel data 2017 to 2026 | The Copernicus licence: free to use and pass on, with that line |
+| The finer detail there, and the rocks standing out of the water | Waikato rural aerial photos: 0.5 m 2012-2013, 0.3 m 2016-2019 and 2021-2024 (Waikato Regional Aerial Photography Service), 0.3 m 2023-2024 (NIWA) and 0.2 m 2025-2026 (CoLAB; Slipper Island only), from LINZ's open data on AWS | CC BY 4.0 |
+| The islands there | Waikato LiDAR 1m DEM (2021) (Waikato Regional Council), from LINZ's open data on AWS | CC BY 4.0 |
+| … and checked against | NASA: ICESat-2's sea floor readings (ATL24), from OpenAltimetry | No restrictions |
 | Great Mercury's sea floor and shore (kind 2 there) | LINZ: Great Mercury Island Bathymetric LiDAR 2.5m Depth Model (2013) | CC BY 4.0 |
 | The islands' heights (the Mercury Islands, Cuvier, Slipper, Shoe, Castle, the Aldermen; White Island, Motiti, Motunau) and the strip of coast by Opoutere | LINZ: New Zealand LiDAR 1m DEM (its Waikato survey of 2021 and its Bay of Plenty survey of 2019 to 2022) | CC BY 4.0 |
 | Ships' sonar further out (kind 10), and the ocean grid between the ships (kind 11) | GMRT, the Global Multi-Resolution Topography synthesis, version 4.5.1 (Ryan, W. B. F., et al., 2009. Global Multi-Resolution Topography synthesis. Geochemistry, Geophysics, Geosystems 10, Q03014); GEBCO's grid is in it | CC BY 4.0 |
@@ -157,8 +209,12 @@ outlines of the islands and rocks by 18 places that are on both. Left out of the
 of where they are half the time, and 59 m at worst. Close round the islands only a name marks the spot on the dive map, so
 those are rougher. Four are put on LINZ's own rock (Pretty Point, The Sieve, Crucifix, The Seahorse), and two are second names
 of places LINZ has (Piglet is Little Hump, Mooring Bay is Severn Cove). No ship has surveyed any of these spots but Len's Reef:
-a depth that says "dive map" is that map's, and the squares' own depths under it are NIWA's estimate, which can be far from it
-(Rogers Reef: 18 m on the dive map, 3 m in the estimate).
+a depth that says "dive map" is that map's.
+
+On 31 December 2026 ten of them were moved to where photos show the rock itself. Eight show in LINZ's aerial photos, good to about 3 m: McGregor's
+Reef (40 m to the west), Dromedary (95 m to the west), Nell's Rock (44 m to the south), Cogs Rock (47 m), Sternleg Rock (35 m), Breaker Rocks (17 m), Mado Rock
+(4 m) and Camel (1 m). Two show only in the satellite's: Rogers Reef (45 m) and Stingray Rock (9 m). Jim's Pin, Nudibranch Reef, Ironsides and Gray's
+Pin don't show in either and are where the dive map has them.
 
 Round Motiti, names people use there are put on the 2012 survey's own tops that fit what is said of them. Tokoroa Shoal (4.2 m) is the round
 reef about 1 km across west of Motunau (Plate Island), and Motunau Patch, or Muatai (9.7 m), the one south of it: both from the Bay of Plenty
