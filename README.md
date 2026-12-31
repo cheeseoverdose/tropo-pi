@@ -123,8 +123,9 @@ the plain map's the page says nothing of the tide).
 LINZ's LiDAR as more squares of the map, down to 1 m: heights of the ground itself, without what stands on it. The tablet puts them into the map as it shows it,
 in the place of the map's own where both have one, and lays the aerial photos that are on the tablet over them. No photo is in here.
 
-- **Hamilton, from Te Rapa to Rototuna**: Hamilton City Council's survey of 22 to 29 November 2025, 124.2 km², a height every 1 m, good to about 0.2 m up and down
-  and 1 m sideways. 747 squares: levels 0 to 4, and those of levels 5 to 8 that it lies in, made over with it.
+- **Hamilton, from Ngāruawāhia to Tamahere and the airport**: all of Hamilton City Council's survey of 22 to 29 November 2025, 428.4 km², a height every 1 m, good to
+  about 0.2 m up and down and 1 m sideways. 2,365 squares: levels 0 to 4, and those of levels 5 to 8 that it lies in, made over with it. (Until noon on 1 January
+  2027 it was the 124 km² from Te Rapa to Rototuna.)
 
 | File | What it is |
 |---|---|
@@ -134,8 +135,8 @@ in the place of the map's own where both have one, and lays the aerial photos th
 
 Its cells are kind 253, ground, and 255, water. Heights are kept to 2 cm.
 
-Changed from the original: put on the map's own whole metres (moved by half a metre at the most, by a curve through six dots each way), lifted 1.1 m from NZVD2016
-to the map's chart datum, and evened for the coarser squares. Where the water is was found from LINZ's outlines of rivers and lakes (Topo50) and the heights themselves:
+Changed from the original: put on the map's own whole metres (LINZ's files are on NZTM2000, two degrees round from UTM 60 south here; each height is read off them by a
+cubic spline), lifted 1.1 m from NZVD2016 to the map's chart datum, and evened for the coarser squares. Where the water is was found from LINZ's outlines of rivers and lakes (Topo50) and the heights themselves:
 what is as low as the middle of the water, inside an outline or up to 40 m beside it. Beyond the edge, over 400 m, the map's rough land is bent to meet it. The program
 that does it is Tropo Tab's `tools/ground/make.py`.
 
