@@ -892,7 +892,7 @@ which is an hour and more out off Coromandel Harbour.
 
 The map is 323 MB, so it doesn't come with an update of the Pi: the Pi fetches
 it by itself the first time it has the internet after one (Ethernet at home),
-and keeps it. After that the page needs no internet. Until then it says how far
+and keeps it. Of a newer map it fetches only what is new. After that the page needs no internet. Until then it says how far
 the fetch has got, and **Get it now** starts it. `journalctl -u tropo-fetch`
 says what went wrong if it doesn't come.
 

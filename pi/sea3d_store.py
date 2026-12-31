@@ -3,8 +3,8 @@
 # White Island, and round it a plain map of the rest of the North Island, as squares of depths and heights (323 MB), with
 # its names, soundings, tracks and tides. It is too big to come with every update of the Pi, so it has a branch of its own
 # in this repository, and the Pi fetches it once, by itself, as soon as it has the internet (tropo-fetch.service, or the
-# page's Get it now), and again only when an update brings a newer map. It stays in /var/lib/tropo-pi/maps/3d, so the page
-# works in the field.
+# page's Get it now), and again only when an update brings a newer map: then what that map has in common with the one here
+# is taken from there, and only the rest is fetched. It stays in /var/lib/tropo-pi/maps/3d, so the page works in the field.
 #
 # maps/sea3d.json, which comes with the update, says which map this version of the Pi has: the commit it is in and every
 # file's length and SHA-256. Nothing is kept that isn't on that list to the byte. A map is a folder named after its
@@ -17,6 +17,7 @@
 
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -36,12 +37,14 @@ DATA = os.environ.get("TROPO_PI_DATA") or os.environ.get("TROPO_DATA") or "/var/
 ROOT = os.path.join(DATA, "maps", "3d")
 MANIFEST = os.environ.get("TROPO_SEA3D", os.path.join(HERE, "maps", "sea3d.json"))
 TARBALL = os.environ.get("TROPO_SEA3D_FROM", "https://codeload.github.com/%s/tar.gz/%s")
+ONE = os.environ.get("TROPO_SEA3D_ONE", "https://raw.githubusercontent.com/%s/%s/%s/%s")      # a file by itself
 NAME = re.compile(r"^(?:[a-z0-9_]{1,40}\.json|t/\d{1,2}_-?\d{1,3}_-?\d{1,3}\.png)$")     # (a square's: terrain.js)
 VERSION = re.compile(r"^[0-9a-f]{12}$")
 FILE_MAX = 16 << 20             # no file of a map is bigger than this (the spot depths, 6.3 MB of them, are the biggest)
 MAP_MAX = 400 << 20             # nor all of them together
 FILES_MAX = 4000
 KEEP_FREE = 300 << 20           # room left on the Pi's card for everything else
+FEW = 60                        # no more files than this, and no more than a quarter of the map, are fetched one by one
 TIMEOUT_S = 60
 
 
@@ -207,28 +210,91 @@ def _state(**kw):
     _write_json(path, st)
 
 
-def _download(want, folder, said):
-    """The map's files out of its commit's archive into a folder, each kept only if it is the one on the list. said(n):
-    n bytes of them are here"""
+def _size(files):
+    return sum(size for size, _ in files.values())
+
+
+def _right(data, what):
+    return len(data) == what[0] and hashlib.sha256(data).hexdigest() == what[1]
+
+
+def _put(folder, name, data):
+    path = os.path.join(folder, *name.split("/"))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+def _in_common(want):
+    """What the map here has as the wanted one has it: (that map's folder, {name: [length, SHA-256]})"""
+    m = current()
+    if m is None:
+        return None, {}
+    return os.path.join(ROOT, m["v"]), {n: what for n, what in m["files"].items() if want["files"].get(n) == what}
+
+
+def _linked(old, new):
+    """One file in two folders, which takes no room; False where the card or the system won't have that (Android)"""
+    try:
+        os.makedirs(os.path.dirname(new), exist_ok=True)
+        os.link(old, new)
+        return True
+    except OSError:
+        return False
+
+
+def _take(have, same, folder):
+    """Those files into the new map's folder, linked or else copied. -> the ones that have gone bad on the card since they
+    came, to be fetched again"""
+    bad = {}
+    for n, what in same.items():
+        old = os.path.join(have, *n.split("/"))
+        with open(old, "rb") as f:
+            data = f.read()
+        if not _right(data, what):
+            bad[n] = what
+        elif not _linked(old, os.path.join(folder, *n.split("/"))):
+            _put(folder, n, data)
+    return bad
+
+
+def _one_by_one(want, left, folder, said):
+    """The files that are left, each by itself: for a map that differs from the one here in a few of them. Those that come
+    are taken off left. Where GitHub doesn't give one so, the archive has it"""
+    total = _size(left)
+    for n in sorted(left):
+        url = ONE % (want["repo"], want["commit"], want["folder"], n)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "tropo-pi"}), timeout=TIMEOUT_S) as r:
+                data = r.read(left[n][0] + 1)
+        except (urllib.error.HTTPError, http.client.HTTPException):
+            return
+        if not _right(data, left[n]):
+            return
+        _put(folder, n, data)
+        del left[n]
+        said(total - _size(left))
+
+
+def _download(want, left, folder, said):
+    """The files that are left, out of the archive of the map's commit into a folder, each kept only if it is the one on
+    the list. said(n): n bytes of them are here"""
     url = TARBALL % (want["repo"], want["commit"])
     req = urllib.request.Request(url, headers={"User-Agent": "tropo-pi", "Accept": "application/octet-stream"})
-    left, done = dict(want["files"]), 0
+    done = 0
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r, tarfile.open(fileobj=r, mode="r|gz") as t:
             for m in t:
                 parts = m.name.split("/", 2)        # the archive's own folder, the map's, the file
                 if not m.isfile() or len(parts) != 3 or parts[1] != want["folder"] or parts[2] not in left:
                     continue
-                size, sha = left[parts[2]]
-                data = t.extractfile(m).read(size + 1) if m.size == size else b""
-                if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
+                what = left[parts[2]]
+                data = t.extractfile(m).read(what[0] + 1) if m.size == what[0] else b""
+                if not _right(data, what):
                     raise FetchError("%s came damaged: it will be tried again" % parts[2])
-                path = os.path.join(folder, *parts[2].split("/"))
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "wb") as f:
-                    f.write(data)
+                _put(folder, parts[2], data)
                 del left[parts[2]]
-                done += size
+                done += what[0]
                 said(done)
                 if not left:
                     return
@@ -256,31 +322,42 @@ def fetch(log=log_print):
             if _whole(want["v"]) is not None:       # (another one got here first)
                 return {"new": None, "error": None}
             started = True
-            _state(running=True, done=0, total=want["bytes"], error=None, checked=time.time())
+            have, same = _in_common(want)
+            left = {n: what for n, what in want["files"].items() if n not in same}
+            _state(running=True, done=0, total=_size(left), error=None, checked=time.time())
             if pi_update.read_only():
                 raise FetchError("The SD card is read-only: undo that first (the README says how), or the map is gone "
                                  "at the next restart")
             shutil.rmtree(part, ignore_errors=True)
-            room = shutil.disk_usage(ROOT).free - KEEP_FREE
-            if want["bytes"] > room:
-                raise FetchError("Not enough room on the Pi: the map needs %d MB, and there's %d MB to spare" %
-                                 (want["bytes"] / 1e6 + 1, max(0, room) / 1e6))
             os.makedirs(part)
-            log("Fetching the 3D sea floor: %d files, %.0f MB" % (len(want["files"]), want["bytes"] / 1e6))
+            needs, room = want["bytes"], shutil.disk_usage(ROOT).free - KEEP_FREE
+            if same and _linked(os.path.join(have, "map.json"), os.path.join(part, "try")):
+                os.remove(os.path.join(part, "try"))
+                needs = _size(left)
+            if needs > room:
+                raise FetchError("Not enough room on the Pi: the map needs %d MB, and there's %d MB to spare" %
+                                 (needs / 1e6 + 1, max(0, room) / 1e6))
+            left.update(_take(have, same, part))
+            total = _size(left)
+            _state(total=total)
+            log("Fetching the 3D sea floor: %d of its %d files, %.1f MB" % (len(left), len(want["files"]), total / 1e6))
             told = [0.0]
 
             def said(n):
                 if time.monotonic() - told[0] > 0.4:
                     told[0] = time.monotonic()
                     _state(done=n)
-            _download(want, part, said)
+            if len(left) <= FEW and total * 4 <= want["bytes"]:
+                _one_by_one(want, left, part, said)
+            if left:
+                _download(want, left, part, said)
             _write_json(os.path.join(part, "map.json"),
                         {k: want[k] for k in ("title", "place", "commit", "files") if k in want})
             os.sync()                               # all of it on the card before it counts as here
             final = os.path.join(ROOT, want["v"])
             shutil.rmtree(final, ignore_errors=True)
             os.replace(part, final)
-            _state(running=False, done=want["bytes"], error=None, checked=time.time())
+            _state(running=False, done=total, error=None, checked=time.time())
             log("The 3D sea floor is here:", want["v"])     # (the one before goes at the next look: a phone may be on it)
             return {"new": want["v"], "error": None}
     except FetchError as e:

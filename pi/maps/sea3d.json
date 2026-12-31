@@ -1,10 +1,10 @@
-{"title": "Coromandel to White Island", "place": "Mayor Island, White Island, the Aldermen, Great Mercury, Tauranga, Coromandel Harbour", "repo": "cheeseoverdose/tropo-pi", "commit": "97f9b3b36d6030cee21d4401c0b863c72d11e449", "folder": "coromandel-to-tauranga", "files": {
+{"title": "Coromandel to White Island", "place": "Mayor Island, White Island, the Aldermen, Great Mercury, Tauranga, Coromandel Harbour", "repo": "cheeseoverdose/tropo-pi", "commit": "8aa6421ecbe0fdddd57a4107051272ebea8f39cf", "folder": "coromandel-to-tauranga", "files": {
   "about.json": [4460, "0120a73b317ca26586d59c8946a17755bff8cabdc470aa68a06c30302d633b2e"],
-  "names.json": [39160, "8eeb35387abc13f24fe985dbfcdca73bb574f582bcff879166ba435e389bc6bf"],
+  "names.json": [38560, "fb3811a084e29c88dab97cb4ccc6c20f7637f7250eeca02ba17ecb7d856751cd"],
   "pinnacles.json": [20379, "ef9111fb763229035a0dbd9289c9001abc469ea1122681999d58df219260c5f9"],
   "reserve.json": [185, "b88ff57570dd3ab334fe8980f058b90a5781c985e70992b34a9048109d06285b"],
   "shore.json": [1664477, "4d86f356581a95b09f67c959b788044d38829a19f034f9f38fe48f79ac6b3baf"],
-  "sources.json": [10456, "e6f10a8f9ace2aceb5ee0ed639d875c477c40303ecb63f1fa090631366d08436"],
+  "sources.json": [10405, "7b32e1add0cc1dfc2b9b2e3f68488480adc52d4f2791d92e92f29965ab8318c6"],
   "spots.json": [6323128, "d12e6c5a61bea1f59b392ce43fd1690247283cd0c8d5a61f22d234e725b37112"],
   "t/0_231_275.png": [68358, "c2657b2fb372bb467e12e13585f5c2453257a53d56d898a09a9e95bd49f19017"],
   "t/0_231_276.png": [91397, "4a9dc121e7113e477895a3b6d5978e0f24c7eb7df5a90cca09034111ff537edc"],

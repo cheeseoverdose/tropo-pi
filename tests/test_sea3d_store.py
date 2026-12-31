@@ -47,14 +47,22 @@ def archive(files, commit, folder="an-island", extra=()):
 
 
 class GitHub:
-    """/owner/repo/commit -> an archive; slow: seconds it holds back the end of one"""
+    """/owner/repo/commit -> an archive; slow: seconds it holds back the end of one. /one/owner/repo/commit/folder/file -> that
+    file, unless alone is False (then it has to come out of the archive)"""
     def __init__(self):
-        self.has, self.asked, self.cut, self.slow = {}, [], None, 0
+        self.has, self.asked, self.cut, self.slow, self.files, self.alone = {}, [], None, 0, {}, True
         hub = self
 
         class Page(BaseHTTPRequestHandler):
             def do_GET(self):
                 hub.asked.append(self.path)
+                if self.path.startswith("/one/"):
+                    commit, folder, name = self.path.split("/", 6)[4:]
+                    data = hub.files.get(commit, {}).get(name) if hub.alone and folder == "an-island" else None
+                    self.send_response(404 if data is None else 200)
+                    self.end_headers()
+                    self.wfile.write(data or b"404: Not Found")
+                    return
                 data = hub.has.get(self.path.rsplit("/", 1)[-1])
                 if data is None:
                     self.send_error(404)
@@ -75,6 +83,7 @@ class GitHub:
         self.srv.daemon_threads = True
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.url = "http://127.0.0.1:%d/%%s/%%s" % self.srv.server_port
+        self.one = "http://127.0.0.1:%d/one/%%s/%%s/%%s/%%s" % self.srv.server_port
 
     def close(self):
         self.srv.shutdown()
@@ -88,7 +97,7 @@ class Case(unittest.TestCase):
         self.hub = GitHub()
         self.addCleanup(self.hub.close)
         self.root, self.list = os.path.join(self.tmp.name, "3d"), os.path.join(self.tmp.name, "sea3d.json")
-        for k, v in (("ROOT", self.root), ("MANIFEST", self.list), ("TARBALL", self.hub.url), ("KEEP_FREE", 0)):
+        for k, v in (("ROOT", self.root), ("MANIFEST", self.list), ("TARBALL", self.hub.url), ("ONE", self.hub.one), ("KEEP_FREE", 0)):
             p = mock.patch.object(store, k, v)
             p.start()
             self.addCleanup(p.stop)
@@ -106,7 +115,7 @@ class Case(unittest.TestCase):
         m = store.manifest(folder, commit, "someone/tropo-pi")
         with open(self.list, "w", encoding="utf-8") as f:
             json.dump(m, f)
-        self.hub.has[commit] = archive(files, commit)
+        self.hub.has[commit], self.hub.files[commit] = archive(files, commit), dict(files)
         return store.version(m["files"])
 
     def fetch(self):
@@ -212,11 +221,11 @@ class TestFetch(Case):
     def test_the_old_map_until_the_new_one_is_whole(self):
         old = self.map(FILES)
         self.fetch()
-        new = self.map(dict(FILES, **{"names.json": b'[["A rock"]]'}), "b" * 40)
+        new = self.map(dict(FILES, **{"t/2_-3_-1.png": b"\x89PNG a rock"}), "b" * 40)
         self.assertNotEqual(old, new)
         w = store.view()
         self.assertEqual((w["map"]["v"], w["newer"]), (old, True))
-        self.hub.cut = 9000
+        self.hub.cut, self.hub.alone = 9000, False
         self.refused("cut short", keeps=[old])
         self.assertEqual(store.current()["v"], old)
         self.hub.cut = None
@@ -226,8 +235,72 @@ class TestFetch(Case):
         self.fetch()
         self.assertEqual(self.here(), [new])
         # The same files in another commit are the same map: nothing to fetch
-        self.assertEqual(self.map(dict(FILES, **{"names.json": b'[["A rock"]]'}), "c" * 40), new)
+        self.assertEqual(self.map(dict(FILES, **{"t/2_-3_-1.png": b"\x89PNG a rock"}), "c" * 40), new)
         self.assertEqual(self.fetch(), {"new": None, "error": None})
+
+    def test_only_what_is_new_in_a_newer_map(self):
+        """What it has in common with the one here is taken from there"""
+        self.map(FILES)
+        self.fetch()
+        for k, (links, alone) in enumerate(((True, True), (False, True), (True, False), (False, False))):
+            old, commit = store.current()["v"], "%040x" % (k + 1)
+            files = dict(FILES, **{"names.json": b'[["Rock %d"]]' % k, "sources.json": b"[%d]" % k})
+            v = self.map(files, commit)
+            self.hub.asked, self.hub.alone = [], alone
+            with mock.patch("os.link", side_effect=os.link if links else PermissionError("not on Android")):
+                self.assertEqual(self.fetch(), {"new": v, "error": None})
+            one = "/one/someone/tropo-pi/%s/an-island/" % commit
+            self.assertEqual(self.hub.asked, [one + "names.json", one + "sources.json"] if alone else [one + "names.json", "/someone/tropo-pi/" + commit])
+            for n, data in files.items():
+                with open(store.file_path(v, n), "rb") as f:
+                    self.assertEqual(f.read(), data)
+            tile = store.file_path(v, "t/0_12_3.png")
+            self.assertEqual(os.path.samefile(tile, store.file_path(old, "t/0_12_3.png")), links)
+            f = store.view()["fetch"]
+            comes = len(files["names.json"]) + len(files["sources.json"])       # (what is said of how far it is, not all of the map)
+            self.assertEqual((f["done"], f["total"], f["error"]), (comes, comes, None))
+            self.fetch()                                # the one before goes, and nothing of this one with it
+            self.assertEqual(self.here(), [v])
+            self.assertEqual(os.path.getsize(tile), 70000)
+        self.assertTrue(any("2 of its 7 files" in s for s in self.said))
+
+    def test_what_went_bad_on_the_card_is_fetched_again(self):
+        old = self.map(FILES)
+        self.fetch()
+        with open(store.file_path(old, "t/2_-3_-1.png"), "r+b") as f:
+            f.write(b"x")
+        v = self.map(dict(FILES, **{"names.json": b'[["A rock"]]'}), "b" * 40)
+        self.assertEqual(self.fetch()["new"], v)
+        with open(store.file_path(v, "t/2_-3_-1.png"), "rb") as f:
+            self.assertEqual(f.read(), FILES["t/2_-3_-1.png"])
+
+    def test_a_damaged_file_by_itself_comes_out_of_the_archive(self):
+        self.map(FILES)
+        self.fetch()
+        v = self.map(dict(FILES, **{"names.json": b'[["A rock"]]'}), "b" * 40)
+        self.hub.files["b" * 40]["names.json"] = b'[["A rack"]]'
+        self.assertEqual(self.fetch()["new"], v)
+        self.assertEqual(self.hub.asked[-1], "/someone/tropo-pi/" + "b" * 40)
+        with open(store.file_path(v, "names.json"), "rb") as f:
+            self.assertEqual(f.read(), b'[["A rock"]]')
+
+    def test_room_for_a_newer_map(self):
+        """Where a file can be in two folders at once a newer map needs no more room than what is new in it"""
+        old = self.map(FILES)
+        self.fetch()
+        v = self.map(dict(FILES, **{"names.json": b'[["A rock"]]'}), "b" * 40)
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=1000)):
+            with mock.patch("os.link", side_effect=PermissionError("not on Android")):
+                self.refused("Not enough room", keeps=[old])
+            self.assertEqual(self.fetch()["new"], v)
+
+    def test_most_of_it_new(self):
+        """Then all that is new comes in one go"""
+        self.map(FILES)
+        self.fetch()
+        v = self.map(dict(FILES, **{"t/0_12_3.png": os.urandom(70000)}), "b" * 40)
+        self.assertEqual(self.fetch()["new"], v)
+        self.assertEqual(self.hub.asked[1:], ["/someone/tropo-pi/" + "b" * 40])
 
     def test_one_at_a_time(self):
         v = self.map(FILES)
