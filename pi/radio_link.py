@@ -633,6 +633,7 @@ class RadioLink(threading.Thread):
         self.features = kv.get("features", "").split(",")
         self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", ""),
                       "forgets": FORGET_FEATURE in self.features,   # it deletes a day of its track when asked
+                      "everyone": "MSG_ALL" in self.features,       # it sends an APRS message to everyone, and tells which came so
                       "radio": kv.get("radio"),                     # the radio inside, where it says ("SX1262, 865 MHz")
                       "lily": radio_lily.FEATURE_LINK in self.features}     # one of LilyGO's, that runs the link itself
         if self.radio["lily"] and not most:

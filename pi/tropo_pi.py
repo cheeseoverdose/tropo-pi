@@ -842,7 +842,8 @@ def summary_items(limit=5):
         db = pkt()
         for c in db.aprs_conversations():
             if c["unread"]:
-                items.append({"kind": "aprs", "who": c["station"], "t": c["last_t"], "ref": c["station"],
+                items.append({"kind": "aprs", "who": (c["last_from"] or "You") + ", to everyone" if c["everyone"] else c["station"],
+                              "t": c["last_t"], "ref": c["station"],
                               "text": "APRS · " + c["last_text"]})
         for m in db.memo_list(50):
             if m["dir"] == "in" and not m["read"] and m["file"]:

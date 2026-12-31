@@ -186,7 +186,7 @@ class FakeRadio:
             if op == radio_packet.OP_MSG_DEL:
                 del self.msgs[idx]
             else:
-                self.msgs[idx]["read"] = 1
+                self.msgs[idx]["read"] |= 1
             self.serial += 1
             return b""
         raise LinkError(STATUS[2])
@@ -425,6 +425,47 @@ class TestAprsMessages(Bench):
             s.aprs_queue("ZL2XYZ-9", "a {b}")
         with self.assertRaises(ValueError):
             s.aprs_queue("not a call", "hi")
+
+    def test_everyone(self):
+        """Those to everyone are a conversation of their own, whoever they are from; ours ask nobody for an answer"""
+        s = self.a.store
+        s.aprs_queue("qst", "Tea at four")          # (however it is said: ALL, QST and CQ are everyone)
+        self.assertTrue(self.until(lambda: self.msgs("ALL") == [("out", "Tea at four", "sent")], 10), self.msgs("ALL"))
+        self.assertEqual(s.aprs_thread("ALL")[0]["ack"], 0)
+        self.ra.add_msg(0, "ZL4KEA", "The gate is open", "")
+        self.ra.msgs[0]["read"] = 2                 # (as a LilyGO radio says it: not read yet, to everyone)
+        self.ra.add_msg(0, "ZL4KEA", "Only for you", "14")
+        self.run_for(5)
+        self.assertEqual([(m["dir"], m["station"], m["text"], m["read"]) for m in s.aprs_thread("ALL")], [("out", "ALL", "Tea at four", 1), ("in", "ZL4KEA", "The gate is open", 0)])
+        self.assertEqual([m["text"] for m in s.aprs_thread("ZL4KEA")], ["Only for you"])
+        c = {c["station"]: c for c in s.aprs_conversations()}
+        self.assertEqual(sorted(c), ["ALL", "ZL4KEA"])
+        self.assertEqual([c["ALL"][k] for k in ("everyone", "last_from", "last_dir", "count", "unread")], [True, "ZL4KEA", "in", 2, 1])
+        self.assertEqual([c["ZL4KEA"][k] for k in ("everyone", "last_from", "count", "unread")], [False, "ZL4KEA", 1, 1])
+        self.assertEqual([m["text"] for m in s.aprs_incoming()], ["Only for you"])      # (the camera answers nobody who asks everyone)
+        # Read here: on the radio too, and that alone
+        s.aprs_read("ALL")
+        self.assertTrue(self.until(lambda: [m["read"] & 1 for m in self.ra.msgs if m["text"] in ("The gate is open", "Only for you")] == [0, 1], 5), self.ra.msgs)
+        self.assertEqual(s.aprs_unread(), 1)
+        s.aprs_delete("ALL")
+        self.assertTrue(self.until(lambda: [m["text"] for m in self.ra.msgs] == ["Only for you"], 10), self.ra.msgs)
+        self.assertEqual([c["station"] for c in s.aprs_conversations()], ["ZL4KEA"])
+
+    def test_a_store_from_before(self):
+        """One that knew of no messages to everyone: it learns of them, and keeps what it has"""
+        import sqlite3
+        path = os.path.join(self.tmp.name, "old.db")
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE aprs (id INTEGER PRIMARY KEY, t REAL NOT NULL, dir TEXT NOT NULL, station TEXT NOT NULL, msgno TEXT, text TEXT NOT NULL, state TEXT NOT NULL, "
+                   "read INTEGER NOT NULL DEFAULT 0, ack INTEGER, pos INTEGER, error TEXT, radio TEXT, radio_ms INTEGER, radio_read INTEGER, handed_t REAL, want_read INTEGER DEFAULT 0, "
+                   "want_del INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0)")
+        db.execute("INSERT INTO aprs (t, dir, station, text, state) VALUES (1, 'in', 'ZL4KEA', 'Hello', 'received')")
+        db.commit()
+        db.close()
+        for _ in range(2):
+            s = packet_store.Store(path)
+            self.assertEqual([(c["station"], c["everyone"], c["count"]) for c in s.aprs_conversations()], [("ZL4KEA", False, 1)])
+            s.close()
 
     def test_heard_read_deleted(self):
         s = self.a.store

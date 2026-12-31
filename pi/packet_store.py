@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS mail (id INTEGER PRIMARY KEY, t REAL NOT NULL, frm TE
 CREATE TABLE IF NOT EXISTS aprs (id INTEGER PRIMARY KEY, t REAL NOT NULL, dir TEXT NOT NULL, station TEXT NOT NULL,
     msgno TEXT, text TEXT NOT NULL, state TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, ack INTEGER, pos INTEGER,
     error TEXT, radio TEXT, radio_ms INTEGER, radio_read INTEGER, handed_t REAL, want_read INTEGER DEFAULT 0,
-    want_del INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0);
+    want_del INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, grp TEXT);
 CREATE INDEX IF NOT EXISTS aprs_station ON aprs (station);
 CREATE TABLE IF NOT EXISTS memos (id INTEGER PRIMARY KEY, t REAL NOT NULL, dir TEXT NOT NULL, via TEXT NOT NULL,
     peer TEXT, dst TEXT, rec TEXT, mode TEXT, ms INTEGER, state TEXT NOT NULL, done INTEGER DEFAULT 0,
@@ -78,6 +78,11 @@ DEFAULTS = {
     "kiss_tcp": False,      # the radio as a KISS TNC for apps on the Wi-Fi (TCP port 8001)
 }
 BEACON_MINUTES = (0, 10, 20, 30, 60)
+# A message to everyone goes to this in a callsign's place; the APRS specification has every station read those to the others too.
+# Such messages are a conversation of their own (grp), whoever they are from. Nobody acknowledges them
+EVERYONE = "ALL"
+TO_EVERYONE = (EVERYONE, "QST", "CQ")
+CONV = "COALESCE(grp, station)"
 MSG_STATES = ("queued", "handed", "sending", "delivered", "sent", "failed", "rejected", "unknown")
 
 
@@ -139,6 +144,11 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(SCHEMA)
+        if "grp" not in [r["name"] for r in self.db.execute("PRAGMA table_info(aprs)")]:       # (from before messages to everyone)
+            try:
+                self.db.execute("ALTER TABLE aprs ADD COLUMN grp TEXT")
+            except sqlite3.OperationalError:
+                pass            # the other of the two programs that open it was first
         self.db.commit()
         self._writes = 0
         self._off_at_boot()
@@ -481,11 +491,14 @@ class Store:
 
     # --- APRS messages: the radio's list, and ours waiting for it ---
     def aprs_queue(self, to, text, ack=True, pos=False):
-        """One of ours for the radio to send: checked here, taken by the bridge when the radio is free"""
+        """One of ours for the radio to send: checked here, taken by the bridge when the radio is free. to: a callsign, or EVERYONE"""
         to = norm_call(to)
         text = aprs_text_ok(text, pos)
-        cur = self.db.execute("INSERT INTO aprs (t, dir, station, text, state, read, ack, pos) "
-                              "VALUES (?, 'out', ?, ?, 'queued', 1, ?, ?)", (time.time(), to, text, int(ack), int(pos)))
+        grp = EVERYONE if to in TO_EVERYONE else None
+        if grp:
+            to, ack = grp, False
+        cur = self.db.execute("INSERT INTO aprs (t, dir, station, text, state, read, ack, pos, grp) "
+                              "VALUES (?, 'out', ?, ?, 'queued', 1, ?, ?, ?)", (time.time(), to, text, int(ack), int(pos), grp))
         self._bump("aprs")
         self.db.commit()
         return cur.lastrowid
@@ -547,10 +560,11 @@ class Store:
                     continue
             if row is None:
                 cur = self.db.execute(
-                    "INSERT INTO aprs (t, dir, station, msgno, text, state, read, ack, pos, radio, radio_ms, radio_read)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                    "INSERT INTO aprs (t, dir, station, msgno, text, state, read, ack, pos, radio, radio_ms, radio_read, grp)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
                     (now - e["age"], d, station, e["msgno"], e["text"], state, 1 if out or e["read"] else 0,
-                     1 if e["msgno"] else 0, radio, e["ms"], e["read"]))
+                     1 if e["msgno"] else 0, radio, e["ms"], e["read"],
+                     EVERYONE if e.get("all") or out and station in TO_EVERYONE else None))
                 seen.add(cur.lastrowid)
                 changed = True
                 continue
@@ -596,26 +610,28 @@ class Store:
         self.db.commit()
 
     def aprs_conversations(self):
+        """One for each station, and one for those to everyone (everyone: true), whose last has who it is from (last_from)"""
         rows = self.db.execute(
-            "SELECT station, COUNT(*) AS n, SUM(CASE WHEN dir = 'in' AND read = 0 THEN 1 ELSE 0 END) AS unread, "
-            "MAX(t) AS last_t FROM aprs WHERE hidden = 0 GROUP BY station ORDER BY last_t DESC").fetchall()
+            "SELECT " + CONV + " AS conv, COUNT(*) AS n, SUM(CASE WHEN dir = 'in' AND read = 0 THEN 1 ELSE 0 END) AS unread, "
+            "MAX(t) AS last_t, MAX(grp) AS grp FROM aprs WHERE hidden = 0 GROUP BY conv ORDER BY last_t DESC").fetchall()
         out = []
         for r in rows:
-            last = self.db.execute("SELECT dir, text, state FROM aprs WHERE station = ? AND hidden = 0 "
-                                   "ORDER BY t DESC, id DESC LIMIT 1", (r["station"],)).fetchone()
-            out.append({"station": r["station"], "count": r["n"], "unread": r["unread"], "last_t": r["last_t"],
-                        "last_dir": last["dir"], "last_text": last["text"], "last_state": last["state"]})
+            last = self.db.execute("SELECT dir, text, state, station FROM aprs WHERE " + CONV + " = ? AND hidden = 0 "
+                                   "ORDER BY t DESC, id DESC LIMIT 1", (r["conv"],)).fetchone()
+            out.append({"station": r["conv"], "count": r["n"], "unread": r["unread"], "last_t": r["last_t"],
+                        "last_dir": last["dir"], "last_text": last["text"], "last_state": last["state"],
+                        "everyone": bool(r["grp"]), "last_from": last["station"] if last["dir"] == "in" else None})
         return out
 
     def aprs_thread(self, station):
         return [dict(r) for r in self.db.execute(
             "SELECT id, t, dir, station, msgno, text, state, read, ack, pos, error FROM aprs "
-            "WHERE station = ? AND hidden = 0 ORDER BY t, id", (station.upper(),))]
+            "WHERE " + CONV + " = ? AND hidden = 0 ORDER BY t, id", (station.upper(),))]
 
     def aprs_read(self, station):
         """A conversation seen on the phone: its messages marked read, on the radio too"""
         n = self.db.execute("UPDATE aprs SET read = 1, want_read = CASE WHEN radio_ms IS NOT NULL AND "
-                            "COALESCE(radio_read, 0) = 0 THEN 1 ELSE 0 END WHERE station = ? AND dir = 'in' AND "
+                            "COALESCE(radio_read, 0) = 0 THEN 1 ELSE 0 END WHERE " + CONV + " = ? AND dir = 'in' AND "
                             "read = 0", (station.upper(),)).rowcount
         if n:
             self._bump("aprs")
@@ -624,17 +640,17 @@ class Store:
 
     def aprs_delete(self, station=None, mid=None):
         """A conversation or one message deleted on the phone: from the radio's list too, where it still is"""
-        where, args = ("station = ?", (station.upper(),)) if mid is None else ("id = ?", (mid,))
+        where, args = (CONV + " = ?", (station.upper(),)) if mid is None else ("id = ?", (mid,))
         self.db.execute("UPDATE aprs SET hidden = 1, want_del = 1 WHERE %s AND radio_ms IS NOT NULL" % where, args)
         self.db.execute("DELETE FROM aprs WHERE %s AND radio_ms IS NULL AND state != 'handed'" % where, args)
         self._bump("aprs")
         self.db.commit()
 
     def aprs_incoming(self, after=0):
-        """The messages that came in after the one numbered `after`, the oldest first: the camera's page looks
-        through them for a photo asked for (camera.py)"""
+        """The messages to this station that came in after the one numbered `after`, the oldest first: the camera's page
+        looks through them for a photo asked for (camera.py)"""
         return [dict(r) for r in self.db.execute(
-            "SELECT id, t, station, text FROM aprs WHERE dir = 'in' AND id > ? ORDER BY id", (int(after),))]
+            "SELECT id, t, station, text FROM aprs WHERE dir = 'in' AND grp IS NULL AND id > ? ORDER BY id", (int(after),))]
 
     def aprs_incoming_last(self):
         """The number of the newest message that came in, 0 when there is none"""

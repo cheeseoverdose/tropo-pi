@@ -71,18 +71,18 @@ def decode_read(d):
 
 
 def decode_msgs(d):
-    """The radio's messages list, newest first: index (its place, for MSG_READ and MSG_DEL), state, read, ms (the
-    radio's clock: with the index, which entry), age (s), station, msgno, text"""
+    """The radio's messages list, newest first: index (its place, for MSG_READ and MSG_DEL), state, read, all (it is to
+    everyone), ms (the radio's clock: with the index, which entry), age (s), station, msgno, text"""
     out, at = [], 1
     for i in range(d[0]):
-        state, read, ms, age = struct.unpack_from("<BBII", d, at)
+        state, marks, ms, age = struct.unpack_from("<BBII", d, at)
         at += 10
         fields = []
         for _ in range(3):
             n = d[at]
             fields.append(d[at + 1:at + 1 + n].decode("latin-1"))
             at += 1 + n
-        out.append({"index": i, "state": state, "state_name": MSG_STATE.get(state, "unknown"), "read": read, "ms": ms,
+        out.append({"index": i, "state": state, "state_name": MSG_STATE.get(state, "unknown"), "read": marks & 1, "all": bool(marks & 2), "ms": ms,
                     "age": age, "station": fields[0], "msgno": fields[1], "text": fields[2]})
     return out
 
@@ -614,7 +614,9 @@ class Driver:
         try:
             self._req(struct.pack("<BBH", OP_MSG_SEND, opts, len(line)))
         except self.link_error as ex:
-            why = {"refused": "The radio couldn't send it. It needs your callsign, and its radio turned on" if self.listen else
+            why = {"refused": "The radio couldn't send it. It needs its newest firmware to send to everyone, your callsign, and its radio turned on"
+                   if self.listen and nxt["grp"] else
+                   "The radio couldn't send it. It needs your callsign, and its radio turned on" if self.listen else
                    "The radio couldn't send it: it needs its callsign and APRS frequency (Tools > APRS)" +
                    (", and a GPS position to add" if nxt["pos"] else ""),
                    "bad argument": "The radio didn't take it"}.get(str(ex))

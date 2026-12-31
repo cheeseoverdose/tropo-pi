@@ -186,6 +186,17 @@ class Two(unittest.TestCase):
         a.pkt.aprs_read("ZL2XYZ-9")
         self.ok(wait(lambda: not a.pkt.aprs_radio_jobs(a.st["gps"]["radio"]["id"])))
         self.assertEqual(len(a.pkt.aprs_thread("ZL2XYZ-9")), 2)      # each once
+        # one to everyone: three times on the air, and nobody acknowledges it; at the other end once, from the one who sent it
+        self.assertTrue(a.st["gps"]["radio"]["everyone"])
+        a.pkt.aprs_queue("ALL", "Hut is full")
+        self.ok(wait(lambda: b.pkt.aprs_thread("ALL"), 30), a.pkt.aprs_thread("ALL"))
+        self.ok(wait(lambda: a.pkt.aprs_thread("ALL")[0]["state"] == "sent", 40), a.pkt.aprs_thread("ALL"))
+        self.assertEqual([(m["dir"], m["station"], m["text"], m["read"]) for m in b.pkt.aprs_thread("ALL")], [("in", "ZL0TST-7", "Hut is full", 0)])
+        b.pkt.aprs_read("ALL")
+        self.ok(wait(lambda: not b.pkt.aprs_radio_jobs(b.st["gps"]["radio"]["id"])))
+        b.pkt.aprs_queue("ALL", "Room at the next one")
+        self.ok(wait(lambda: [m for m in a.pkt.aprs_thread("ALL") if m["dir"] == "in"], 30), b.pkt.aprs_thread("ALL"))
+        self.assertEqual(sorted((m["dir"], m["station"]) for m in a.pkt.aprs_thread("ALL")), [("in", "ZL2XYZ-9"), ("out", "ALL")])       # (the radios' clocks run faster than ours)
 
     def test_5_link(self):
         a, b = self.a, self.b
@@ -277,7 +288,7 @@ class TwoDecks(Two):
     def its_own(self, b):
         self.assertEqual((b["settings"]["board"], b["settings"]["app"]), ("LilyGO T-Deck", "Tropo Deck"))
         self.assertEqual(b["settings"]["freq_ranges"], [[864.25, 867.75], [915.25, 927.75]])
-        self.assertEqual(b["state"]["own"], [["Its map", "None on its card"]])
+        self.assertEqual(b["state"]["own"], [["Its map", "No maps on the card: it needs a maps folder"]])
 
     def test_3a_its_own_settings(self):
         self.change({"night": True, "brightness": 5, "kb_light": True, "volume": 11, "beep": False}, ["volume"])

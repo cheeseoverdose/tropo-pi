@@ -607,6 +607,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div id="m-aprs" class="msplit">
     <div class="card" id="k-convs">
       <button class="primary wide" id="k-new">New message</button>
+      <button class="wide w-lily" id="k-all" style="margin-top:8px">Send to everyone</button>
       <a href="#" class="ap-link" id="k-tomap" data-go="s-aprs">Stations heard, on the map ›</a>
       <div class="list" id="k-clist"></div>
       <p class="note" id="k-cnone">Text messages with other APRS stations, through the radio's APRS<span class="w-dm32"> (its frequency and callsign in Tools &gt; APRS)</span><span class="w-lily">, which goes over its link</span>. They <span class="w-dm32">work with packet off too, and </span>stay here<span class="w-dm32">: the radio keeps the last 8</span>.</p>
@@ -615,12 +616,13 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="card" id="k-thread" hidden>
       <div class="row" style="align-items:center;margin-bottom:10px"><button id="k-back" style="flex:none">‹ All</button>
         <h2 id="k-tt" style="margin:0;text-align:right;text-transform:none;letter-spacing:0;font-size:18px;color:var(--fg)"></h2></div>
+      <p class="note" id="k-allnote" style="margin-top:0" hidden>Every Tropo radio in range on this link gets it. Nobody's radio answers one of these, so yours sends it three times, and it shows once.</p>
       <label class="field" id="k-tofield" hidden><span>To: a callsign with its SSID, like ZL1ABC-7</span><input id="k-to" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ZL1ABC-7"></label>
       <div class="bubbles" id="k-bubs"></div>
       <div class="inline"><input id="k-text" type="text" maxlength="67" placeholder="Message" autocomplete="off"><button class="primary" id="k-send">Send</button></div>
       <p class="note dm32note"><span class="w-dm32">Yours wait here until the DM-32UV is on the programming cable, then go.</span><span class="w-lily">Yours wait here until the radio is on the cable, then go.</span></p>
       <p class="note" id="k-count" style="text-align:right;margin-top:4px"></p>
-      <div class="check"><span>Ask for delivery</span><input id="k-ack" type="checkbox" checked></div>
+      <div class="check" id="k-ackrow"><span>Ask for delivery</span><input id="k-ack" type="checkbox" checked></div>
       <div class="check"><span>Add my GPS position</span><input id="k-pos" type="checkbox"></div>
       <button class="danger wide" id="k-delconv" style="margin-top:8px">Delete this conversation</button>
     </div>
@@ -1347,10 +1349,12 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
     <div class="bubbles" id="t-list"></div>
     <p class="note" id="t-none" style="margin:0 0 12px">Nothing yet. What you send goes a burst at a time: the other radio acknowledges the blocks it got, and the ones it didn't go again.</p>
     <p class="note" id="t-coming" hidden></p>
-    <label class="field"><span>To (a callsign, or QST for everyone)</span><input id="t-to" type="text" maxlength="9" placeholder="ZL1ABC-7" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <div class="seg two" id="t-who"><button data-w="one" class="on">To one callsign</button><button data-w="all">To everyone</button></div>
+    <label class="field" id="t-tofield"><span>To</span><input id="t-to" type="text" maxlength="9" placeholder="ZL1ABC-7" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <p class="note" id="t-allnote" style="margin:0 0 12px" hidden>Every radio in range on the link gets it, and none of them answers. Photos and files go to one callsign only.</p>
     <div class="inline"><input id="t-text" type="text" placeholder="Message" autocomplete="off"><button class="primary" id="t-send" data-dm32>Send</button></div>
     <p class="note" id="t-count" style="text-align:right;margin-top:4px" hidden></p>
-    <div class="btns">
+    <div class="btns" id="t-files">
       <label class="btn" data-dm32>Send a photo<input id="t-photo" type="file" accept="image/*" hidden></label>
       <label class="btn" data-dm32>Send a file<input id="t-file" type="file" hidden></label>
     </div>
@@ -3123,19 +3127,25 @@ $("k-onoff").onclick = async () => { try { await api("/api/packet/settings", { b
 // Messages
 const STATE_TEXT = { queued: "waiting for the radio", handed: "with the radio", sending: "sending…", delivered: "delivered ✓", sent: "sent",
   failed: "not delivered", rejected: "refused by the station", unknown: "no news from the radio" };
+const K_ALL = "ALL";                    // the conversation with everyone (packet_store.py, EVERYONE)
 async function loadConvs() {
   const c = (await api("/api/packet/aprs")).conversations, box = $("k-clist"); box.textContent = "";
   for (const x of c) { const b = document.createElement("button"); if (x.unread) b.className = "unread";
     b.innerHTML = "<span><b></b><small></small></span><span class='note' style='margin:0;flex:none'></span>";
-    b.querySelector("b").textContent = x.station;
-    b.querySelector("small").textContent = (x.last_dir === "out" ? "You: " : "") + x.last_text;
+    b.querySelector("b").textContent = x.everyone ? "Everyone" : x.station;
+    b.querySelector("small").textContent = (x.last_dir === "out" ? "You: " : x.everyone ? x.last_from + ": " : "") + x.last_text;
     b.lastChild.textContent = when(x.last_t); b.onclick = () => openConv(x.station); box.appendChild(b); }
   $("k-cnone").hidden = c.length > 0;
   if (pkConv) await loadThread();
 }
 async function openConv(station) {
   pkConv = station; pkNew = false; $("k-convs").hidden = true; $("k-thread").hidden = false; $("k-tofield").hidden = true; hid($("k-pick"), true);
-  $("k-tt").textContent = station; $("k-delconv").hidden = false; countPk(); await loadThread();
+  $("k-tt").textContent = station === K_ALL ? "To everyone" : station; $("k-delconv").hidden = false; kAll(station === K_ALL); countPk(); await loadThread();
+}
+// Writing to everyone, or to one station: the button that sends it says which
+function kAll(on) {
+  hid($("k-allnote"), !on); hid($("k-ackrow"), on);
+  txt($("k-send"), on ? "Send to everyone" : "Send"); $("k-text").placeholder = on ? "Message to everyone" : "Message";
 }
 async function loadThread() {
   const conv = pkConv; if (!conv) return;
@@ -3144,7 +3154,9 @@ async function loadThread() {
   box.textContent = ""; let unread = false;
   for (const m of j.messages) {
     const d = document.createElement("div"), sm = document.createElement("small"); d.className = "bub " + m.dir; d.textContent = m.text;
-    sm.textContent = when(m.t) + (m.dir === "out" ? ", " + (STATE_TEXT[m.state] || m.state) + (m.error ? ": " + m.error : "") : "");
+    const all = conv === K_ALL;
+    sm.textContent = (all && m.dir === "in" ? m.station + " · " : "") + when(m.t) +
+      (m.dir === "out" ? ", " + (all && m.state === "sending" ? "sending it three times…" : all && m.state === "sent" ? "sent to everyone" : STATE_TEXT[m.state] || m.state) + (m.error ? ": " + m.error : "") : "");
     if (m.dir === "out" && ["failed", "rejected", "unknown"].includes(m.state)) { const a = document.createElement("a"); a.href = "#";
       a.textContent = "Send again"; a.onclick = e => { e.preventDefault(); again(m.id); }; sm.appendChild(a); }
     d.appendChild(sm); box.appendChild(d);
@@ -3165,10 +3177,15 @@ $("k-send").onclick = async () => {
 $("k-text").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("k-send").click(); } };
 $("k-new").onclick = () => { pkConv = null; pkNew = true; $("k-convs").hidden = true; $("k-thread").hidden = false; $("k-tofield").hidden = false;
   hid($("k-pick"), true);
-  $("k-tt").textContent = "New message"; $("k-bubs").textContent = ""; $("k-delconv").hidden = true; $("k-to").value = ""; countPk(); $("k-to").focus(); };
+  $("k-tt").textContent = "New message"; $("k-bubs").textContent = ""; $("k-delconv").hidden = true; $("k-to").value = ""; kAll(false); countPk(); $("k-to").focus(); };
+$("k-all").onclick = () => {
+  const r = ((S && S.bridge && S.bridge.gps) || {}).radio;
+  if (r && r.lily && !r.everyone) { toast("This radio needs its newest firmware first: the one on it can't send to everyone yet"); return; }
+  openConv(K_ALL).then(() => $("k-text").focus()).catch(e => toast(e.message));
+};
 $("k-back").onclick = () => { pkConv = null; pkNew = false; $("k-thread").hidden = true; $("k-convs").hidden = false; hid($("k-pick"), false);
   loadConvs().catch(() => {}); };
-$("k-delconv").onclick = async () => { if (!pkConv || !await ask("Delete the conversation with " + pkConv + "? It goes from the radio's list too.", "Delete", true)) return;
+$("k-delconv").onclick = async () => { if (!pkConv || !await ask((pkConv === K_ALL ? "Delete the messages to everyone? They go" : "Delete the conversation with " + pkConv + "? It goes") + " from the radio's list too.", "Delete", true)) return;
   try { await api("/api/packet/aprs/" + encodeURIComponent(pkConv), { method: "DELETE" }); $("k-back").click(); } catch (e) { toast(e.message); } };
 // Terminal
 $("k-connect").onclick = async () => { try { await api("/api/packet/connect", { body: { call: $("k-call").value, via: $("k-via").value } }); setTimeout(pkPoll, 200); }
@@ -3486,7 +3503,8 @@ function drawTk(j) {
   drawTkChan(j);
   txt($("t-onoff"), s.on ? "Turn off" : "Turn on"); $("t-onoff").classList.toggle("primary", !s.on);
   $("t-keep").checked = !!s.keep;
-  if (document.activeElement !== $("t-to") && !$("t-to").value) $("t-to").value = s.to || "";
+  if (document.activeElement !== $("t-to") && !$("t-to").value && s.to !== T_ALL) $("t-to").value = s.to || "";
+  if (!tkMine) tkWho(s.to === T_ALL);
   const L = j.limits;
   for (const z of ["small", "medium", "large"]) txt($("t-z-" + z), "about " + dur2(L.photo[z].air_s));
   txt($("t-lim"), "A photo is shrunk to the size picked. " + (lily && !(st && st.radio) ? "" : "Any other file can be " + Math.round(L.file / 1024) + " KB at most " +
@@ -3592,12 +3610,33 @@ function tkLook() { tkRev = null; tkSoon = Date.now() + 4000; return tkPoll(); }
 async function tkDo(path, opts, after) { tkErr(""); try { await api(path, opts); if (after) after(); await tkLook(); } catch (e) { tkErr(e.message); toast(e.message); } }
 const tkAgain = id => tkDo("/api/tlink/msg/" + id + "/again", { body: {} });
 const tkDelete = id => tkDo("/api/tlink/msg/" + id, { method: "DELETE" });
-// The station the page sends to: kept on the Pi once it is one the link can carry
-async function tkTo() {
-  const el = $("t-to"); el.value = el.value.trim().toUpperCase();
-  try { const j = await api("/api/tlink/settings", { body: { to: el.value } }); if (TK) TK.settings = j.settings; el.value = j.settings.to; tkErr(""); return true; }
-  catch (e) { tkErr(e.message); return false; }
+// To everyone, or to one station: which of them is on, and what the button that sends says. tkMine: picked here, so what
+// the Pi has kept doesn't change it back
+const T_ALL = "QST";
+let tkAll = false, tkMine = false;
+function tkWho(all) {
+  tkAll = all;
+  for (const b of $("t-who").children) { const on = (b.dataset.w === "all") === all; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+  hid($("t-tofield"), all); hid($("t-allnote"), !all); hid($("t-files"), all); hid($("t-size"), all);
+  txt($("t-send"), all ? "Send to everyone" : "Send"); $("t-text").placeholder = all ? "Message to everyone" : "Message";
 }
+// Whom the page sends to: kept on the Pi once it is one the link can carry
+async function tkKeep(to) {
+  try { const j = await api("/api/tlink/settings", { body: { to } }); if (TK) TK.settings = j.settings; tkErr(""); return j.settings.to; }
+  catch (e) { tkErr(e.message); return null; }
+}
+async function tkTo() {
+  const el = $("t-to"), v = el.value.trim().toUpperCase(), all = v === T_ALL || v === "ALL";
+  tkMine = true; tkWho(all); el.value = all ? "" : v;
+  const to = await tkKeep(all ? T_ALL : v); if (to && !all) el.value = to;
+  return !!to;
+}
+for (const b of $("t-who").children) b.onclick = () => {
+  const all = b.dataset.w === "all", v = $("t-to").value.trim(); if (all === tkAll) return;
+  tkMine = true; tkWho(all); tkErr("");
+  if (all || v) tkKeep(all ? T_ALL : v.toUpperCase());
+  $(all || v ? "t-text" : "t-to").focus();
+};
 $("t-to").addEventListener("change", tkTo);
 $("t-onoff").onclick = () => tkDo("/api/tlink/settings", { body: { on: !(TK && TK.settings.on) } });
 $("t-keep").onchange = async () => {
@@ -3606,7 +3645,7 @@ $("t-keep").onchange = async () => {
 function tkCount() { const n = new TextEncoder().encode($("t-text").value).length, max = TK ? TK.limits.text : 600;
   hid($("t-count"), n < max - 100); txt($("t-count"), n + " / " + max); cls($("t-count"), "note" + (n > max ? " bad" : "")); }
 $("t-text").oninput = tkCount;
-$("t-send").onclick = () => tkDo("/api/tlink/send", { body: { text: $("t-text").value, to: $("t-to").value } }, () => { $("t-text").value = ""; tkCount(); });
+$("t-send").onclick = () => tkDo("/api/tlink/send", { body: { text: $("t-text").value, to: tkAll ? T_ALL : $("t-to").value } }, () => { $("t-text").value = ""; tkCount(); });
 $("t-text").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("t-send").click(); } };
 $("t-clear").onclick = async e => { e.preventDefault();
   if (await ask("Clear the messages and files here? What is going now stays.", "Clear", true)) tkDo("/api/tlink/msgs", { method: "DELETE" }); };

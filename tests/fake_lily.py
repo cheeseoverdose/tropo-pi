@@ -205,7 +205,7 @@ class FakeLily(Board):
 
     def __init__(self, board="T-BEAM-SUPREME", radio="SX1262, 865 MHz", call="ZL0TST-7", points=40, uid=b"TBSUPR\xa1\xb2\xc3\xd4\xe5\x01"):
         super().__init__()
-        self.version = ("proto=1\nview=6\ngit=fake\nboard=%s\nradio=%s\nfeatures=NAV,NAV_FORGET,PACKET,LINK_MSG,BOARD\n"
+        self.version = ("proto=1\nview=6\ngit=fake\nboard=%s\nradio=%s\nfeatures=NAV,NAV_FORGET,PACKET,LINK_MSG,BOARD,MSG_ALL\n"
                         "req_max=1024\nreply_max=1024\n" % (board, radio)).encode()
         self.call, self.points, self.uid, self.hz, self.t0 = call, points, uid, 865000000, time.time()
         self.packet = test_radio_packet.FakeRadio(type("Clock", (), {"t": property(lambda s: time.time())})(), call)

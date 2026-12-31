@@ -1022,6 +1022,14 @@ and reading them here marks them read on the radio too. The radio keeps its
 last 8; the Pi keeps them all. Deleting a conversation here deletes it from
 the radio's list too.
 
+**Send to everyone** is there while the radio on the cable is one of LilyGO's
+(a T-Beam, a T-Deck or a T-Display P4). What you write goes to every one of
+those in range, not to one callsign: to `ALL`, three times within a minute, as
+nobody's radio answers a message like that. It shows once, under **Everyone**,
+with who it is from. Those that others send to `QST` or `CQ`, and APRS
+bulletins, are under Everyone as well. The DM-32UV's firmware doesn't have
+this yet: it shows only what is for its own callsign.
+
 **Packet on** (the button at the top, the switch on the Summary, or Listen on
 the APRS page; off each time the Pi starts) makes the radio hand every frame it
 hears on its channel to the Pi and send the Pi's: on the APRS frequency and on
@@ -1508,8 +1516,9 @@ fastest speed it has and when. Tap one to send to it.
 
 ### Messages, photos and files
 
-Type the callsign it is for (with its SSID when it has one, like ZL1ABC-7),
-or **QST** for everyone, a message (600 bytes at most) and **Send**. **Send a
+Pick **To one callsign** and type it (with its SSID when it has one, like
+ZL1ABC-7), or **To everyone**; then a message (600 bytes at most) and **Send**,
+which says **Send to everyone** when that is who gets it. **Send a
 photo** has the Pi shrink it to WebP first, to the size picked: **Small**
 (2.4 KB, about half a minute on the air), **Medium** (5 KB, about a minute)
 or **Large** (10 KB, about two minutes). **Send a file** takes any
