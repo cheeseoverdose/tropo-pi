@@ -62,8 +62,7 @@ of it; round them the land is a rough shape, and the sea between them is an esti
   survey at its edge. Where the surveys of 2012, 2020 and 2024 went, the Bay of Plenty grid had been within 1.8 m of them
   half the time and within 6.5 m nine times in ten; at worst 59 m out: it misses rocks and pinnacles between soundings.
   Between Slipper Island, the Aldermen and the coast it is moved to meet the laser of 2025 and the photos' depths as well, and
-  shoals it had where the photos show no bottom have been taken out. The plainest of those (9 of them, less than 10 m down in the old estimate, 150 m or
-  more from a shore, with no bottom and no white water in the photos) are still marked, as "Shoal?".
+  shoals it had where the photos show no bottom have been taken out.
   Close in round White Island it ran land and sea together, up to 200 m out; there it slopes from the shore to where the grid
   is 10 m deep.
 - **Further out, where neither grid reaches** (north-east of the Mercury Islands, east of Great Barrier): what research ships'
