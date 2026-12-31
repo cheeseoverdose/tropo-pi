@@ -1,0 +1,292 @@
+{
+ "areas": [
+  {
+   "name": "Hamilton",
+   "second": "Te Rapa to Rototuna",
+   "place": [
+    345900,
+    5821600,
+    7600,
+    0.35,
+    0.95,
+    32
+   ],
+   "says": "Laser from a plane, November 2025: good to about 0.2 m",
+   "source": [
+    "Hamilton, from Te Rapa to Rototuna: the ground by laser from a plane, November 2025.",
+    "Hamilton City Council's survey, a height every 1 m, 124 km²: the bare ground, without its houses and trees, good to about 0.2 m. Heights count from the sea's mean level (NZVD2016)."
+   ],
+   "credit": "Sourced from the LINZ Data Service and licensed by Hamilton City Council for reuse under CC BY 4.0",
+   "names": [
+    [
+     "Hamilton",
+     "Kirikiriroa",
+     348487,
+     5816323,
+     "t",
+     0,
+     600000
+    ],
+    [
+     "Chartwell",
+     "",
+     348635,
+     5819945,
+     "t",
+     1
+    ],
+    [
+     "Fairfield",
+     "",
+     348639,
+     5818431,
+     "t",
+     1
+    ],
+    [
+     "Flagstaff",
+     "",
+     345799,
+     5822661,
+     "t",
+     1
+    ],
+    [
+     "Horotiu",
+     "",
+     340464,
+     5825698,
+     "t",
+     1
+    ],
+    [
+     "Horsham Downs",
+     "",
+     345564,
+     5826176,
+     "t",
+     1
+    ],
+    [
+     "Lake Rotokauri",
+     "",
+     340958,
+     5819118,
+     "l",
+     1
+    ],
+    [
+     "Puketaha",
+     "",
+     352493,
+     5823887,
+     "t",
+     1
+    ],
+    [
+     "Pukete",
+     "",
+     344952,
+     5821409,
+     "t",
+     1
+    ],
+    [
+     "Rotokauri",
+     "",
+     341170,
+     5817954,
+     "t",
+     1
+    ],
+    [
+     "Rototuna",
+     "",
+     347835,
+     5822034,
+     "t",
+     1
+    ],
+    [
+     "St Andrews",
+     "",
+     346135,
+     5820391,
+     "t",
+     1
+    ],
+    [
+     "Te Rapa",
+     "",
+     344981,
+     5819818,
+     "t",
+     1
+    ],
+    [
+     "Waikato River",
+     "",
+     344558,
+     5822300,
+     "w",
+     1
+    ],
+    [
+     "Avalon",
+     "",
+     344378,
+     5819250,
+     "t",
+     2
+    ],
+    [
+     "Beerescourt",
+     "",
+     347077,
+     5818063,
+     "t",
+     2
+    ],
+    [
+     "Chedworth",
+     "",
+     349119,
+     5820458,
+     "t",
+     2
+    ],
+    [
+     "Enderley",
+     "",
+     349656,
+     5818911,
+     "t",
+     2
+    ],
+    [
+     "Fairview Downs",
+     "",
+     350769,
+     5819233,
+     "t",
+     2
+    ],
+    [
+     "Forest Lake",
+     "",
+     346087,
+     5817946,
+     "t",
+     2
+    ],
+    [
+     "Harrowfield",
+     "",
+     346697,
+     5821435,
+     "t",
+     2
+    ],
+    [
+     "Horseshoe Lake",
+     "",
+     343750,
+     5818191,
+     "l",
+     2
+    ],
+    [
+     "Huntington",
+     "",
+     348696,
+     5822223,
+     "t",
+     2
+    ],
+    [
+     "Kirikiriroa Stream",
+     "",
+     346488,
+     5821202,
+     "w",
+     2
+    ],
+    [
+     "Queenwood",
+     "",
+     347387,
+     5820580,
+     "t",
+     2
+    ],
+    [
+     "Rototuna North",
+     "",
+     346978,
+     5823157,
+     "t",
+     2
+    ],
+    [
+     "Te Rapa Park",
+     "",
+     343456,
+     5822199,
+     "t",
+     2
+    ]
+   ],
+   "box": [
+    339100,
+    5817835,
+    353338,
+    5826751
+   ],
+   "colours": [
+    [
+     10.1,
+     "#2f6f83"
+    ],
+    [
+     17.7,
+     "#3f8f83"
+    ],
+    [
+     24.4,
+     "#6fa36f"
+    ],
+    [
+     29.4,
+     "#a3b96f"
+    ],
+    [
+     33.6,
+     "#d3cd86"
+    ],
+    [
+     37.8,
+     "#dcb274"
+    ],
+    [
+     42.4,
+     "#c18a62"
+    ],
+    [
+     48.5,
+     "#a9705f"
+    ],
+    [
+     56.5,
+     "#e4d9cf"
+    ]
+   ]
+  }
+ ],
+ "over": {
+  "t/5_4_3.png": "95433e4b92b0be9dc9fc4745311613698783297beed7a4afa90c915cbd851d8a",
+  "t/6_2_1.png": "814f545ee817a692c338f6ece0445026ed0c2c8d3bf9ceded9cd2268b6e52f5a",
+  "t/7_0_0.png": "acc27e232911e038c1a41244fe8c2e7c13d303204c1c8c3488c4050ffd572afd",
+  "t/7_1_0.png": "e31ae223286d32875463b51672eeed496a9f470d2f579854af554560eca8786a",
+  "t/8_0_0.png": "6f61e9be1ffbaadde5f40310085ccedc0e25e092c3762d0510e14952264c4bf1"
+ }
+}

@@ -5,6 +5,9 @@ draws it. It is 323 MB, too much to come with every update of the Pi, so the Pi 
 (`pi/sea3d_store.py`) and checks every file against the list that came with its update (`pi/maps/sea3d.json`: this
 branch's commit, and each file's length and SHA-256).
 
+`ground/` is beside it since 1 January 2027: the bare ground by laser, for places on land, finer than anything in the map. Only
+[Tropo Tab](https://github.com/cheeseoverdose/tropo-tab), the tablet, draws it so far, and fetches it by a list of its own; the Pi's map is as it was.
+
 Not for navigation.
 
 ## coromandel-to-tauranga
@@ -115,6 +118,27 @@ Aldermen and Slipper Island (only Mayor Island's marine reserve is drawn), and a
 Coromandel coast (the tide is Tauranga's everywhere, which is wrong off Coromandel Harbour by an hour and more; where the sea is
 the plain map's the page says nothing of the tide).
 
+## ground
+
+LINZ's LiDAR as more squares of the map, down to 1 m: heights of the ground itself, without what stands on it. The tablet puts them into the map as it shows it,
+in the place of the map's own where both have one, and lays the aerial photos that are on the tablet over them. No photo is in here.
+
+- **Hamilton, from Te Rapa to Rototuna**: Hamilton City Council's survey of 22 to 29 November 2025, 124.2 km², a height every 1 m, good to about 0.2 m up and down
+  and 1 m sideways. 747 squares: levels 0 to 4, and those of levels 5 to 8 that it lies in, made over with it.
+
+| File | What it is |
+|---|---|
+| `<column>_<row>.sq` | All squares of levels 0 to 3 that lie in this one of level 3 (4 km). `TROPOSQ1`, how many squares (u32), then for each its level, column, row and a 0 (i16 each), its lowest and highest (f32), where in the file it starts and how long it is (u32); then the squares, each a PNG like the ones in `t/`. Little endian |
+| `top.sq` | The same, of levels 4 to 8 |
+| `ground.json` | `areas`: what each is called, where it is looked at from (`place`: east, north, how far off, facing, tilt, height), what is said of its heights, whose they are, its names, its box, and the colours of its heights; `over`: the SHA-256 of each of the map's own squares that one here was made from |
+
+Its cells are kind 253, ground, and 255, water. Heights are kept to 2 cm.
+
+Changed from the original: put on the map's own whole metres (moved by half a metre at the most, by a curve through six dots each way), lifted 1.1 m from NZVD2016
+to the map's chart datum, and evened for the coarser squares. Where the water is was found from LINZ's outlines of rivers and lakes (Topo50) and the heights themselves:
+what is as low as the middle of the water, inside an outline or up to 40 m beside it. Beyond the edge, over 400 m, the map's rough land is bent to meet it. The program
+that does it is Tropo Tab's `tools/ground/make.py`.
+
 ## Depths from photos
 
 Clear shallow water shows how deep it is by its colour: red light goes in the first metres, green and blue go further. For the sea
@@ -163,6 +187,7 @@ round Slipper Island and the Aldermen, which nobody has surveyed, the depths wer
 | Great Mercury's sea floor and shore (kind 2 there) | LINZ: Great Mercury Island Bathymetric LiDAR 2.5m Depth Model (2013) | CC BY 4.0 |
 | The islands' heights (the Mercury Islands, Cuvier, Slipper, Shoe, Castle, the Aldermen; White Island, Motiti, Motunau) and the strip of coast by Opoutere | LINZ: New Zealand LiDAR 1m DEM (its Waikato survey of 2021 and its Bay of Plenty survey of 2019 to 2022) | CC BY 4.0 |
 | Ships' sonar further out (kind 10), and the ocean grid between the ships (kind 11) | GMRT, the Global Multi-Resolution Topography synthesis, version 4.5.1 (Ryan, W. B. F., et al., 2009. Global Multi-Resolution Topography synthesis. Geochemistry, Geophysics, Geosystems 10, Q03014); GEBCO's grid is in it | CC BY 4.0 |
+| Hamilton's ground (`ground/`) | LINZ Data Service: Waikato - Hamilton LiDAR 1m DEM (2025). Sourced from the LINZ Data Service and licensed by Hamilton City Council for reuse under CC BY 4.0. Its waters' outlines and its names: LINZ, Topo50 and the New Zealand Gazetteer | CC BY 4.0 |
 | Mayor Island's heights and bush | LINZ: its laser (LiDAR) survey's 1 m ground and surface models | CC BY 4.0 |
 | The rest of the land | LINZ: the New Zealand Contour-Interpolated 8 m DEM | CC BY 4.0 |
 | Names, rocks, tracks, coastline, lakes, islets | LINZ: Topo50 map data (NZ Coastlines and Islands Polygons, NZ Lake Polygons and spot heights, 1:50k, among it) and the New Zealand Gazetteer | CC BY 4.0 |
