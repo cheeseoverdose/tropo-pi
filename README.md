@@ -5,7 +5,7 @@ draws it. It is 323 MB, too much to come with every update of the Pi, so the Pi 
 (`pi/sea3d_store.py`) and checks every file against the list that came with its update (`pi/maps/sea3d.json`: this
 branch's commit, and each file's length and SHA-256).
 
-`ground/` is beside it since 1 January 2027: the bare ground by laser, for places on land, finer than anything in the map. Only
+`ground/` is beside it since 1 January 2027: the ground by laser, and the buildings and trees on it, for places on land, finer than anything in the map. Only
 [Tropo Tab](https://github.com/cheeseoverdose/tropo-tab), the tablet, draws it so far, and fetches it by a list of its own; the Pi's map is as it was.
 
 Not for navigation.
@@ -120,25 +120,28 @@ the plain map's the page says nothing of the tide).
 
 ## ground
 
-LINZ's LiDAR as more squares of the map, down to 1 m: heights of the ground itself, without what stands on it. The tablet puts them into the map as it shows it,
+LINZ's LiDAR as more squares of the map, down to 1 m: heights of the ground itself, and in files beside them how high what stands on it is. The tablet puts them into the map as it shows it,
 in the place of the map's own where both have one, and lays the aerial photos that are on the tablet over them. No photo is in here.
 
 - **Hamilton, from Ngāruawāhia to Tamahere and the airport**: all of Hamilton City Council's survey of 22 to 29 November 2025, 428.4 km², a height every 1 m, good to
   about 0.2 m up and down and 1 m sideways. 2,365 squares: levels 0 to 4, and those of levels 5 to 8 that it lies in, made over with it. (Until noon on 1 January
-  2027 it was the 124 km² from Te Rapa to Rototuna.)
+  2027 it was the 124 km² from Te Rapa to Rototuna.) Its buildings and trees, on 98 km² of that: 2,355 squares of levels 0 to 4, 114 MB.
 
 | File | What it is |
 |---|---|
 | `<column>_<row>.sq` | All squares of levels 0 to 3 that lie in this one of level 3 (4 km). `TROPOSQ1`, how many squares (u32), then for each its level, column, row and a 0 (i16 each), its lowest and highest (f32), where in the file it starts and how long it is (u32); then the squares, each a PNG like the ones in `t/`. Little endian |
 | `top.sq` | The same, of levels 4 to 8 |
+| `<column>_<row>.up`, `top.up` | What stands on the ground of the same squares, of levels 0 to 4, where there is anything: `TROPOUP1` and the same list (its highest is how tall the tallest is), then for each square its 525 rows of 525 cells as they would be in a PNG (the filter's number, then a byte to a cell; zlib) |
 | `ground.json` | `areas`: what each is called, where it is looked at from (`place`: east, north, how far off, facing, tilt, height), what is said of its heights, whose they are, its names, its box, and the colours of its heights; `over`: the SHA-256 of each of the map's own squares that one here was made from |
 
-Its cells are kind 253, ground, and 255, water. Heights are kept to 2 cm.
+Its cells are kind 253, ground, and 255, water. Heights are kept to 2 cm. A byte of what stands on it, *b*, is *b* x 5 cm up to 120, 6 m and (*b* - 120) x 12.5 cm up to 200, and 16 m and
+(*b* - 200) x 1 m beyond.
 
 Changed from the original: put on the map's own whole metres (LINZ's files are on NZTM2000, two degrees round from UTM 60 south here; each height is read off them by a
 cubic spline), lifted 1.1 m from NZVD2016 to the map's chart datum, and evened for the coarser squares. Where the water is was found from LINZ's outlines of rivers and lakes (Topo50) and the heights themselves:
-what is as low as the middle of the water, inside an outline or up to 40 m beside it. Beyond the edge, over 400 m, the map's rough land is bent to meet it. The program
-that does it is Tropo Tab's `tools/ground/make.py`.
+what is as low as the middle of the water, inside an outline or up to 40 m beside it. Beyond the edge, over 400 m, the map's rough land is bent to meet it. What
+stands on it is LINZ's surface model of the same flights less that ground: what is under 40 cm is left out, and what is smaller than 6 m², the wires with it; where the surface is rough all over, as a tree's
+is, it is kept to 0.25 m. The program that does it is Tropo Tab's `tools/ground/make.py`.
 
 ## Depths from photos
 
@@ -188,7 +191,7 @@ round Slipper Island and the Aldermen, which nobody has surveyed, the depths wer
 | Great Mercury's sea floor and shore (kind 2 there) | LINZ: Great Mercury Island Bathymetric LiDAR 2.5m Depth Model (2013) | CC BY 4.0 |
 | The islands' heights (the Mercury Islands, Cuvier, Slipper, Shoe, Castle, the Aldermen; White Island, Motiti, Motunau) and the strip of coast by Opoutere | LINZ: New Zealand LiDAR 1m DEM (its Waikato survey of 2021 and its Bay of Plenty survey of 2019 to 2022) | CC BY 4.0 |
 | Ships' sonar further out (kind 10), and the ocean grid between the ships (kind 11) | GMRT, the Global Multi-Resolution Topography synthesis, version 4.5.1 (Ryan, W. B. F., et al., 2009. Global Multi-Resolution Topography synthesis. Geochemistry, Geophysics, Geosystems 10, Q03014); GEBCO's grid is in it | CC BY 4.0 |
-| Hamilton's ground (`ground/`) | LINZ Data Service: Waikato - Hamilton LiDAR 1m DEM (2025). Sourced from the LINZ Data Service and licensed by Hamilton City Council for reuse under CC BY 4.0. Its waters' outlines and its names: LINZ, Topo50 and the New Zealand Gazetteer | CC BY 4.0 |
+| Hamilton's ground, buildings and trees (`ground/`) | LINZ Data Service: Waikato - Hamilton LiDAR 1m DEM (2025) and 1m DSM (2025). Sourced from the LINZ Data Service and licensed by Hamilton City Council for reuse under CC BY 4.0. Its waters' outlines and its names: LINZ, Topo50 and the New Zealand Gazetteer | CC BY 4.0 |
 | Mayor Island's heights and bush | LINZ: its laser (LiDAR) survey's 1 m ground and surface models | CC BY 4.0 |
 | The rest of the land | LINZ: the New Zealand Contour-Interpolated 8 m DEM | CC BY 4.0 |
 | Names, rocks, tracks, coastline, lakes, islets | LINZ: Topo50 map data (NZ Coastlines and Islands Polygons, NZ Lake Polygons and spot heights, 1:50k, among it) and the New Zealand Gazetteer | CC BY 4.0 |
