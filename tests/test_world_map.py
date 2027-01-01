@@ -193,6 +193,10 @@ class TestTheMap(unittest.TestCase):
         self.look(-17, 179.9, 2000)
         self.assertEqual(self.colour(-17, -177), sea)
         self.assertNotEqual(self.colour(-17.8, 178.0), sea)
+        # The sea off New Zealand, whose own pieces are there and have nothing in them
+        self.look(-35.2, 171.9, 100)
+        self.assertEqual(self.colour(-35.17, 171.95), sea)
+        self.assertEqual({r.status for r in self.got}, {206})
         # New Zealand close by is its own map's, without the world under it
         n = len(self.got)
         self.look(-38.3, 175.6, 30)

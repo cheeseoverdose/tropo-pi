@@ -3815,7 +3815,7 @@ let AP = null, apHours = 3, apSel = null, apSeg = "st", apLoaded = 0, apFitted =
 try { apHours = Number(localStorage.getItem("aprs.hours")) || 3; } catch (e) { /* no storage here */ }
 function aprsMap() {
   if (!amap && window.TropoMap) {
-    amap = new TropoMap($("ap-mapbox"), Object.assign({ key: "tmap.aprs", bounds: [-800000, -1150000, 450000, 450000],
+    amap = new TropoMap($("ap-mapbox"), Object.assign({ key: "tmap.aprs",
       onPick: id => apPick(id), onNoFix: () => toast("No position from the radio yet, and no stations"),
       onNoSea: () => packHow("sea"), onOldSea: seaOld, onNoAerial: () => packHow("aerial") }, plHands(() => amap)));
     if (gfix) amap.setOverlay({ fix: gfix });

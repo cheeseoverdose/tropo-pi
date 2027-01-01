@@ -687,7 +687,7 @@ class World {
       const n = 2 ** z, X = (x % n + n) % n, key = z + "/" + X + "/" + y, k = kept.get(key);
       if (k !== undefined) { kept.delete(key); kept.set(key, k); return true; }       // (the ones used last are kept longest)
       const at = this.piece(what, z, X, y);
-      if (!at) return true;
+      if (!at || !at[1]) return true;
       if (!this.coming.has(what + "/" + key)) want.push({ what, z, x: X, y, key, at });
       return false;
     };
