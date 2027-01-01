@@ -5,11 +5,13 @@
 # Run with TROPO_DECK_SIM=<Tropo Deck>/host/build/cable-sim (make -C host build/cable-sim there); left out without it.
 # The same with two T-Decks, whose screens run behind it, and with a T-Deck and a T-Beam Supreme: TROPO_DECK_SIM_TDECK=.../cable-sim-tdeck.
 # And with two T-Display P4s, whose port has a speed as well: TROPO_DECK_SIM_P4=.../cable-sim-p4
+# And with two T-Beam Supremes that don't hear each other, and the relay on a T3-S3 that hears both; and with that on the cable: TROPO_DECK_SIM_RELAY=.../cable-sim-relay
 import binascii
 import json
 import os
 import random
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -29,6 +31,7 @@ import tlink          # noqa: E402
 SIM = os.environ.get("TROPO_DECK_SIM")
 SIM_TDECK = os.environ.get("TROPO_DECK_SIM_TDECK")
 SIM_P4 = os.environ.get("TROPO_DECK_SIM_P4")
+SIM_RELAY = os.environ.get("TROPO_DECK_SIM_RELAY")
 SPEED = 12              # the radios' clock, and the air, run this many times as fast
 
 
@@ -415,15 +418,137 @@ class TwoP4(Two):
         self.assertLess(time.monotonic() - t, 12)
 
 
-class Mail(unittest.TestCase):
-    """A mail check-in between a tablet in the field and the home station, each with a T-Beam: mail_link.py's frames over
-    the radios' own link"""
+class Relay:
+    """The relay, by itself: the two at ports a and b hear it, and not each other"""
 
-    SIM, SPEED, EXTRA, NEEDS = SIM, SPEED, (), Two.NEEDS
+    NEEDS = "TROPO_DECK_SIM and TROPO_DECK_SIM_RELAY: Tropo Deck's cable-sim and cable-sim-relay"
+
+    def __init__(self, folder, port, a, b, speed):
+        self.log = open(os.path.join(folder, "relay.log"), "w")
+        self.sim = subprocess.Popen([SIM_RELAY, "--port", os.path.join(folder, "relay-tty"), "--air", str(port), "--to", str(a), "--to", str(b), "--speed", str(speed),
+                                     "--dir", os.path.join(folder, "relay-files"), "--chip", "0xA1B2C3D4E5FF"], stdout=self.log, stderr=subprocess.STDOUT)
+
+    def off(self):
+        self.sim.terminate()
+        self.sim.wait()
+        self.log.close()
+
+
+class ThroughARelay(Two):
+    """All of it between two T-Beam Supremes that don't hear each other, by way of a relay (the firmware's docs/t3-s3-relay.md)"""
+
+    SPEED, NEEDS, POINTS = 6, Relay.NEEDS, 8
 
     @classmethod
     def setUpClass(cls):
         needs(cls.SIM, cls.NEEDS)
+        needs(SIM_RELAY, cls.NEEDS)
+        cls.tmp = tempfile.mkdtemp()
+        p = random.randrange(20000, 50000)
+        cls.relay = Relay(cls.tmp, p + 2, p, p + 1, cls.SPEED)
+        cls.a = Station(cls.tmp, "a", p, p + 2, "ZL0TST-7", 0xA1B2C3D4E501, (), cls.SIM, cls.SPEED)
+        cls.b = Station(cls.tmp, "b", p + 1, p + 2, "ZL2XYZ-9", 0xA1B2C3D4E502, ["--loss", "0.02"], cls.SIM, cls.SPEED)
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls.relay.off()
+
+    def test_9_without_it(self):
+        """It is switched off: nothing gets there any more"""
+        a, b = self.a, self.b
+        self.ok(wait(lambda: a.st["link"]["on"], 30))
+        self.relay.sim.send_signal(signal.SIGSTOP)
+        try:
+            mid = a.lnk.add("out", "ZL2XYZ-9", "text", "queued", text="Still there?", bytes=12)
+            self.ok(wait(lambda: a.lnk.msg(mid)["state"] == "failed", 60), a.lnk.msg(mid))
+            self.assertFalse(b.msgs(text="Still there?"))
+        finally:
+            self.relay.sim.send_signal(signal.SIGCONT)
+
+
+class RelayOnTheCable(unittest.TestCase):
+    """The relay itself as the radio of a tablet or a Pi, and a T-Beam Supreme that it hears: its settings, and what is sent by way of it"""
+
+    @classmethod
+    def setUpClass(cls):
+        needs(SIM, Relay.NEEDS)
+        needs(SIM_RELAY, Relay.NEEDS)
+        cls.tmp = tempfile.mkdtemp()
+        p = random.randrange(20000, 50000)
+        cls.a = Station(cls.tmp, "a", p, p + 1, "RELAY1", 0xA1B2C3D4E5FF, (), SIM_RELAY)
+        cls.b = Station(cls.tmp, "b", p + 1, p, "ZL2XYZ-9", 0xA1B2C3D4E502)
+
+    tearDownClass, ok = classmethod(Two.tearDownClass.__func__), Two.ok
+
+    def test_1_found(self):
+        a = self.a
+        b = self.ok(wait(lambda: a.st["board"]["settings"] and a.st["board"]["state"] and a.st["board"]))
+        r = a.st["gps"]["radio"]
+        self.assertEqual((r["board"], r["radio"], r["lily"], r["gps"], r["forgets"]), ("T3-S3", "SX1262, 865 MHz", True, False, False))
+        self.assertEqual((b["settings"]["call"], b["settings"]["freq_ranges"], b["settings"]["app"]), ("RELAY1", [[864.25, 867.75]], "Tropo Relay"))
+        self.assertIn("name", b["settings"]["names"]["call"])
+        own = radio_lily.own_rows(b["settings"])
+        self.assertEqual({k: r["kind"] for k, r in own.items()}, {"passes": "switch", "place": "place", "ap_on": "switch", "ap_pw": "text", "wifi_on": "switch",
+                                                                  "wifi_ssid": "text", "wifi_pw": "secret"})
+        for r in own.values():          # (what it says itself is something that the page would take)
+            self.assertTrue(radio_lily.own_ok(r, r["value"]), r)
+        self.assertFalse({"gps", "unread"} & set(b["state"]))
+        self.ok(wait(lambda: a.st["gps"]["info"]))
+        self.assertEqual((a.st["gps"]["state"], a.st["gps"]["error"], a.st["gps"]["info"]["fix"]), ("connected", None, None))
+        self.ok(wait(lambda: a.st["link"]["on"] and a.st["link"]["whole"]))
+
+    def put(self, new, refused=()):
+        a, t = self.a, time.time()
+        a.pkt.add_cmd("board_set", new)
+        r = self.ok(wait(lambda: a.st["board"]["result"] if (a.st["board"]["result"] or {}).get("t", 0) >= t else None))
+        self.assertEqual([x["field"] for x in r["refused"]], list(refused), r)
+        return radio_lily.own_rows(a.st["board"]["settings"])
+
+    def test_2_settings(self):
+        self.ok(wait(lambda: self.a.st["board"]["settings"]))
+        own = self.put({"place": "37.78701 S 175.27930 E", "passes": False, "ap_pw": "kettle on top"})
+        self.assertEqual((own["place"]["value"], own["passes"]["value"], own["ap_pw"]["value"]), ("-37.78701, 175.27930", False, "kettle on top"))
+        own = self.put({"place": "behind the hut", "passes": True, "ap_pw": "short", "freq_mhz": "926.5"}, ("freq_mhz", "place", "ap_pw"))
+        self.assertEqual((own["place"]["value"], own["passes"]["value"], own["ap_pw"]["value"]), ("-37.78701, 175.27930", True, "kettle on top"))
+        self.assertEqual(float(self.a.st["board"]["settings"]["freq_mhz"]), 865.0)
+        own = self.put({"wifi_ssid": "Whānau", "wifi_pw": "not so secret"})
+        self.assertEqual((own["wifi_ssid"]["value"], own["wifi_pw"]["value"]), ("", ""))         # (joined, and neither is given back)
+
+    def test_3_by_way_of_it(self):
+        a, b = self.a, self.b
+        self.ok(wait(lambda: a.st["link"]["on"] and b.st["link"]["on"]))
+        for _ in range(4):              # (a beacon goes once and nobody acknowledges it)
+            a.st.pop("aprs_beacon", None)
+            a.pkt.add_cmd("aprs_beacon", {"ssid": 0, "wx": "off"})
+            self.ok(wait(lambda: a.st["aprs_beacon"]["state"] == "sent"), a.st.get("aprs_beacon"))
+            s = wait(lambda: [x for x in b.pkt.aprs_stations() if x["call"] == "RELAY1" and x.get("lat")], 5)
+            if s:
+                break
+        self.assertLess(abs(self.ok(s)[0]["lat"] + 37.78701) + abs(s[0]["lon"] - 175.2793), 0.001)
+        for x, y, to, me in ((a, b, "ZL2XYZ-9", "RELAY1"), (b, a, "RELAY1", "ZL2XYZ-9")):
+            blob = bytes(random.randrange(256) for _ in range(5000))
+            x.lnk.add("out", to, "text", "queued", text="From " + me, bytes=5 + len(me))
+            mid = x.lnk.add("out", to, "file", "queued", name="a.bin", file=x.lnk.save_file("a.bin", blob), bytes=len(blob))
+            self.ok(wait(lambda: x.lnk.msg(mid)["state"] == "delivered", 60), x.lnk.msg(mid))
+            f = self.ok(wait(lambda: y.msgs(dir="in", kind="text", text="From " + me) and y.msgs(dir="in", name="a.bin")))[0]
+            with open(y.lnk.path(f["file"]), "rb") as fh:
+                self.assertEqual(fh.read(), blob)
+        h = self.ok(wait(lambda: a.st["board"]["state"]["hears"]))
+        self.assertEqual(h[0]["call"], "ZL2XYZ-9")
+
+
+class Mail(unittest.TestCase):
+    """A mail check-in between a tablet in the field and the home station, each with a T-Beam: mail_link.py's frames over
+    the radios' own link"""
+
+    SIM, SPEED, EXTRA, NEEDS, RELAY = SIM, SPEED, (), Two.NEEDS, False
+
+    @classmethod
+    def setUpClass(cls):
+        needs(cls.SIM, cls.NEEDS)
+        if cls.RELAY:
+            needs(SIM_RELAY, cls.NEEDS)
 
     def test_a_check_in(self):
         import mail_format
@@ -433,9 +558,11 @@ class Mail(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         p = random.randrange(20000, 50000)
-        field = Station(tmp, "field", p, p + 1, "ZL0TST-7", 0xA1B2C3D4E503, self.EXTRA, self.SIM, self.SPEED)
+        if self.RELAY:
+            self.addCleanup(Relay(tmp, p + 2, p, p + 1, self.SPEED).off)
+        field = Station(tmp, "field", p, p + 2 if self.RELAY else p + 1, "ZL0TST-7", 0xA1B2C3D4E503, self.EXTRA, self.SIM, self.SPEED)
         self.addCleanup(field.unplug)
-        home = Station(tmp, "home", p + 1, p, "ZL0TST-10", 0xA1B2C3D4E504, ["--loss", "0.02", *self.EXTRA], self.SIM, self.SPEED)
+        home = Station(tmp, "home", p + 1, p + 2 if self.RELAY else p, "ZL0TST-10", 0xA1B2C3D4E504, ["--loss", "0.02", *self.EXTRA], self.SIM, self.SPEED)
         self.addCleanup(home.unplug)
         fm, hm = (mail_store.Store(os.path.join(s.dir, "mail")) for s in (field, home))
         fm.set_settings({"link": "70cm", "role": "field", "home_call": "ZL0TST-10"})
@@ -468,6 +595,12 @@ class MailDeck(Mail):
     """... each with a T-Deck"""
 
     SIM, EXTRA, NEEDS = SIM_TDECK, ("--deck", "1"), TwoDecks.NEEDS
+
+
+class MailThroughARelay(Mail):
+    """... each with a T-Beam, and neither hears the other: by way of a relay"""
+
+    SPEED, NEEDS, RELAY = 6, Relay.NEEDS, True
 
 
 class MailP4(Mail):

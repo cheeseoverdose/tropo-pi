@@ -2523,6 +2523,7 @@ function drawGpsLink(L) {
   const words = { "no cable": "No cable", "looking": "Cable in: asking it…", "no answer": "Cable in, no answer",
     connected: "Connected", copying: "Copying…", "up to date": "Up to date", off: "Bridge stopped" };
   let text = words[st] || st;
+  if (st === "connected" && L.radio && L.radio.gps === false) text = "Connected, no GPS in it";
   if (st === "copying" && pr) text = "Copying: " + pr.done.toLocaleString() + (pr.todo ? " of " + pr.todo.toLocaleString() : "") + " points";
   const age = L.copied ? Date.now() / 1000 - L.copied : 0;
   if (age >= 60 && st !== "copying") text += " · copied " + ago(age);
@@ -3822,10 +3823,12 @@ async function lyPoll() {
 function lyDraw(j) {
   const b = j.board, on = !!(b && b.on) && (!KIND.pick || KIND.pick.board === b.name), s = on ? b.settings : null, st = (on && b.state) || {}, rows = [];
   if (on) {
-    rows.push(["Radio inside", b.radio || "–"], ["Battery", st.battery_mv > 0 ? st.battery_pct + " %, " + (st.battery_mv / 1000).toFixed(2) + " V" + (st.charging ? ", charging" : "") : st.battery_mv === 0 ? "none in it" : "–"],
-      ["GPS", (st.gps === "fix" ? "a fix, " + st.sats + " satellites" : st.gps === "looking" ? "looking, " + (st.sats || 0) + " satellites" : st.gps === "none" ? "none found" : "–")]);
+    rows.push(["Radio inside", b.radio || "–"], ["Battery", st.battery_mv > 0 ? st.battery_pct + " %, " + (st.battery_mv / 1000).toFixed(2) + " V" + (st.charging ? ", charging" : "") : st.battery_mv === 0 ? "none in it" : "–"]);
+    if (!b.state || "gps" in st) rows.push(["GPS", (st.gps === "fix" ? "a fix, " + st.sats + " satellites" : st.gps === "looking" ? "looking, " + (st.sats || 0) + " satellites" : st.gps === "none" ? "none found" : "–")]);      // (a relay has none)
     if (st.gps_name) rows.push(["", st.gps_name + (st.southpan ? ", with SouthPAN's corrections" : "")]);
-    rows.push(["Radio", st.radio || "–"], ...(st.own || []), ["Unread on it", st.unread || "none"]);
+    rows.push(["Radio", st.radio || "–"], ...(st.own || []));
+    if (st.hears) rows.push(...(st.hears.length ? st.hears.slice(0, 12).map((h, i) => [i ? "" : "It hears", h.call + ", " + h.rssi + " dBm, " + ago(h.ago_s)]) : [["It hears", "nobody yet"]]));
+    if (!b.state || "unread" in st) rows.push(["Unread on it", st.unread || "none"]);
     if (s) rows.push([s.app || "Tropo Beam", s.version]);
   }
   const key = JSON.stringify(rows), kv = $("ly-now");
@@ -3866,16 +3869,19 @@ function lyFill(s) {
     e.placeholder = "Reply " + (i + 1) + " (empty: none)"; e.autocomplete = "off"; e.oninput = () => lyTouch("replies"); return e; }));
   LY.base = s;
   for (const id of LY_IDS) {
-    const e = $("ly-" + id), box = e.closest(".check, .field"); hid(box, !(id in s));
+    const e = $("ly-" + id), box = e.closest(".check, .field"), w = box.querySelector("span").firstChild; hid(box, !(id in s));
+    if (box.dataset.says === undefined) box.dataset.says = w.textContent;            // (names: what this radio has it called, where it is something else on it)
+    const says = (s.names || {})[id] || box.dataset.says; if (w.textContent !== says) w.textContent = says;
     if (!(id in s) || LY.dirty.has(id)) continue;
     const v = id === "trim_ppm" ? (s[id] >= 0 ? "+" : "") + Number(s[id]).toFixed(2) : s[id];
     if (e.type === "checkbox") e.checked = !!v; else if (document.activeElement !== e && e.value !== String(v)) e.value = v;
   }
   if (!LY.dirty.has("replies")) said.forEach((t, i) => { const e = rp.children[i]; if (document.activeElement !== e && e.value !== t) e.value = t; });
-  txt($("ly-oh"), "screen_off" in s ? "Its screen, track and battery" : "Its track");
+  txt($("ly-oh"), !("screen_off" in s) ? "Its track" : "track_m" in s ? "Its screen, track and battery" : "Its screen");
   lyOwn(s.own || []);
   lyMarks();
 }
+const LY_WORDS = ["text", "place", "secret"];       // (a secret is a password: the radio takes one and doesn't give it back)
 function lyOwnRow(r, first) {
   const box = document.createElement(r.kind === "switch" ? "div" : "label"), name = document.createElement("span"), what = r.name + (r.kind === "range" ? ": " : "");
   const e = document.createElement(r.kind === "choice" ? "select" : "input");
@@ -3884,9 +3890,14 @@ function lyOwnRow(r, first) {
   else if (r.note) name.append(" (" + r.note[0].toLowerCase() + r.note.slice(1) + ")");
   if (r.kind === "switch") e.type = "checkbox";
   else if (r.kind === "range") { const v = document.createElement("b"); name.append(v); e.type = "range"; e.min = r.min; e.max = r.max; e.step = 1; e.oninput = () => { v.textContent = e.value; lyTouch(r.id); }; }
+  else if (LY_WORDS.includes(r.kind)) { e.type = "text"; e.maxLength = r.max; e.autocomplete = "off"; e.autocapitalize = "none"; e.spellcheck = false; e.placeholder = r.kind === "secret" ? "Type it to change it" : r.kind === "place" ? "-37.78701, 175.27930" : ""; }
   else e.append(...(first ? [["", "Choose"]] : []).concat(r.options).map(([v, t]) => { const o = document.createElement("option"); o.value = v; o.textContent = t; o.disabled = v === ""; return o; }));
-  if (r.kind !== "range") e.onchange = () => lyTouch(r.id);
-  box.append(name, e); return box;
+  if (LY_WORDS.includes(r.kind)) e.oninput = () => lyTouch(r.id); else if (r.kind !== "range") e.onchange = () => lyTouch(r.id);
+  box.append(name, e); if (r.kind !== "place") return box;
+  const all = document.createElement("div"), bs = document.createElement("div"), b = document.createElement("button");       // (a place, and a button for the one where this is now)
+  all.className = "field"; bs.className = "btns"; b.type = "button"; b.textContent = "Use my position"; box.style.marginBottom = "8px"; bs.style.margin = "0 0 14px";
+  b.onclick = () => { if (!gfix) return toast("No position yet"); e.value = gfix.lat.toFixed(5) + ", " + gfix.lon.toFixed(5); lyTouch(r.id); };
+  bs.append(b); all.append(box, bs); return all;
 }
 // (first: a group that the radio wants answered before the rest, as a T-Deck which radio is inside it. It is at the top until then, with
 // nothing chosen, as what it goes by meanwhile is only a guess)
@@ -3918,7 +3929,7 @@ for (const id of LY_IDS) $("ly-" + id).addEventListener($("ly-" + id).matches("i
 // A setting as its box has it now, the way the radio takes it
 const LY_NUM = ["ssid", "power_dbm", "calling", "top", "beacon_min", "screen_off", "contrast", "track_m"];
 function lyVal(id) {
-  if (LY.own[id]) { const e = $("lo-" + id); return LY.own[id].kind === "switch" ? e.checked : Number(e.value); }
+  if (LY.own[id]) { const e = $("lo-" + id), kind = LY.own[id].kind; return kind === "switch" ? e.checked : kind === "secret" ? e.value : LY_WORDS.includes(kind) ? e.value.trim() : Number(e.value); }
   if (id === "replies") return [...$("ly-replies").children].map(e => e.value.trim());
   const e = $("ly-" + id);
   return e.type === "checkbox" ? e.checked : LY_NUM.includes(id) ? Number(e.value) : id === "trim_ppm" ? parseFloat(e.value.replace(",", ".")) || 0 :
@@ -4911,7 +4922,7 @@ $("r-jdone").onclick = () => { if (S && S.radio && S.radio.job) rJobSeen = S.rad
 let dmSeen = 0;
 // Which kind of radio the pages speak of: the one on the cable; or the one picked, on a tablet that has a switch for it
 // (KIND.pick: {board, name, radio, link, lily}). Where a name of the link or of the radio stands (data-name), it is put
-const LILY = { "T-BEAM-SUPREME": "T-Beam Supreme", "T-BEAM-1W": "T-Beam 1W", "T-DECK": "T-Deck", "T-DISPLAY-P4": "T-Display P4" };
+const LILY = { "T-BEAM-SUPREME": "T-Beam Supreme", "T-BEAM-1W": "T-Beam 1W", "T-DECK": "T-Deck", "T-DISPLAY-P4": "T-Display P4", "T3-S3": "T3-S3 relay" };
 const KIND = { pick: null, lily: false, name: "The radio", radio: "", link: "70 cm link" };
 const linkOf = hz => hz >= 430e6 && hz <= 440e6 ? "70 cm link" : Math.floor(hz / 1e6) + " MHz link";
 const bandOf = radio => { const m = /(\d+) MHz/.exec(radio || ""); return m ? linkOf(m[1] * 1e6) : "Link"; };    // (till its channel is known)

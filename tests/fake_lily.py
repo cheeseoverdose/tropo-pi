@@ -3,10 +3,11 @@
 # by test_radio_lily_sim.py): the firmware's docs/cable.md in Python, as much as the Pi and the tablet ask of it. Board
 # answers LINK and BOARD; FakeLily is the whole radio on a pseudo-terminal, with a GPS track and packet radio too
 # (Tropo Tab's tests plug it in as a T-Beam Supreme). FakeP4 is a T-Display P4: settings of its own, and a port that has
-# a speed, so that what comes at another one is rubbish to it. FakeDeck is a T-Deck, which is told which radio is inside it.
+# a speed, so that what comes at another one is rubbish to it. FakeDeck is a T-Deck, which is told which radio is inside it. FakeRelay is a
+# relay on a T3-S3, which has no GPS.
 #
 #   with FakeLily() as r:  ...r.port...           (r.port: the device to open, at any baud rate; a FakeP4's at 115200)
-#   tests/fake_lily.py [p4|deck]                  one by itself, for a program to be tried with
+#   tests/fake_lily.py [p4|deck|relay]            one by itself, for a program to be tried with
 
 import binascii
 import copy
@@ -99,6 +100,27 @@ SETTINGS_DECK_433 = dict({k: SETTINGS_P4[k] for k in ("freq_mhz", "freq_min", "f
                          radio="SX1262, 433 MHz")
 STATE_DECK = {"battery_mv": 3910, "battery_pct": 67, "gps": "fix", "sats": 14, "radio": "listening", "unread": 0, "heard": 0,
               "own": [["Its map", "Topo50 and Topo250, North Island"]]}
+# A relay's, on a T3-S3: it has no GPS, no messages and no track, some of what it is asked has other names, and some of its own are words
+SETTINGS_RELAY = {
+    "board": "LilyGO T3-S3", "app": "Tropo Relay", "version": "0.1",
+    "names": {"call": "Its name: 3 to 6 letters and digits. It needs no callsign", "ssid": "A number after it", "blink": "Blink the light when it passes something on"},
+    "call": "RELAY1", "ssid": 0, "freq_mhz": "865.0000", "freq_min": 864.25, "freq_max": 867.75, "freq_range": "864.25 to 867.75 MHz",
+    "freq_ranges": [[864.25, 867.75]], "dm32": False, "power_dbm": 22, "power_min": -9, "power_max": 22, "radio_on": True, "calling": 2,
+    "callings": SETTINGS["callings"], "freq_spots": SETTINGS["freq_spots"][:2], "top": 6, "levels": SETTINGS["levels"], "beacon_min": 10, "beacon_text": "Relay", "trim_ppm": 0,
+    "screen_off": 2, "contrast": 1, "flip": False, "blink": True, "wifi_on": False, "wifi_nets": [], "own": [
+        {"head": "Relay", "rows": [
+            {"id": "passes", "name": "Pass on what it hears", "note": "Off: it is a plain radio", "kind": "switch", "value": True},
+            {"id": "place", "name": "Where it stands", "note": "Latitude and longitude, for the others' maps", "kind": "place", "value": "", "max": 40}]},
+        {"head": "Its own Wi-Fi", "rows": [
+            {"id": "ap_on", "name": "On", "note": "Tropo-RELAY1, for Tropo Chat near it and its page, http://192.168.77.1", "kind": "switch", "value": True},
+            {"id": "ap_pw", "name": "Its password", "note": "8 to 63 letters", "kind": "text", "value": "35091237", "max": 63}]},
+        {"head": "Your Wi-Fi as well", "rows": [
+            {"id": "wifi_on", "name": "On", "note": "What is on Tropo Chat there is on it here too", "kind": "switch", "value": False},
+            {"id": "wifi_ssid", "name": "Its name", "kind": "text", "value": "", "max": 32},
+            {"id": "wifi_pw", "name": "Its password", "kind": "secret", "value": "", "max": 63}]}]}
+STATE_RELAY = {"battery_mv": 3910, "battery_pct": 67, "radio": "listening", "heard": 2, "own": [
+    ["Passed on", "31 for everybody, 12 for one station"], ["The last", "ZL2XYZ-9 > all, 12 s ago"], ["Its own Wi-Fi", "Tropo-RELAY1, 0 on it"]],
+    "ip": "", "clash": False, "hears": [{"call": "ZL2XYZ-9", "rssi": -92, "ago_s": 12}, {"call": "ZL1ABC-7", "rssi": -108, "ago_s": 95}]}
 NOT_TOLD = ["Which T-Deck", "Not chosen yet"]       # (until somebody has said which it is, its state has this first, and its settings say that that goes first)
 
 
@@ -202,7 +224,7 @@ class Board:
         if q[0] == radio_lily.B_SPEED:
             return self.speed(struct.unpack_from("<I", q, 1)[0])
         self.time = struct.unpack_from("<Q", q, 1)[0]
-        if self.state["gps"] == "fix":
+        if self.state.get("gps") == "fix":
             raise LinkError("REFUSED")
         return b""
 
@@ -427,8 +449,31 @@ class FakeDeck(FakeLily):
         return back
 
 
+class FakeRelay(FakeLily):
+    """A relay on a T3-S3: no GPS, and so no track; the password of a Wi-Fi is taken and not given back"""
+
+    def __init__(self, **kw):
+        super().__init__(**dict({"board": "T3-S3", "call": "RELAY1", "points": 0, "uid": b"T3S3RL\xa1\xb2\xc3\xd4\xe5\x04"}, **kw))
+        self.settings, self.state, self.secrets = copy.deepcopy(SETTINGS_RELAY), copy.deepcopy(STATE_RELAY), {}
+        self.version = self.version.replace(b"NAV,NAV_FORGET,", b"")
+
+    def _nav(self, q):
+        if q[0] != radio_link.NAV_INFO:
+            raise LinkError("UNAVAILABLE")
+        none = radio_link.NAV_NONE
+        return struct.pack("<BBHBIIIHIHiihIHHHBBIbIIIHhhII", 1, 0x04, 0, 0, 0, 0, none, 0xFFFF, none, 0xFFFF, 0, 0, -32768, 0, 0xFFFF, 0xFFFF, 0, 0, 0, none, 0x7F,
+                           0, 0, 0, 0, -32768, -32768, 0, 0)
+
+    def request(self, cmd, q):
+        back = super().request(cmd, q)
+        for k, r in radio_lily.own_rows(self.settings).items():
+            if r["kind"] == "secret" and r["value"]:
+                self.secrets[k], r["value"] = r["value"], ""
+        return back
+
+
 if __name__ == "__main__":
-    with {"p4": FakeP4, "deck": FakeDeck}.get("".join(sys.argv[1:]), FakeLily)() as r:
+    with {"p4": FakeP4, "deck": FakeDeck, "relay": FakeRelay}.get("".join(sys.argv[1:]), FakeLily)() as r:
         print(r.port, flush=True)
         while True:
             time.sleep(60)

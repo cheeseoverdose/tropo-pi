@@ -7,7 +7,7 @@ Baofeng DM-32UV and LilyGO's radios:
 |---|---|
 | [Tropo](https://github.com/cheeseoverdose/tropo) | Firmware for the DM-32UV: SSTV, APRS, packet, DMR data, the 70 cm link, weather, navigation on a North Island map |
 | **Tropo Pi** (this) | A Raspberry Pi beside the radio, run from your phone, iPad or computer over the Pi's own Wi-Fi: it sends files and messages through the radio, flashes its firmware over the programming cable, and updates itself from its own page |
-| [Tropo Deck, Tropo Beam](https://github.com/cheeseoverdose/tropo-deck) | Firmware for the T-Deck (70 cm or 865 MHz, by the radio inside it), with the topographic maps, the T-Beam 1W (70 cm) and the T-Beam Supreme (865 MHz). A T-Deck or a T-Beam Supreme can take the DM-32UV's place on the Pi's cable |
+| [Tropo Deck, Tropo Beam](https://github.com/cheeseoverdose/tropo-deck) | Firmware for the T-Deck (70 cm or 865 MHz, by the radio inside it), with the topographic maps, the T-Beam 1W (70 cm), the T-Beam Supreme (865 MHz) and the T3-S3, as a relay between those on 865 MHz. A T-Deck or a T-Beam Supreme can take the DM-32UV's place on the Pi's cable |
 
 Ham radio and maps, and nothing else.
 
@@ -89,7 +89,7 @@ limit (2 minutes for one message or file on the 70 cm link, 2.5 for DMR data
 and a mail check-in), repeats included.
 
 **Where it stands:** everything here passes its tests against stand-ins for
-the radio (a T-Beam Supreme's, a T-Deck's and a T-Display P4's are their
+the radio (a T-Beam Supreme's, a T-Deck's, a T-Display P4's and a relay's are their
 firmware's own code, run on a computer). The 70 cm link through the DM-32UV is new and has not been on
 the air yet: treat its first contacts as a bench test.
 

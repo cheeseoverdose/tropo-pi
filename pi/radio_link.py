@@ -67,6 +67,7 @@ PING, VERSION, INFO_CHIP, APRS, NAV = 0x01, 0x02, 0x0B, 0x11, 0x29
 APRS_OP_SET = 5
 NAV_INFO, NAV_TRACK, NAV_WPTS, NAV_COURSES, NAV_FORGET = range(5)
 NAV_NONE, SLOT_END = 0xFFFFFFFF, 0xFFFF
+NAV_FEATURE = "NAV"                 # a LilyGO radio with a GPS in it says so
 FORGET_FEATURE = "NAV_FORGET"       # the radio deletes a time span of its track when asked (NAV FORGET)
 FORGET_EVERY_S = 1.0                # while it does, asked how it stands this often
 FORGET_TRIES = 3                    # a span asked this often and not deleted (the radio's storage refuses), or
@@ -638,6 +639,7 @@ class RadioLink(threading.Thread):
                       "sky": radio_lily.FEATURE_SKY in self.features,       # it tells which satellites its GPS hears
                       "radio": kv.get("radio"),                     # the radio inside, where it says ("SX1262, 865 MHz")
                       "lily": radio_lily.FEATURE_LINK in self.features}     # one of LilyGO's, that runs the link itself
+        self.radio["gps"] = not self.radio["lily"] or NAV_FEATURE in self.features      # (a relay has none, and keeps no track)
         if self.radio["lily"] and not most:
             try:
                 self.ser.baudrate = radio_lily.FAST_BAUD
@@ -688,7 +690,7 @@ class RadioLink(threading.Thread):
         info = self._where()
         self.next_info = time.monotonic() + INFO_EVERY_S
         if "ready" not in info["flags"]:
-            self._gps(state="connected", error="The radio has no navigation storage")
+            self._gps(state="connected", error="The radio has no navigation storage" if self.radio["gps"] else None)
             return
         fix = info["fix"]
         if self.clock and fix and "fix" in info["flags"] and fix["time"] and fix["age_ms"] < 3000:

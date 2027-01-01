@@ -2333,7 +2333,7 @@ def radio_gps(st):
     the same as it was, with age"""
     link = st.get("gps") or {}
     radio = link.get("radio")
-    if not radio or st.get("service") in ("inactive", "failed"):
+    if not radio or radio.get("gps") is False or st.get("service") in ("inactive", "failed"):       # (False: a relay's)
         return None
     now = time.monotonic()
     sky = st.get("sky") or {}

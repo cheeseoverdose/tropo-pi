@@ -1617,6 +1617,12 @@ start with, both), so they talk to each other and to nothing else: no DM-32UV an
 no 433 MHz board can hear them. The P4 and a T-Deck for 433 MHz are on 70 cm,
 where the T-Beam 1W and the DM-32UV are.
 
+**Through a relay:** two radios for 868/915 MHz that can't hear each other reach each other
+through a LilyGO T3-S3 that hears both ([Tropo Relay](https://github.com/cheeseoverdose/tropo-deck/blob/main/docs/t3-s3-relay.md)):
+positions, messages, texts, files, photos, mail and packets. Nothing is set for it here; it
+takes twice as long. The T3-S3 itself can be on the Pi's cable too, for its settings, or as
+a radio like the others. It has no GPS.
+
 The P4 has two USB-C sockets. The Pi's cable goes into the one farther from its
 headphone socket, which is the one it is flashed by. It charges from there. The P4
 starts again once each time the Pi's service opens that port, as Linux puts both of
@@ -1632,7 +1638,7 @@ keeps the P4 from starting at all until it lets go.
 | Packet radio | over the link too, between stations that each have such a radio |
 | Mail | over the link: set More > Mail to it at both stations |
 | Weather | the Kestrel's readings go to the radio, and in its beacons if you like |
-| Its settings | More > **T-Beam Supreme**, **T-Deck** or **T-Display P4**: callsign, frequency, power, levels, beacon, track, and what each has of its own (the T-Beam's replies; which radio is in a T-Deck; the T-Deck's and the P4's screen and sounds; the P4's battery saver). The radio checks each one and says what it refused |
+| Its settings | More > **T-Beam Supreme**, **T-Deck**, **T-Display P4** or **T3-S3 relay**: callsign, frequency, power, levels, beacon, track, and what each has of its own (the T-Beam's replies; which radio is in a T-Deck; the T-Deck's and the P4's screen and sounds; the P4's battery saver; where a relay stands, and its Wi-Fi). The radio checks each one and says what it refused |
 | Not | DMR data, SSTV through the cable, voice memos, tuning to satellites, firmware and codeplug: those are a DM-32UV's, and grey with this one |
 
 How the two talk is in the firmware's `docs/cable.md`. The Pi's side is

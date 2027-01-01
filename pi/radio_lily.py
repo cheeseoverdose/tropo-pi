@@ -1,5 +1,5 @@
 # radio_lily.py - a LilyGO radio with Tropo on it on the USB cable, in the DM-32UV's place, for radio_link.py (the
-# cable's one owner): the T-Beam Supreme, the T-Deck and the T-Display P4 (the firmware's docs/cable.md). It speaks the
+# cable's one owner): the T-Beam Supreme, the T-Deck, the T-Display P4 and the relay on a T3-S3 (the firmware's docs/cable.md). It speaks the
 # DM-32UV's debug link, so the GPS copy, APRS and packet are as with one. Two things are its own:
 #
 #   the link   such a radio runs the whole of it by itself, at whatever level each station takes, all the time it is on
@@ -87,10 +87,13 @@ def own_rows(settings):
 
 
 def own_ok(row, v):
-    """Whether v can be a value of that row: a switch's, a slider's, one of its choices"""
+    """Whether v can be a value of that row: a switch's, a slider's, one of its choices, words no longer than it takes (a place is some
+    too, and a secret is a password, which the radio takes and doesn't give back)"""
     kind = row.get("kind")
     if kind == "switch":
         return isinstance(v, bool)
+    if kind in ("text", "place", "secret"):
+        return isinstance(v, str) and v.isprintable() and len(v.encode("utf-8", "replace")) <= row.get("max", 0)
     if not isinstance(v, int) or isinstance(v, bool):
         return False
     return row.get("min", 0) <= v <= row.get("max", 0) if kind == "range" else kind == "choice" and any(o[0] == v for o in row.get("options") or [])

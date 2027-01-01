@@ -29,7 +29,7 @@ import radio_link    # noqa: E402
 import radio_lily    # noqa: E402
 import tlink         # noqa: E402
 import tropo_pi      # noqa: E402
-from fake_lily import STARS, NOT_TOLD, SETTINGS, SETTINGS_DECK, SETTINGS_DECK_433, SETTINGS_P4, STATE, STATE_DECK, STATE_P4, Board, FakeDeck, FakeLily, FakeP4  # noqa: E402
+from fake_lily import STARS, NOT_TOLD, SETTINGS, SETTINGS_DECK, SETTINGS_DECK_433, SETTINGS_P4, SETTINGS_RELAY, STATE, STATE_DECK, STATE_P4, STATE_RELAY, Board, FakeDeck, FakeLily, FakeP4, FakeRelay  # noqa: E402
 from radio_link import LinkError, NoAnswer      # noqa: E402
 
 try:
@@ -429,6 +429,48 @@ class TestDeck(unittest.TestCase):
             self.until(lambda: (self.st["gps"].get("radio") or {}).get("radio") == "SX1262, 865 MHz")
 
 
+class TestRelay(unittest.TestCase):
+    """A relay on a T3-S3 on the bridge's cable: it has no GPS, and some of its settings are words"""
+
+    until, bridge = TestOnTheCable.until, TestP4.bridge
+
+    def test_on_the_cable(self):
+        with FakeRelay() as r:
+            rl = self.bridge(r)
+            b = self.until(lambda: self.st["board"]["settings"] and self.st["board"]["state"] and self.st["board"])
+            self.assertEqual({k: self.st["gps"]["radio"][k] for k in ("board", "radio", "lily", "gps", "forgets")},
+                             {"board": "T3-S3", "radio": "SX1262, 865 MHz", "lily": True, "gps": False, "forgets": False})
+            self.assertEqual(b["state"]["hears"][0], {"call": "ZL2XYZ-9", "rssi": -92, "ago_s": 12})
+            # it says that it has nowhere to keep a track, and that isn't something wrong with it
+            self.until(lambda: self.st["gps"]["info"])
+            self.assertEqual((self.st["gps"]["state"], self.st["gps"]["error"], self.st["gps"]["info"]["fix"]), ("connected", None, None))
+            self.until(lambda: self.st["link"]["hz"] == 865000000 and self.st["link"]["whole"])
+            rl.lily.command("board_set", {"place": "-37.78701, 175.27930", "wifi_ssid": "Whānau", "wifi_pw": "not so secret", "ap_pw": "x" * 64, "call": "RUAPEH"})
+            b = self.until(lambda: self.st["board"]["result"] and self.st["board"])
+            self.assertEqual([x["field"] for x in b["result"]["refused"]], ["ap_pw"])
+            own = radio_lily.own_rows(b["settings"])
+            self.assertEqual([own[k]["value"] for k in ("place", "wifi_ssid", "wifi_pw", "ap_pw")], ["-37.78701, 175.27930", "Whānau", "", "35091237"])
+            self.assertEqual((r.secrets, b["settings"]["call"]), ({"wifi_pw": "not so secret"}, "RUAPEH"))
+
+    def test_a_radio_with_a_gps(self):
+        """... and with no room for a track all the same: that is something wrong"""
+        with FakeRelay() as r:
+            r.version = r.version.replace(b"features=", b"features=NAV,")
+            self.bridge(r)
+            self.until(lambda: self.st["gps"]["info"] and self.st["gps"]["error"])
+            self.assertEqual((self.st["gps"]["radio"]["gps"], self.st["gps"]["error"]), (True, "The radio has no navigation storage"))
+
+    def test_what_its_own_can_be(self):
+        own = radio_lily.own_rows(SETTINGS_RELAY)
+        self.assertEqual(list(own), ["passes", "place", "ap_on", "ap_pw", "wifi_on", "wifi_ssid", "wifi_pw"])
+        for k, good, bad in (("place", ("", "-37.78701, 175.27930", "x" * 40), ("x" * 41, None, 3, True, ["x"])), ("ap_pw", ("x" * 63,), ("x" * 64, "a\nb", "a\0")),
+                             ("wifi_ssid", ("Whānau", "a" * 32, "ā" * 16), ("a" * 33, "ā" * 17)), ("wifi_pw", ("", " with spaces ", "p" * 63), ("p" * 64, 12345678))):
+            for v in good:
+                self.assertTrue(radio_lily.own_ok(own[k], v), (k, v))
+            for v in bad:
+                self.assertFalse(radio_lily.own_ok(own[k], v), (k, v))
+
+
 class TestPanel(unittest.TestCase):
     """The panel with a T-Beam Supreme on the cable, as the bridge's status file has it"""
 
@@ -556,7 +598,7 @@ class TestItsPage(unittest.TestCase):
     def bridge(self, name, radio, settings, state, result=None):
         os.makedirs(os.path.dirname(tropo_pi.BRIDGE_STATUS), exist_ok=True)
         with open(tropo_pi.BRIDGE_STATUS + ".new", "w") as f:
-            json.dump({"gps": {"state": "up to date", "radio": {"id": "x", "board": name, "radio": radio, "lily": True}},
+            json.dump({"gps": {"state": "up to date", "radio": {"id": "x", "board": name, "radio": radio, "lily": True, "gps": name != "T3-S3"}},
                        "board": {"on": True, "name": name, "radio": radio, "settings": settings, "state": state, "result": result}}, f)
         os.replace(tropo_pi.BRIDGE_STATUS + ".new", tropo_pi.BRIDGE_STATUS)
         tropo_pi._bridge_cache = (0.0, None)
@@ -643,6 +685,55 @@ class TestItsPage(unittest.TestCase):
         self.assertEqual(g.evaluate("[...document.querySelectorAll('#ly-own h2')].map(e => e.textContent)"), ["Which T-Deck it is", "Its screen", "When a message comes"])
         if os.environ.get("PICS"):
             g.locator("#s-lily").screenshot(path=os.path.join(os.environ["PICS"], "deck-page.png"))
+        self.assertEqual(self.errors, [])
+
+    def test_a_relay(self):
+        """What it is called goes by its own words, some of its settings are words, and its place can be the one where this is"""
+        g, own = self.page, copy.deepcopy(SETTINGS_RELAY)
+        self.bridge("T3-S3", "SX1262, 865 MHz", own, STATE_RELAY)
+        g.goto(self.url + "#lily")
+        g.wait_for_function("document.body.classList.contains('lily')")
+        g.evaluate("go('s-lily')")
+        g.wait_for_selector("#lo-place")
+        now = self.now()
+        self.assertEqual((g.text_content("#ttl"), now["Battery"], now["Passed on"], now["It hears"], now["Tropo Relay"]),
+                         ("T3-S3 relay", "67 %, 3.91 V", "31 for everybody, 12 for one station", "ZL2XYZ-9, -92 dBm, 12 s ago", "0.1"))
+        self.assertEqual(now[""], "ZL1ABC-7, -108 dBm, 2 min ago")
+        for no in ("GPS", "Unread on it"):
+            self.assertNotIn(no, now)
+        self.assertEqual(g.evaluate("api('/api/gps/status?who=radio')"), {"receivers": []})    # (nor is there a GPS of it to look at)
+        label = "(id) => $(id).closest('.check, .field').querySelector('span').textContent"
+        self.assertEqual([g.evaluate(label, i) for i in ("ly-call", "ly-ssid", "ly-blink", "ly-beacon_text")],
+                         ["Its name: 3 to 6 letters and digits. It needs no callsign", "A number after it", "Blink the light when it passes something on", "Its text"])
+        self.assertEqual((g.text_content("#ly-oh"), g.is_visible("#ly-track_m"), g.is_visible("#ly-replies"), g.is_visible("#ly-usb_charge")), ("Its screen", False, False, False))
+        self.assertEqual(g.evaluate("['place', 'ap_pw', 'wifi_ssid', 'wifi_pw'].map(i => [$('lo-' + i).type, $('lo-' + i).value, $('lo-' + i).maxLength])"),
+                         [["text", "", 40], ["text", "35091237", 63], ["text", "", 32], ["text", "", 63]])
+        # its place: with none known here it stays as it is, and then the one where this is
+        here = g.locator("#ly-own button", has_text="Use my position")
+        g.evaluate("gfix = null")
+        here.click()
+        self.assertEqual((g.input_value("#lo-place"), g.is_disabled("#ly-save")), ("", True))
+        g.evaluate("gfix = { lat: -37.7870104, lon: 175.2793 }")
+        here.click()
+        self.assertEqual((g.input_value("#lo-place"), g.is_disabled("#ly-save")), ("-37.78701, 175.27930", False))
+        g.fill("#lo-wifi_ssid", " Home ")
+        g.fill("#lo-wifi_pw", " a password ")
+        if os.environ.get("PICS"):
+            g.locator("#s-lily").screenshot(path=os.path.join(os.environ["PICS"], "relay-page.png"))
+        g.click("#ly-save")
+        g.wait_for_function("LY.asked > 0")
+        self.assertEqual(tropo_pi.pkt().take_cmds(), [("board_set", {"place": "-37.78701, 175.27930", "wifi_ssid": "Home", "wifi_pw": " a password "})])
+        # it takes them: the password goes from the page with that
+        rows = radio_lily.own_rows(own)
+        rows["place"]["value"] = "-37.78701, 175.27930"
+        self.bridge("T3-S3", "SX1262, 865 MHz", own, STATE_RELAY, {"t": time.time() + 1, "error": None, "refused": []})
+        g.wait_for_function("!LY.saved")
+        self.assertEqual(g.evaluate("[$('lo-place').value, $('lo-wifi_ssid').value, $('lo-wifi_pw').value, LY.dirty.size]"), ["-37.78701, 175.27930", "", "", 0])
+        # a T-Beam after it: its own words again
+        self.bridge("T-BEAM-SUPREME", "SX1262, 865 MHz", SETTINGS, STATE)
+        g.wait_for_function("!document.querySelector('#lo-place')")
+        self.assertEqual([g.evaluate(label, i) for i in ("ly-call", "ly-blink")], ["Callsign: letters and digits, no SSID", "Blink the light for messages"])
+        self.assertTrue("GPS" in self.now() and "It hears" not in self.now() and g.text_content("#ly-oh") == "Its screen, track and battery")
         self.assertEqual(self.errors, [])
 
 
