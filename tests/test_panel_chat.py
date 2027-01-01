@@ -59,18 +59,18 @@ class TestPanelChat(unittest.TestCase):
     def test_there_and_back(self):
         j = self.get("/api/chat")
         self.assertEqual((j["posts"], j["this"], j["why"]), ([], {"what": "Pi", "name": "Tropo"}, None))
-        r = self.c.post("/api/chat", json={"text": "Fish are biting", "who": "Nathan"}, headers=PANEL)
+        r = self.c.post("/api/chat", json={"text": "Fish are biting", "who": "Kim"}, headers=PANEL)
         self.assertTrue(r.get_json()["ok"])
         self.assertTrue(until(lambda: self.p4.state()["posts"]))
         self.assertEqual({k: self.p4.state()["posts"][0][k] for k in ("who", "on", "what", "text")},
-                         {"who": "Nathan", "on": "Tropo", "what": "Pi", "text": "Fish are biting"})
+                         {"who": "Kim", "on": "Tropo", "what": "Pi", "text": "Fish are biting"})
         self.p4.post("Where?", who="Sam")
         self.assertTrue(until(lambda: self.get("/api/status")["unread"]["chat"] == 1))
         news = [i for i in self.get("/api/summary")["items"] if i["kind"] == "chat"]
         self.assertEqual([(i["who"], i["text"]) for i in news], [("Sam", "Tropo Chat · Where?")])
         j = self.get("/api/chat?rev=0")
         self.assertEqual([p["text"] for p in j["posts"]], ["Fish are biting", "Where?"])
-        self.assertEqual(j["name"], "Nathan")
+        self.assertEqual(j["name"], "Kim")
         self.assertTrue(until(lambda: [(h["what"], h["name"]) for h in self.get("/api/chat")["here"]] == [("T-Display P4", "P4")]))
         self.assertNotIn("posts", self.get("/api/chat?rev=%d" % j["rev"]))
         self.c.post("/api/chat/read", json={}, headers=PANEL)
@@ -88,7 +88,7 @@ class TestPanelChat(unittest.TestCase):
         from PIL import Image
         b = io.BytesIO()
         Image.new("RGB", (4000, 3000), (200, 30, 30)).save(b, "JPEG", quality=95)
-        r = self.c.post("/api/chat", data={"text": "Look", "who": "Nathan", "photo": (io.BytesIO(b.getvalue()), "IMG_1.JPG")}, headers=PANEL)
+        r = self.c.post("/api/chat", data={"text": "Look", "who": "Kim", "photo": (io.BytesIO(b.getvalue()), "IMG_1.JPG")}, headers=PANEL)
         self.assertTrue(r.get_json()["ok"], r.data)
         pid = r.get_json()["id"]
         self.assertTrue(until(lambda: any(p["id"] == pid and p["photo"]["here"] for p in self.p4.state()["posts"])))
