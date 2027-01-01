@@ -132,6 +132,7 @@ in the place of the map's own where both have one, and lays the aerial photos th
 | `<column>_<row>.sq` | All squares of levels 0 to 3 that lie in this one of level 3 (4 km). `TROPOSQ1`, how many squares (u32), then for each its level, column, row and a 0 (i16 each), its lowest and highest (f32), where in the file it starts and how long it is (u32); then the squares, each a PNG like the ones in `t/`. Little endian |
 | `top.sq` | The same, of levels 4 to 8 |
 | `<column>_<row>.up`, `top.up` | What stands on the ground of the same squares, of levels 0 to 4, where there is anything: `TROPOUP1` and the same list (its highest is how tall the tallest is), then for each square its 525 rows of 525 cells as they would be in a PNG (the filter's number, then a byte to a cell; zlib) |
+| `<column>_<row>.is`, `top.is` | What that is, of the same squares and laid out in the same way: `TROPOIS1`. A byte to a cell: 0 a tree, 1 a building, and from 2 on a roof that a tree hangs over: how high that roof is, as a byte of `.up` says it. What is neither, a car, a fence, a bridge, is a 1 |
 | `ground.json` | `areas`: what each is called, where it is looked at from (`place`: east, north, how far off, facing, tilt, height), what is said of its heights, whose they are, its names, its box, and the colours of its heights; `over`: the SHA-256 of each of the map's own squares that one here was made from |
 
 Its cells are kind 253, ground, and 255, water. Heights are kept to 2 cm. A byte of what stands on it, *b*, is *b* x 5 cm up to 120, 6 m and (*b* - 120) x 12.5 cm up to 200, and 16 m and
@@ -142,6 +143,19 @@ cubic spline), lifted 1.1 m from NZVD2016 to the map's chart datum, and evened f
 what is as low as the middle of the water, inside an outline or up to 40 m beside it. Beyond the edge, over 400 m, the map's rough land is bent to meet it. What
 stands on it is LINZ's surface model of the same flights less that ground: what is under 40 cm is left out, and what is smaller than 6 m², the wires with it; where the surface is rough all over, as a tree's
 is, it is kept to 0.25 m. The program that does it is Tropo Tab's `tools/ground/make.py`.
+
+Which of it is a building and which a tree is from the laser's own points, which say what each of them lay on. The newest there are of Hamilton are two years older than the heights (10 November 2023, 24 to a square
+metre: Hamilton, Waikato, New Zealand 2023, flown by Woolpert NZ Ltd for Hamilton City Council, distributed by [OpenTopography](https://opentopography.org) and Toitū Te Whenua Land Information New Zealand,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). What was built since is told by its even roof. The programs are Tropo Tab's `tools/ground/points.py` and `tools/ground/finer.py`.
+
+## closer
+
+Hamilton's ground, and what stands on it, every half metre: a level before the map's first, -1, whose squares are 256 m wide. It is the town as Stats NZ draws it (urban areas 2026, CC BY 4.0), 128 km²: 1,956 squares in
+packs like those of `ground/`, `.sq`, `.up` and `.is`, one for each square of level 3. Only Tropo Tab fetches it, when it is asked to (**GPS > Hamilton close up**), with the town's aerial photos, which are in
+[a release](https://github.com/cheeseoverdose/tropo-tab/releases/tag/hamilton-photos) of that repository.
+
+It is made from the same points and the same heights as `ground/`, and under the same licences. The ground is as high as the heights of November 2025 have it, and what the points of 2023 have that is finer than a metre, a
+kerb's edge, a drain, is added to that where the two agree. Buildings and trees are as the points have them where the same still stands there; what has been built, pulled down or has grown since is from the heights.
 
 ## Depths from photos
 
