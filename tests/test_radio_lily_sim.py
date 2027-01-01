@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
 os.environ["TROPO_ON_BATTERY"] = "1"
@@ -144,6 +145,22 @@ class Two(unittest.TestCase):
         self.assertLess(abs(fix["lat"] + 37.662), 0.01)
         self.assertEqual(fix["sats"], 14)
         self.assertLess(abs(fix["time"] - time.time()), 3600)
+
+    def test_2a_satellites(self):
+        """Its satellites, asked for while the GPS status page is open and not before"""
+        a = self.a
+        self.ok(wait(lambda: a.st["gps"]["radio"]))
+        if not a.st["gps"]["radio"]["sky"]:
+            self.skipTest("a firmware from before it told them")
+        self.ok(wait(lambda: a.st["board"]["state"]["gps"] == "fix", 40))
+        with mock.patch.object(gps_store, "WATCH", os.path.join(self.tmp, "watch")):
+            self.assertIsNone(wait(lambda: a.st.get("sky"), 2))
+            k = self.ok(wait(lambda: gps_store.watch(gps_store.SKY) or a.st["sky"]["fix"] and a.st["sky"]))
+        self.assertEqual((k["has"], k["word"], k["why"]), (True, "3D fix", ""))
+        self.assertGreater(k["used"], 5)
+        self.assertEqual(sum(s[5] for s in k["sky"]), k["used"])
+        self.assertTrue(all(s[0] in "GRECJS" and -1 <= s[2] <= 90 and -1 <= s[3] < 360 for s in k["sky"]), k["sky"])
+        self.assertLess(k["off_m"], 20)
 
     def test_3_settings(self):
         a = self.a

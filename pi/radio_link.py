@@ -363,7 +363,8 @@ class RadioLink(threading.Thread):
         # of itself: it runs on a battery, and its clock is right
         self.lily = radio_lily.Control(self._request, status, log, link_error=LinkError, no_answer=NoAnswer,
                                        battery=os.environ.get("TROPO_ON_BATTERY") == "1",
-                                       clock_ok=lambda: os.environ.get("TROPO_CLOCK_RIGHT") == "1")
+                                       clock_ok=lambda: os.environ.get("TROPO_CLOCK_RIGHT") == "1",
+                                       looked=lambda: gps_store.watched(gps_store.SKY))
         if self.packet is not None:
             self.packet.other_cmd = lambda kind, arg: (self.sat if kind.startswith("sat_") else self.lily).command(kind, arg)
         import radio_power
@@ -634,6 +635,7 @@ class RadioLink(threading.Thread):
         self.radio = {"id": uid, "board": kv.get("board", "radio"), "firmware": kv.get("git", ""),
                       "forgets": FORGET_FEATURE in self.features,   # it deletes a day of its track when asked
                       "everyone": "MSG_ALL" in self.features,       # it sends an APRS message to everyone, and tells which came so
+                      "sky": radio_lily.FEATURE_SKY in self.features,       # it tells which satellites its GPS hears
                       "radio": kv.get("radio"),                     # the radio inside, where it says ("SX1262, 865 MHz")
                       "lily": radio_lily.FEATURE_LINK in self.features}     # one of LilyGO's, that runs the link itself
         if self.radio["lily"] and not most:

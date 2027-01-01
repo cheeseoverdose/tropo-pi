@@ -29,7 +29,7 @@ import radio_link    # noqa: E402
 import radio_lily    # noqa: E402
 import tlink         # noqa: E402
 import tropo_pi      # noqa: E402
-from fake_lily import NOT_TOLD, SETTINGS, SETTINGS_DECK, SETTINGS_DECK_433, SETTINGS_P4, STATE, STATE_DECK, STATE_P4, Board, FakeDeck, FakeLily, FakeP4  # noqa: E402
+from fake_lily import STARS, NOT_TOLD, SETTINGS, SETTINGS_DECK, SETTINGS_DECK_433, SETTINGS_P4, STATE, STATE_DECK, STATE_P4, Board, FakeDeck, FakeLily, FakeP4  # noqa: E402
 from radio_link import LinkError, NoAnswer      # noqa: E402
 
 try:
@@ -172,10 +172,11 @@ class TestEngine(unittest.TestCase):
 
 class TestControl(unittest.TestCase):
     def setUp(self):
-        self.t, self.st, self.right = 100.0, {}, True
+        self.t, self.st, self.right, self.looking = 100.0, {}, True, False
         self.radio = Board()
         self.c = radio_lily.Control(self.radio.request, lambda **kw: self.st.update(kw), lambda *a: None, lambda: self.t,
-                                    lambda: 1.8e9, LinkError, NoAnswer, battery=True, clock_ok=lambda: self.right)
+                                    lambda: 1.8e9, LinkError, NoAnswer, battery=True, clock_ok=lambda: self.right,
+                                    looked=lambda: self.looking)
 
     def turns(self, n=6, dt=1.0):
         for _ in range(n):
@@ -228,6 +229,28 @@ class TestControl(unittest.TestCase):
         self.found()
         self.turns()
         self.assertIsNone(self.radio.time)
+
+    def test_its_satellites_only_while_looked_at(self):
+        self.c.reset("id", ["LINK_MSG", "BOARD", "SKY"], {"board": "T-DECK"})
+        self.turns(20)
+        self.assertNotIn(2, self.radio.gets)
+        self.looking = True
+        self.turns(20)
+        self.assertEqual((self.st["sky"]["word"], self.st["sky"]["sky"]), ("3D fix", STARS))
+        self.assertAlmostEqual(self.st["sky"]["at"], self.t, delta=2)
+        n = self.radio.gets.count(2)
+        self.assertGreater(n, 13)                           # (each second, and what else is read goes on beside it)
+        self.assertGreater(self.radio.gets[-20:].count(1), 1)
+        self.looking = False
+        self.turns(20)
+        self.assertEqual(self.radio.gets.count(2), n)
+        self.c.reset(None)
+        self.assertIsNone(self.st["sky"])
+        # a firmware from before it could isn't asked
+        self.looking = True
+        self.found()
+        self.turns(20)
+        self.assertEqual((self.radio.gets.count(2), self.st["sky"]), (n, None))
 
     def test_gone(self):
         self.found()

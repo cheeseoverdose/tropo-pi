@@ -24,6 +24,7 @@ NUDGE = os.environ.get("TROPO_GPS_NUDGE", "/run/tropo-bridge/gps-nudge")
 # ... and touches this while a map is following the radio (the 3D sea floor): the radio is asked where it is each second
 WATCH = os.environ.get("TROPO_GPS_WATCH", "/run/tropo-bridge/gps-watch")
 WATCH_S = 5.0
+SKY = "-sky"     # (and this one beside it while its satellites are looked at, the GPS status page)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS points (
@@ -87,19 +88,20 @@ def nudged():
         return False
 
 
-def watch():
-    """The panel: a map is following the radio, for the next few seconds"""
+def watch(what=""):
+    """The panel: a map is following the radio, for the next few seconds; or (SKY) its satellites are looked at"""
     try:
-        with open(WATCH, "a"):
-            os.utime(WATCH)
+        with open(WATCH + what, "a"):
+            os.utime(WATCH + what)
     except OSError:
         pass                # no bridge here
 
 
-def watched():
-    """The cable's owner: a map is following the radio (abs: the Pi's clock may have been set in between)"""
+def watched(what=""):
+    """The cable's owner: a map is following the radio, or (SKY) its satellites are looked at (abs: the Pi's clock may have
+    been set in between)"""
     try:
-        return abs(time.time() - os.stat(WATCH).st_mtime) < WATCH_S
+        return abs(time.time() - os.stat(WATCH + what).st_mtime) < WATCH_S
     except OSError:
         return False
 

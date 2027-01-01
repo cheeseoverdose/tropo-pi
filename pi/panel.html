@@ -279,6 +279,29 @@ textarea, select { width:100%; font:inherit; font-size:17px; padding:11px; borde
   padding:8px; background:#11161b; border:1px solid var(--line); border-radius:16px; box-shadow:0 6px 18px rgba(0,0,0,.55); }
 #g-selbar > * { flex:1; } #g-selbar[hidden] { display:none; }
 @media (min-width:1000px) { #g-selbar { bottom:14px; } }
+/* GPS status: has it a fix, how good is that, and the satellites it comes from, where they are in the sky and how strong */
+.gn { --gn-G:#338ced; --gn-R:#e76624; --gn-E:#00a888; --gn-C:#d28e05; --gn-J:#e24d8b; --gn-S:#0aac23;
+  display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 330px), 1fr)); gap:0 20px; align-items:start; }
+.gn-top { display:flex; justify-content:space-between; gap:14px; align-items:flex-start; }
+.gn-top b { display:block; font-size:26px; line-height:1.15; } .gn-top small { color:var(--dim); font-size:14px; } .gn-off { text-align:right; }
+.gn-sky { display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; justify-content:center; margin-top:10px; }
+#gn-sky { flex:0 1 320px; } #gn-sky svg { display:block; width:100%; touch-action:manipulation; }
+#gn-sky text { font:600 8px system-ui, sans-serif; text-anchor:middle; dominant-baseline:central; fill:var(--dim2); }
+#gn-sky .rim { fill:none; stroke:var(--line); } #gn-sky .rim.out { stroke:var(--dim); } #gn-sky .hit { fill:transparent; }
+#gn-sky g[data-k] { cursor:pointer; } #gn-sky .used { fill:var(--c); } #gn-sky .used + text { fill:#0b1014; } #gn-sky .heard { fill:var(--card); stroke:var(--c); stroke-width:1.6; }
+#gn-sky .deaf { fill:var(--dim); } #gn-sky .pick { fill:none; stroke:var(--fg); stroke-width:1.4; }
+#gn-kinds { flex:1 1 150px; max-width:260px; display:grid; grid-template-columns:auto 1fr auto; gap:7px 9px; align-items:center; font-size:15px; }
+#gn-kinds i { width:11px; height:11px; border-radius:50%; background:var(--c); } #gn-kinds span:nth-child(3n) { color:var(--dim2); font-variant-numeric:tabular-nums; text-align:right; }
+#gn-one { min-height:1.35em; margin:6px 0; color:var(--fg); }
+.gn-bars { position:relative; display:flex; gap:6px; align-items:flex-end; height:112px; padding-bottom:16px; margin-right:38px; border-bottom:0; }
+.gn-bars > div { display:flex; gap:2px; align-items:flex-end; height:100%; flex:var(--n) 1 0; min-width:0; position:relative; border-bottom:1px solid var(--line); }
+#gn-do { margin-top:12px; }
+.gn .gn-bars button { appearance:none; flex:1 1 0; min-width:0; max-width:24px; height:100%; min-height:0; padding:0; border:0; box-shadow:none; background:none; border-radius:0; display:flex; align-items:flex-end; position:relative; }
+.gn .gn-bars button i { display:block; width:100%; height:var(--h); min-height:2px; border-radius:3px 3px 0 0; border:1.5px solid var(--c); border-bottom:0; } .gn .gn-bars button.used i { background:var(--c); }
+.gn .gn-bars button.pick i { outline:1.5px solid var(--fg); }
+.gn-bars small { position:absolute; left:0; right:0; bottom:-15px; font-size:10px; line-height:12px; font-weight:500; text-align:center; color:var(--dim2); white-space:nowrap; }
+.gn-bars .lv { position:absolute; left:0; right:-38px; bottom:calc(16px + (100% - 16px) * var(--at)); height:0; border-top:1px dashed var(--line); display:block; flex:none; }
+.gn-bars .lv small { left:auto; right:0; bottom:auto; top:-14px; }
 /* The GPS page's map (map.js): the radio's own map, the contour lines, the radio's tracks on top */
 .tmap { position:relative; height:min(62vh, 560px); min-height:280px; background:#0b0f12; overflow:hidden;
   border-radius:var(--radius); -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
@@ -986,6 +1009,7 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
   <div class="col">
     <div class="card" id="g-mapcard"><div id="g-mapbox"></div></div>
     <div class="card rows" id="g-3dcard">
+      <a href="#" data-go="s-gpsnow" id="g-nowrow" hidden><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="15.2" cy="8.8" r="1.2"/></svg><span class="grow">GPS status</span><span class="val" id="g-nowv">–</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a>
       <a href="/3d"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span class="grow">3D sea floor</span><span class="val">Coromandel to White Island</span><svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></a>
     </div>
     <div class="card" id="g-daycard" hidden>
@@ -1002,6 +1026,26 @@ body.pc #s-aprs .tmap { height:calc(100vh - 200px); min-height:420px; }
 </section>
 
 <!-- More: the rest, each a page of its own -->
+<section id="s-gpsnow" data-tab="s-gps" data-title="GPS status">
+  <div class="seg3" id="gn-who" hidden></div>
+  <p class="note center" id="gn-none" hidden>No GPS here now. Connect a radio that has one.</p>
+  <div class="gn" id="gn">
+    <div class="card">
+      <div class="gn-top"><div><b id="gn-word">–</b><small id="gn-count"></small></div><div class="gn-off" id="gn-offbox"><b id="gn-off"></b><small>how far off it may be</small></div></div>
+      <p class="note" id="gn-why" hidden></p>
+      <button class="primary wide" id="gn-do" hidden></button>
+      <div id="gn-stars" hidden>
+        <div class="gn-sky"><div id="gn-sky"></div><div id="gn-kinds"></div></div>
+        <p class="note center" id="gn-one"></p>
+        <div class="gn-bars" id="gn-bars"></div>
+        <p class="note">Filled: your position comes from it. Outline: heard, not used. A dot: up there, not heard. The middle is straight overhead, the rim is the horizon.</p>
+      </div>
+      <p class="note" id="gn-nostars" hidden></p>
+    </div>
+    <div class="card"><h2>Details</h2><div class="kv" id="gn-kv"></div></div>
+  </div>
+</section>
+
 <section id="s-more" data-title="More">
   <h3 class="grp">Reference</h3>
   <div class="card rows">
@@ -1874,6 +1918,7 @@ function go(id, quiet) {
   if (id === "s-wx" && !$("log").hidden) loadLog();
   if (id === "s-gps") { gpsMap(); loadGps(true).catch(e => toast(e.message)); packCards().catch(() => {}); }
   if (id === "s-gps" || id === "s-aprs") plLoad(true).catch(() => {});
+  if (id === "s-gps" || id === "s-gpsnow") gnLook();
   if (id === "s-pics" || (side && tab === "s-pics")) loadReceived().catch(e => toast(e.message));
   if (id === "s-pkt") pkPoll();
   if (id === "s-dmr") { dmRev = null; dmPoll(); }
@@ -2676,6 +2721,87 @@ $("g-all").addEventListener("toggle", () => {
   try { localStorage.setItem("gps.all", open ? "1" : "0"); } catch (e) { /* no storage here */ }
   if (!open && gpsSel) { gpsSel = null; drawDays(); }
 });
+// --- GPS status: each GPS that can be looked at from here (the radio's; on a tablet its own and a phone's too, which Tropo
+// Tab puts in), with a fix or what it waits for, how far off that may be, and its satellites
+const GN_KINDS = { G: "GPS", R: "GLONASS", E: "Galileo", C: "BeiDou", J: "QZSS", S: "SouthPAN" }, GN_SHORT = { G: "GPS", R: "GLO", E: "GAL", C: "BEI", J: "QZ", S: "SP" }, GN_TOP = 52;
+let gnJ = null, gnWho = "", gnPick = "", gnT = null, gnBusy = false;
+const gnName = r => r.title || (r.lily ? LILY[r.board] || r.board || "The radio" : "DM-32UV");
+const gnBest = list => list.find(r => r.uses) || list.find(r => r.fix) || list[0];          // (uses: the one that the position here comes from)
+const gnOff = r => r.off_m === undefined || r.off_m === null ? "" : (r.off_own ? "within " : "about ") + (r.off_m < 10 && r.off_own ? Math.max(0.1, r.off_m).toFixed(1) : Math.max(1, Math.round(r.off_m))) + " m";
+const gnSpan = s => s < 100 ? Math.round(s) + " s" : dur(s), gnUse = r => Math.max(r.heard || 0, r.used || 0);
+const gnSide = az => COMPASS[Math.round(az / 22.5) % 16];
+function gnLine(r) { return r.word + (r.fix && r.used ? ", " + r.used + " satellites" : !r.fix && r.heard ? ", hears " + r.heard : ""); }
+// The row on the GPS page: there while there is a GPS to look at
+function gnRow(list) {
+  const r = gnBest(list); hid($("g-nowrow"), !r); if (!r) return;
+  txt($("g-nowv"), gnLine(r)); cls($("g-nowv"), "val" + (r.fix ? " good" : ""));
+}
+function gnSat(r) {
+  const s = (r.stars || []).find(x => x[0] + x[1] === gnPick);
+  return s ? (GN_KINDS[s[0]] || "") + " " + s[1] + ": " + (s[2] < 0 ? "" : s[2] + "° up" + (s[3] < 0 ? "" : " in the " + gnSide(s[3])) + ", ") + (s[4] ? "signal " + s[4] + (s[4] >= 42 ? " (strong)" : s[4] >= 33 ? " (fair)" : " (weak)") : "not heard") + (s[5] ? ", in use" : "")
+    : "Tap a satellite to see which it is.";
+}
+function gnDrawStars(r) {
+  const all = r.stars || [], key = JSON.stringify([r.who, all, gnPick]); hid($("gn-stars"), !all.length); hid($("gn-nostars"), !!all.length || !!r.button);
+  txt($("gn-nostars"), r.nostars || (r.who !== "radio" ? "No satellites yet." : r.sky ? "No satellites yet." : r.lily ? "To see its satellites here, update its firmware (More > Firmware)." :
+    "The DM-32UV shows its satellites on its own screen: on its map, Menu > Satellites."));
+  if (!all.length || key === gnDrawStars.k) return; gnDrawStars.k = key;
+  const col = k => "--c:var(--gn-" + (GN_KINDS[k] ? k : "S") + ")", at = s => { const d = 100 * (90 - s[2]) / 90, a = s[3] * Math.PI / 180; return [(d * Math.sin(a)).toFixed(1), (-d * Math.cos(a)).toFixed(1)]; };
+  const rank = s => s[5] ? 2 : s[4] ? 1 : 0, dots = all.filter(s => s[2] >= 0 && s[3] >= 0).sort((a, b) => rank(a) - rank(b)).map(s => {
+    const [x, y] = at(s), k = rank(s), id = s[0] + s[1], pick = id === gnPick ? '<circle class="pick" r="10.5"/>' : "";
+    return `<g data-k="${id}" transform="translate(${x} ${y})" style="${col(s[0])}"><circle class="hit" r="12"/>${pick}${k ? `<circle class="${k > 1 ? "used" : "heard"}" r="7.5"/><text>${s[1]}</text>` : '<circle class="deaf" r="2.2"/>'}</g>`; });
+  $("gn-sky").innerHTML = `<svg viewBox="-118 -118 236 236" role="img" aria-label="The satellites in the sky">${[100, 66.7, 33.3].map((q, i) => `<circle class="rim${i ? "" : " out"}" r="${q}"/>`).join("")}` +
+    `<path class="rim" d="M-100 0H100M0-100V100"/><text y="-110">N</text><text x="110">E</text><text y="110">S</text><text x="-110">W</text>${dots.join("")}</svg>`;
+  const kinds = Object.keys(GN_KINDS).map(k => [k, all.filter(s => s[0] === k)]).filter(([, l]) => l.length);
+  $("gn-kinds").innerHTML = kinds.map(([k, l]) => { const heard = l.filter(s => s[4]).length, used = l.filter(s => s[5]).length;
+    return `<i style="${col(k)}"></i><span>${GN_KINDS[k]}</span><span>${k === "S" ? r.corrected ? "in use" : heard ? "heard" : "not heard" : used + " of " + Math.max(heard, used)}</span>`; }).join("");
+  const bars = kinds.map(([k, l]) => [k, l.filter(s => s[4])]).filter(([, l]) => l.length), n = bars.reduce((a, [, l]) => a + l.length, 0), many = n * 21 > ($("gn-bars").clientWidth || 300);
+  $("gn-bars").innerHTML = [[42, "strong"], [33, "fair"]].map(([v, t]) => `<span class="lv" style="--at:${v / GN_TOP}"><small>${t}</small></span>`).join("") + bars.map(([k, l]) => `<div style="${col(k)}; --n:${l.length}">` +
+    l.map((s, i) => `<button type="button" data-k="${k + s[1]}" class="${(s[5] ? "used" : "") + (k + s[1] === gnPick ? " pick" : "")}" aria-label="${GN_KINDS[k]} ${s[1]}, signal ${s[4]}"><i style="--h:${Math.min(100, 100 * s[4] / GN_TOP).toFixed(0)}%"></i>${many ? "" : `<small>${s[1]}</small>`}</button>`).join("") +
+    (many ? `<small>${GN_SHORT[k]}</small>` : "") + "</div>").join("");
+}
+function gnDraw() {
+  const list = gnJ.receivers; gnRow(list);
+  if (!list.some(r => r.who === gnWho)) gnWho = (gnBest(list) || {}).who || "";
+  const r = list.find(x => x.who === gnWho); hid($("gn"), !r); hid($("gn-none"), !!r); hid($("gn-who"), list.length < 2);
+  const k = JSON.stringify(list.map(x => [x.who, gnName(x), x.who === gnWho])), seg = $("gn-who");
+  if (seg.dataset.k !== k) { seg.dataset.k = k; seg.replaceChildren(...list.map(x => { const b = document.createElement("button"); b.type = "button"; b.textContent = gnName(x); b.className = x.who === gnWho ? "on" : "";
+    b.onclick = () => { gnWho = x.who; gnPick = ""; gnDraw(); gnLook(); }; return b; })); }
+  if (!r) return;
+  txt($("gn-word"), r.word); cls($("gn-word"), r.fix ? "good" : "warn"); hid($("gn-offbox"), !r.fix || !gnOff(r)); txt($("gn-off"), gnOff(r));
+  txt($("gn-count"), r.used || r.heard ? (r.fix ? "from " + r.used + " satellites" : "hears " + gnUse(r) + " satellites") : "");
+  hid($("gn-why"), !r.why); txt($("gn-why"), r.why || ""); hid($("gn-do"), !r.button); if (r.button) { txt($("gn-do"), r.button[0]); $("gn-do").onclick = () => window.gnAct && gnAct(r.button[1]); }
+  gnDrawStars(r); txt($("gn-one"), gnSat(r));
+  const w = r.where, l = r.last, best = Math.max(0, ...(r.stars || []).map(s => s[4])), rows = [], put = (a, b) => rows.push([a, b]), ll = p => p.lat.toFixed(5) + ", " + p.lon.toFixed(5);
+  if (w) {
+    put("Position", ll(w)); const g = window.TropoMap && w.lat < -30 && w.lat > -50 && w.lon > 165 && w.lon < 180 && TropoMap.lib.grid(w.lat, w.lon);
+    if (g) put("NZTM", Math.round(g[0] + TropoMap.lib.OX).toLocaleString("en").replace(/,/g, " ") + " E  " + Math.round(g[1] + TropoMap.lib.OY).toLocaleString("en").replace(/,/g, " ") + " N");
+    put("Height", w.alt === null || w.alt === undefined ? "needs one satellite more" : w.alt + " m");
+    put("Speed", r.still || !w.speed_kmh || w.speed_kmh < 1.5 ? "Not moving" : Math.round(w.speed_kmh) + " km/h" + (w.course === null || w.course === undefined ? "" : ", " + gnSide(w.course) + " (" + Math.round(w.course) + "°)"));
+    if (w.time) put("GPS time", new Date(w.time * 1000).toLocaleTimeString());
+  } else if (l) { put("Last position", ll(l)); put("That was", ago(l.age)); }
+  if (r.hdop) put("Dilution", "HDOP " + r.hdop.toFixed(1) + (r.vdop ? ", VDOP " + r.vdop.toFixed(1) : "") + ": " + (r.hdop <= 2 ? "good" : r.hdop <= 5 ? "fair" : "poor"));
+  if (r.used || r.heard) put("Satellites", (r.heard === undefined ? "" : gnUse(r) + " heard, ") + (r.used || 0) + " used");
+  if (best) put("Best signal", (best >= 42 ? "Strong" : best >= 33 ? "Fair" : "Weak") + ", " + best + " dB-Hz");
+  if (r.fix && r.corrected !== undefined) put("SouthPAN", r.corrected ? "Its corrections are in use" : "Not in use");
+  if (r.first_s !== undefined) put("First fix", "took " + gnSpan(r.first_s) + (r.held_s === undefined ? "" : ", kept for " + gnSpan(r.held_s)));
+  else if (!r.fix && r.ran_s !== undefined) put("First fix", "none yet, in " + gnSpan(r.ran_s));
+  if (r.name) put("Receiver", r.name);
+  for (const [a, b] of r.more || []) put(a, b);
+  const box = $("gn-kv"); while (box.children.length > 2 * rows.length) box.lastChild.remove(); while (box.children.length < 2 * rows.length) box.append(document.createElement("div"));
+  rows.forEach(([a, b], i) => { txt(box.children[2 * i], a); txt(box.children[2 * i + 1], b); });
+}
+for (const id of ["gn-sky", "gn-bars"]) $(id).addEventListener("click", e => { const g = e.target.closest("[data-k]"); gnPick = g && g.dataset.k !== gnPick ? g.dataset.k : ""; if (gnJ) gnDraw(); });
+async function gnLook() {
+  clearTimeout(gnT); const on = cur === "s-gpsnow"; if (!on && cur !== "s-gps" || document.hidden) return;
+  if (!gnBusy) {
+    gnBusy = true;
+    try { const j = await api("/api/gps/status?who=" + (on ? gnWho : "none")); gnJ = j; if (cur === "s-gpsnow") gnDraw(); else gnRow(j.receivers); } catch (e) { /* the line at the top says so */ }
+    gnBusy = false;
+  }
+  clearTimeout(gnT); gnT = setTimeout(gnLook, cur === "s-gpsnow" ? 1000 : 4000);
+}
+document.addEventListener("visibilitychange", gnLook);
 // The map (map.js): made when the GPS page first shows, its files loaded then and not before
 let gmap = null, gmapDay = null, gfix = null;
 function gpsMap() {

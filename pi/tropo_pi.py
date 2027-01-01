@@ -2321,6 +2321,58 @@ def api_gps_now():
                    fix={k: fix.get(k) for k in keys} if age is not None else None)
 
 
+SKY_S = 6.0             # what it heard of the satellites longer ago than this isn't so now
+
+
+def radio_gps(st):
+    """The radio's GPS, for the GPS status page; None with no radio there, or one that has no GPS. st: what the bridge says.
+    who: "radio"; board; lily: it is one of LilyGO's; sky: it tells its satellites (False: it doesn't, and what follows is
+    worked out from its position alone). Then as the radio has it (the firmware's docs/cable.md, BOARD): fix, word and why,
+    used and heard, off_m (how far off it may be; off_own: by its own word), hdop...; stars: [[system, number, height over
+    the horizon, bearing (-1: not known), signal, used], ...]; and where: {lat, lon, alt, speed_kmh, course, time}, or last:
+    the same as it was, with age"""
+    link = st.get("gps") or {}
+    radio = link.get("radio")
+    if not radio or st.get("service") in ("inactive", "failed"):
+        return None
+    now = time.monotonic()
+    sky = st.get("sky") or {}
+    sky = sky if now - (sky.get("at") or -1e9) < SKY_S else {}
+    if sky.get("has") is False or ((st.get("board") or {}).get("state") or {}).get("gps") == "none":
+        return None
+    info, at = link.get("info") or {}, link.get("info_at")
+    fix = info.get("fix") if at is not None else None
+    age = now - at + fix.get("age_ms", 0) / 1000.0 if fix else None
+    live = bool(fix and age < GPS_NOW_S and "fix" in info.get("flags", ()))
+    out = {"who": "radio", "board": radio.get("board"), "lily": bool(radio.get("lily")), "sky": bool(radio.get("sky")),
+           "fix": live, "word": "Fix" if live else "No fix", "used": (fix or {}).get("sats") or 0, "stars": []}
+    if sky:
+        out.update({k: v for k, v in sky.items() if k not in ("has", "sky", "at")}, stars=sky.get("sky") or [])
+    elif live and fix.get("hdop"):
+        out.update(hdop=fix["hdop"], off_m=round(fix["hdop"] * 4), off_own=False)
+    if fix:
+        place = {k: fix.get(k) for k in ("lat", "lon", "alt", "speed_kmh", "course", "time")}
+        out.update({"where": place} if live else {"last": dict(place, age=round(age))})
+    return out
+
+
+def gps_receivers(who):
+    """Every GPS that can be looked at from here, the radio's here. who: the one that is being looked at. (A tablet has one of
+    its own, and can have a phone's: Tropo Tab puts those in)"""
+    return [r for r in (radio_gps(bridge_status()),) if r]
+
+
+@app.route("/api/gps/status")
+def api_gps_status():
+    """The GPS status page, each second while it is open: {"receivers": [...]} (radio_gps). Asking has the cable's owner ask
+    the radio for its satellites as often"""
+    who = request.args.get("who") or ""
+    if who in ("", "radio"):
+        gps_store.watch()
+        gps_store.watch(gps_store.SKY)
+    return jsonify(receivers=gps_receivers(who))
+
+
 @app.route("/api/gps/delete", methods=["POST"])
 def api_gps_delete():
     """Days of the track deleted: {"days": ["2026-12-20", ...]}. They go from the Pi's copy now, and from the radio's

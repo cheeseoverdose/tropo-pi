@@ -42,6 +42,18 @@ SETTINGS = {
 STATE = {"battery_mv": 3910, "battery_pct": 67, "gps": "looking", "sats": 4, "gps_name": "u-blox M10 SPG 5.10", "southpan": True,
          "charging": False, "fan": False, "radio": "listening", "unread": 0, "heard": 0}
 
+# What its GPS hears (BOARD GET 2): [system, number, height over the horizon, bearing, signal, in the fix]
+STARS = [["G", 2, 62, 48, 44, 1], ["G", 5, 18, 210, 33, 1], ["G", 7, 71, 300, 47, 1], ["G", 9, 33, 95, 41, 1], ["G", 13, 45, 160, 43, 1], ["G", 14, 12, 250, 27, 0],
+         ["G", 20, 8, 30, 0, 0], ["G", 30, 52, 340, 45, 1], ["R", 1, 40, 120, 38, 1], ["R", 2, 66, 20, 42, 1], ["R", 3, 22, 330, 31, 1], ["R", 17, 15, 190, 24, 0],
+         ["R", 18, 55, 230, 40, 1], ["E", 3, 48, 75, 42, 1], ["E", 5, 70, 140, 45, 1], ["E", 9, 25, 280, 34, 1], ["E", 24, 35, 10, 39, 1], ["E", 25, -1, -1, 21, 0],
+         ["E", 31, 58, 260, 44, 1], ["C", 6, 60, 350, 40, 1], ["C", 9, 44, 320, 37, 1], ["C", 16, 50, 15, 38, 1], ["C", 21, 30, 60, 35, 1], ["C", 34, 75, 200, 46, 1],
+         ["C", 39, 20, 170, 29, 0], ["C", 59, 38, 355, 32, 0], ["J", 2, 64, 340, 41, 0], ["J", 3, 57, 330, 40, 0], ["S", 122, 29, 342, 37, 0]]
+SKY = {"has": True, "fix": True, "word": "3D fix", "why": "", "mode": 3, "used": sum(s[5] for s in STARS), "heard": sum(s[4] > 0 for s in STARS),
+       "off_m": 2.8, "off_own": True, "hdop": 0.7, "vdop": 1.0, "pdop": 1.2, "corrected": True, "still": True, "ran_s": 812, "first_s": 34, "held_s": 778,
+       "name": "u-blox M10 SPG 5.10", "sky": STARS}
+SKY_NONE = {"has": True, "fix": False, "word": "Looking", "why": "It takes 4 satellites or more. Give it more of the sky.", "mode": 1, "used": 0, "heard": 2,
+            "corrected": False, "still": False, "ran_s": 95, "name": "u-blox M10 SPG 5.10", "sky": [["G", 7, 71, 300, 31, 0], ["G", 30, -1, -1, 24, 0]]}
+
 # A T-Display P4's, as its firmware gives them
 SETTINGS_P4 = {
     "board": "LilyGO T-Display P4", "app": "Tropo P4", "version": "0.1", "call": "ZL0TST", "ssid": 7, "freq_mhz": "432.650", "freq_min": 430.0,
@@ -97,8 +109,8 @@ class Board:
         self.begin = self.buf = None
         self.jobs, self.got, self.held, self.asked = {}, [], [], []
         self.say, self.dead, self.busy, self.seq, self.seen = None, False, 0, 0, 0
-        self.settings, self.state = copy.deepcopy(SETTINGS), dict(STATE)
-        self.puts, self.host, self.time = [], None, None
+        self.settings, self.state, self.sky = copy.deepcopy(SETTINGS), dict(STATE), copy.deepcopy(SKY)
+        self.puts, self.gets, self.host, self.time = [], [], None, None
 
     def came(self, src, ptype, data, age=0):
         self.seq += 1
@@ -169,8 +181,9 @@ class Board:
         if self.dead:
             raise NoAnswer("no answer")
         if q[0] == radio_lily.B_GET:
-            text = json.dumps(self.state if q[1] else self.settings).encode()
+            text = json.dumps([self.settings, self.state, self.sky][q[1]]).encode()
             at = struct.unpack_from("<I", q, 2)[0]
+            self.gets += [q[1]] if at == 0 else []
             return struct.pack("<I", len(text)) + text[at:at + 100]
         if q[0] == radio_lily.B_PUT:
             assert len(q) <= 1024
@@ -205,7 +218,7 @@ class FakeLily(Board):
 
     def __init__(self, board="T-BEAM-SUPREME", radio="SX1262, 865 MHz", call="ZL0TST-7", points=40, uid=b"TBSUPR\xa1\xb2\xc3\xd4\xe5\x01"):
         super().__init__()
-        self.version = ("proto=1\nview=6\ngit=fake\nboard=%s\nradio=%s\nfeatures=NAV,NAV_FORGET,PACKET,LINK_MSG,BOARD,MSG_ALL\n"
+        self.version = ("proto=1\nview=6\ngit=fake\nboard=%s\nradio=%s\nfeatures=NAV,NAV_FORGET,PACKET,LINK_MSG,BOARD,MSG_ALL,SKY\n"
                         "req_max=1024\nreply_max=1024\n" % (board, radio)).encode()
         self.call, self.points, self.uid, self.hz, self.t0 = call, points, uid, 865000000, time.time()
         self.packet = test_radio_packet.FakeRadio(type("Clock", (), {"t": property(lambda s: time.time())})(), call)

@@ -26,7 +26,7 @@ import time
 
 import tlink
 
-FEATURE_LINK, FEATURE_BOARD = "LINK_MSG", "BOARD"
+FEATURE_LINK, FEATURE_BOARD, FEATURE_SKY = "LINK_MSG", "BOARD", "SKY"
 OP_BEGIN, OP_DATA, OP_GO, OP_JOBS, OP_CANCEL, OP_NEXT, OP_TAKE, OP_COMING, OP_PEERS, OP_SEEN = range(16, 26)
 PIECE = 1000                # bytes of a message in one request (the radio takes 1024)
 TURN = 24                   # pieces moved in one turn: the cable has other work too
@@ -42,6 +42,7 @@ BOARD = 0x70
 B_GET, B_PUT, B_HOST, B_TIME, B_SPEED = range(5)
 STATE_S = 5.0               # its battery, its GPS: read this often
 SETTINGS_S = 60.0           # its settings, in case they are changed on the radio itself
+SKY_S = 1.0                 # what its GPS hears, satellite by satellite: this often while somebody looks at it, and else not at all
 START_BAUD = 115200         # where a port that has a speed starts, and what it goes back to by itself
 BAUDS = (921600, 460800, 230400)
 FAST_BAUD = 3000000         # a T-Beam's USB has no baud rate: any will do, and the programs that reckon by it don't wait
@@ -339,15 +340,16 @@ class Control:
     isn't to charge itself from it; clock_ok(): this computer's clock is right, for a radio whose GPS has no fix"""
 
     def __init__(self, request, status, log, now=time.monotonic, wall=time.time, link_error=Exception, no_answer=None,
-                 battery=False, clock_ok=lambda: False):
+                 battery=False, clock_ok=lambda: False, looked=lambda: False):
         self.request, self.status, self.log, self.now, self.wall = request, status, log, now, wall
-        self.link_error, self.no_answer, self.battery, self.clock_ok = link_error, no_answer, battery, clock_ok
+        self.link_error, self.no_answer, self.battery, self.clock_ok, self.looked = link_error, no_answer, battery, clock_ok, looked
         self.radio = None
         self.settings = self.state = None
         self.asks = collections.deque()
         self.result = None
         self.hello = False
-        self.next_state = self.next_settings = 0.0
+        self.next_state = self.next_settings = self.next_sky = 0.0
+        self.sky = self.told_sky = False
 
     def reset(self, radio, features=None, about=None):
         """radio_link found the radio (its id, its features, what its VERSION says of it) or lost it (None)"""
@@ -356,7 +358,11 @@ class Control:
         self.settings = self.state = self.result = None
         self.asks.clear()
         self.hello = self.radio is not None
-        self.next_state = self.next_settings = 0.0
+        self.next_state = self.next_settings = self.next_sky = 0.0
+        self.sky = self.radio is not None and FEATURE_SKY in (features or [])
+        if self.told_sky:
+            self.told_sky = False
+            self.status(sky=None)
         self._report()
 
     def command(self, kind, arg):
@@ -376,7 +382,10 @@ class Control:
         return self.radio is not None and bool(self.asks)
 
     def due(self, now):
-        return self.radio is not None and (self.hello or bool(self.asks) or now >= self.next_state or now >= self.next_settings)
+        return self.radio is not None and (self.hello or bool(self.asks) or now >= self.next_state or now >= self.next_settings or self._sky_due(now))
+
+    def _sky_due(self, now):
+        return self.sky and now >= self.next_sky and self.looked()
 
     def step(self, now):
         try:
@@ -391,6 +400,10 @@ class Control:
                 self.next_settings = now + SETTINGS_S
                 self._read()
                 self._report()
+            elif now < self.next_state:
+                self.next_sky = now + SKY_S
+                self.told_sky = True
+                self.status(sky=dict(self._get(2), at=self.now()))
             else:
                 self.next_state = now + STATE_S
                 was = (self.state or {}).get("gps")
@@ -403,10 +416,10 @@ class Control:
                 raise
             self.log("The radio's settings:", ex)
             self.next_settings = max(self.next_settings, now + 10.0)
-            self.next_state = max(self.next_state, now + 10.0)
+            self.next_state, self.next_sky = max(self.next_state, now + 10.0), max(self.next_sky, now + 5.0)
         except ValueError as ex:        # not JSON after all
             self.log("The radio's settings can't be read:", ex)
-            self.next_settings, self.next_state = now + 60.0, now + 60.0
+            self.next_settings = self.next_state = self.next_sky = now + 60.0
 
     def _time(self):
         """The time from here, for a radio that has none from its GPS (it says no when it has)"""

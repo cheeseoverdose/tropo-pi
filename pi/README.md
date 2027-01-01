@@ -618,6 +618,17 @@ waypoints the radio no longer has stay on the Pi too. **Save as GPX** or
 **Save every day as GPX** gives a GPX file: Safari puts it in Files, and Gaia GPS,
 OsmAnd or Topo GPS open it.
 
+### GPS status
+
+**GPS status**, under the map, says how the radio's GPS is doing, each second
+while it is open: whether it has a fix, how far off that may be, and what it
+waits for while it has none. With a LilyGO radio (its firmware from 2 January
+2027 or later) it has the satellites as well: where each is in the sky, how
+strong it is, and which of them your position comes from. Tap one to see
+which it is. A DM-32UV shows its satellites on its own screen: on its map,
+Menu > Satellites. With no radio there, or one that has no GPS, the line
+isn't there.
+
 ### Deleting days
 
 **Delete** under a day deletes that day. For several at once, **All days >
@@ -1615,7 +1626,7 @@ keeps the P4 from starting at all until it lets go.
 
 | | With one of them |
 |---|---|
-| GPS | its track, waypoints and courses copied, as the DM-32UV's are |
+| GPS | its track, waypoints and courses copied, as the DM-32UV's are; and its satellites, under **GPS > GPS status** |
 | The link | run by the radio itself, always on, at the speed each station takes: 15 kbit/s and more. Photos go bigger (6, 20 or 60 KB), files up to what gets there in 2 min 30 s, some 200 KB with a good signal. The page says how much for the station picked. What came while it was off the cable (up to 40 messages) comes when it is plugged in |
 | APRS | over the link, on the link's channel: the stations are the LilyGO radios on it |
 | Packet radio | over the link too, between stations that each have such a radio |

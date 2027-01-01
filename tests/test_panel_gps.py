@@ -2,7 +2,7 @@
 # test_panel_gps.py - the phone panel's GPS tab (pi/tropo_pi.py): what the page reads (the days, and what still
 # waits for a radio to delete), a day's points, and days deleted: gone from the Pi's copy at once, kept for the radio
 # to delete from its own track, the cable's owner nudged; what is said of a radio on the cable, of one away, and of
-# one whose firmware can't; what is refused.
+# one whose firmware can't; what is refused. Where the radio is now, and how its GPS does (the GPS status page).
 #
 #   python3 -m unittest discover -s tests
 
@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"))
+sys.path[:0] = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi"), os.path.dirname(os.path.abspath(__file__))]
 if "tropo_pi" not in sys.modules:                 # alone: the panel's own places in a folder of ours
     _TMP = tempfile.TemporaryDirectory()
     os.environ.setdefault("TROPO_PI_DATA", _TMP.name)
@@ -21,6 +21,7 @@ if "tropo_pi" not in sys.modules:                 # alone: the panel's own place
     os.environ.setdefault("KESTREL_STATUS", os.path.join(_TMP.name, "status.json"))
 import gps_store     # noqa: E402
 import tropo_pi    # noqa: E402
+from fake_lily import SKY, SKY_NONE, STARS     # noqa: E402
 
 DAYS = ["2026-12-10", "2026-12-11", "2026-12-13", "2026-12-20"]
 
@@ -217,6 +218,82 @@ class TestNow(unittest.TestCase):
         self.service = "active"
         tropo_pi._bridge_cache = (0.0, None)
         self.assertEqual((self.now()["state"], self.now()["fix"]), ("off", None))
+
+
+class TestStatus(unittest.TestCase):
+    """GET /api/gps/status: how the radio's GPS does, for the GPS status page: one of LilyGO's with its satellites, one whose
+    firmware doesn't tell them yet, a DM-32UV; without a fix; and none where there is no GPS. Asking is looking"""
+    setUpClass, setUp, FIX = TestNow.setUpClass, TestNow.setUp, TestNow.FIX
+    setUpClass = classmethod(setUpClass.__func__)
+
+    def bridge(self, board="T-BEAM-SUPREME", sky=SKY, ago=1.0, state="fix", flags=("ready", "fix"), fix=FIX, **radio):
+        lily = board != "dm32"
+        st = {"gps": {"state": "up to date", "radio": dict({"id": "uid1", "board": board, "lily": lily, "sky": lily}, **radio),
+                      "info": {"flags": list(flags), "fix": fix}, "info_at": tropo_pi.time.monotonic() - ago}}
+        if lily:
+            st["board"] = {"on": True, "state": {"gps": state}}
+            st["sky"] = dict(sky, at=tropo_pi.time.monotonic() - ago) if sky else None
+        with open(tropo_pi.BRIDGE_STATUS, "w") as f:
+            json.dump(st, f)
+        tropo_pi._bridge_cache = (0.0, None)
+
+    def ask(self, who="radio"):
+        r = self.c.get("/api/gps/status?who=" + who)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        return r.get_json()["receivers"]
+
+    def test_with_its_satellites(self):
+        self.bridge()
+        [r] = self.ask()
+        self.assertEqual((r["who"], r["board"], r["fix"], r["word"], r["used"], r["heard"], r["off_m"], r["sky"]),
+                         ("radio", "T-BEAM-SUPREME", True, "3D fix", SKY["used"], SKY["heard"], 2.8, True))
+        self.assertEqual(r["stars"], STARS)
+        self.assertEqual(r["where"], {k: self.FIX[k] for k in ("lat", "lon", "alt", "speed_kmh", "course", "time")})
+        self.assertNotIn("at", r)
+
+    def test_no_fix(self):
+        self.bridge(sky=SKY_NONE, state="looking", flags=("ready",))
+        [r] = self.ask()
+        self.assertEqual((r["fix"], r["word"], r["why"]), (False, "Looking", SKY_NONE["why"]))
+        self.assertEqual((r["last"]["lat"], "where" in r), (self.FIX["lat"], False))
+        self.bridge(sky=SKY_NONE, state="looking", flags=("ready",), fix=None)
+        [r] = self.ask()
+        self.assertEqual(("last" in r, "where" in r), (False, False))
+
+    def test_from_its_position_alone(self):
+        for how in ({"board": "dm32"}, {"sky": None, "board": "T-DECK"}):
+            self.bridge(**how)
+            [r] = self.ask()
+            self.assertEqual((r["fix"], r["word"], r["used"], r["hdop"], r["off_m"], r["off_own"], r["stars"]), (True, "Fix", 9, 1.1, 4, False, []), how)
+        # (and so with what it said of its satellites too long ago)
+        self.bridge()
+        st = json.load(open(tropo_pi.BRIDGE_STATUS))
+        st["sky"]["at"] -= 60
+        json.dump(st, open(tropo_pi.BRIDGE_STATUS, "w"))
+        tropo_pi._bridge_cache = (0.0, None)
+        self.assertEqual(self.ask()[0]["stars"], [])
+
+    def test_no_gps_no_page(self):
+        self.bridge(state="none")
+        self.assertEqual(self.ask(), [])
+        self.bridge(sky={"has": False, "fix": False, "word": "No GPS", "why": "", "sky": []}, state=None)
+        self.assertEqual(self.ask(), [])
+        with open(tropo_pi.BRIDGE_STATUS, "w") as f:
+            json.dump({"gps": {"state": "no cable", "radio": None}, "sky": dict(SKY, at=tropo_pi.time.monotonic())}, f)
+        tropo_pi._bridge_cache = (0.0, None)
+        self.assertEqual(self.ask(), [])
+        self.bridge()
+        self.service = "inactive"
+        self.assertEqual(self.ask(), [])
+
+    def test_asking_is_looking(self):
+        self.bridge()
+        self.assertEqual(len(self.ask("none")), 1)              # (the row on the GPS page: nothing more is asked of the radio for it)
+        self.assertFalse(gps_store.watched() or gps_store.watched(gps_store.SKY))
+        self.ask("tablet")
+        self.assertFalse(gps_store.watched(gps_store.SKY))
+        self.ask("")
+        self.assertTrue(gps_store.watched() and gps_store.watched(gps_store.SKY))
 
 
 if __name__ == "__main__":
