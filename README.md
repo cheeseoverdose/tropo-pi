@@ -61,7 +61,8 @@ its own licences (CC BY 4.0 and public domain: [pi/maps/README.md](pi/maps/READM
   GitHub and installed from the Pi's page over the USB programming cable (no
   keys to hold); the codeplug backed up by itself and edited on the phone.
 - **Maps**: the radio's GPS copy (tracks, waypoints, courses) on the radio's
-  own topographic map of the North Island, offline, as GPX files too; the
+  own topographic map of the North Island, offline, with the rest of the world
+  round it in the colours of the satellites, as GPX files too; the
   T-Deck's sea-floor map and aerial photos over it, loaded from the T-Deck's
   card; the sea floor in 3D from Coromandel to White Island, and a plain map of the
   rest of the North Island round it, with you on the water where the radio's GPS says

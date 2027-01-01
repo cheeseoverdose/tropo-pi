@@ -657,6 +657,12 @@ as the 1:50,000 map's. The DOC tracks are white dashes; huts are orange, peaks
 white triangles with their heights. Your walk is pink, the radio's waypoints
 yellow and its position blue. Choosing a day in the list shows that day's walk.
 
+Zoom out and the rest of the world is there: every country's land in the
+colours satellites see it in, its coast, lakes, great rivers and borders
+(dashed where they are in dispute), with no names and no roads, out to the
+whole globe. It has no more in it than a school atlas, and is on the Pi too, so
+it needs no internet.
+
 The map is an overview, not a topographic map to navigate by: carry the
 1:50,000 map and a compass. Tap the credit in its corner for where it comes
 from; how to update it with a newer firmware's map is in

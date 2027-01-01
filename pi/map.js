@@ -6,11 +6,13 @@
 // you have put on the map yourself (hold a spot, or the pin button; a tap on one opens it). Drag to pan, pinch or
 // scroll to zoom, double-tap to zoom in. The button at the top left picks the layer: the topo map; the sea floor, in a
 // bare map, the same with no contour lines on it; or the aerial photos over the topo map (both the T-Deck's own maps,
-// once they're on the Pi: map_packs.py).
+// once they're on the Pi: map_packs.py). Under all of it, and round it as far as one cares to go, lies the whole world:
+// the land in the colours satellites see it in, the water, and the countries' borders (maps/world.map, World).
 //
 // The files' formats are the firmware's (cheeseoverdose/tropo, docs/spec/navigate.md 7 and 9): the
 // readers here do what its basemap.c and topo.c do, and tests/test_map_js.py checks them against what the radio's
-// readers give. The map is drawn on the NZTM2000 grid, as the Topo50 maps are, so the height map needs no turning.
+// readers give. The map is drawn on the NZTM2000 grid, as the Topo50 maps are, so the height map needs no turning; out
+// at sea round New Zealand that grid goes over into the map of the world that everybody knows (grid()).
 //
 // Sources, as the firmware credits them: Toitū Te Whenua LINZ (the 8 m DEM, the Gazetteer, Topo50's lakes, rivers and
 // streams) and the Department of Conservation (huts, tracks), CC BY 4.0; Natural Earth (rivers, roads, towns), public
@@ -29,6 +31,9 @@ const CREDITS =
   "Attribution 4.0 International licence: huts and tracks (DOC Huts, DOC Walking Experiences), as DOC listed them " +
   "in December 2026. They may now be out of date: check with DOC before you count on a hut or a track.</p>" +
   "<p>Natural Earth (public domain): rivers away from the tracks, roads, the larger towns.</p>" +
+  "<p>The rest of the world: coasts, lakes, rivers and borders are Natural Earth's (public domain), New Zealand's " +
+  "coast and larger lakes LINZ's; the colour of the land is NASA's Blue Marble (Reto Stöckli, NASA Earth " +
+  "Observatory), as it is in summer. A border is where Natural Earth has it; dashed, it is in dispute.</p>" +
   "<p>Changed from the originals: simplified, cut to the North Island, put on the NZTM2000 grid and packed in the " +
   "radio's map formats; contour lines and spot heights worked out from the heights. Not endorsed by LINZ or DOC.</p>" +
   "<p>Licence: creativecommons.org/licenses/by/4.0</p>" +
@@ -41,7 +46,7 @@ const E4 = E2 * E2, E6 = E4 * E2;
 const MA0 = 1 - E2 / 4 - 3 * E4 / 64 - 5 * E6 / 256, MA2 = 3 / 8 * (E2 + E4 / 4 + 15 * E6 / 128),
   MA4 = 15 / 256 * (E4 + 3 * E6 / 4), MA6 = 35 * E6 / 3072;
 // Degrees to [east, north] in meters on the grid, less the map's origin
-function grid(latDeg, lonDeg) {
+function nztm(latDeg, lonDeg) {
   const phi = latDeg * Math.PI / 180, w = (lonDeg - LON0) * Math.PI / 180;
   const s = Math.sin(phi), c = Math.cos(phi), t2 = (s / c) * (s / c);
   const den = 1 - E2 * s * s, nu = GA / Math.sqrt(den), psi = den / (1 - E2);
@@ -53,16 +58,43 @@ function grid(latDeg, lonDeg) {
     w2 * w2 * c2 * c2 / 360 * (8 * p2 * p2 * (11 - 24 * t2) - 28 * p3 * (1 - 6 * t2) + p2 * (1 - 32 * t2) - 2 * psi * t2 + t2 * t2));
   return [FE + K0 * e - OX, FN + K0 * n - OY];
 }
+// The rest of the world. The further from New Zealand the more that grid bends, and a quarter of the way round the world
+// it comes apart. So in the sea round the country, from some 990 km off its middle to 1950, it goes over into Mercator's
+// map of the world, as web maps have it, as large as the grid is at 41 degrees south: New Zealand is on its own grid
+// exactly, Australia and all beyond it on the other, and what little is in between is only pulled a little
+const HOME = -41, NEAR = 8.9, FAR = 17.5;      // degrees from there; a degree of longitude counts for 0.76 of one
+const KM = K0 * GA / Math.sqrt(1 - E2 * Math.sin(HOME * Math.PI / 180) ** 2) * Math.cos(HOME * Math.PI / 180);
+const HX = FE - OX, HY = nztm(HOME, LON0)[1], AROUND = 2 * Math.PI * KM;       // (once round the world, on the map)
+const psi = lat => Math.asinh(Math.tan(lat * Math.PI / 180)), PSI = psi(HOME), HOME_Y = HY - KM * PSI;
+const off = (lat, d) => Math.hypot(lat - HOME, 0.76 * d);
+const ENDS = [HOME_Y + KM * psi(-85), HOME_Y + KM * psi(85)];        // of the map of the world, down and up
+// Degrees to the map: anywhere (lonDeg goes on past 180, for whoever goes on past there: gridOn())
+function gridOn(latDeg, lonDeg) {
+  const turns = Math.round((lonDeg - LON0) / 360) * 360, d = lonDeg - LON0 - turns, t = off(latDeg, d), on = turns / 360 * AROUND;
+  if (t <= NEAR) { const g = nztm(latDeg, LON0 + d); g[0] += on; return g; }
+  const x = HX + KM * d * Math.PI / 180, y = HOME_Y + KM * psi(latDeg);
+  if (t >= FAR) return [x + on, y];
+  const g = nztm(latDeg, LON0 + d), s = (t - NEAR) / (FAR - NEAR), w = s * s * s * (s * (s * 6 - 15) + 10);
+  return [g[0] + (x - g[0]) * w + on, g[1] + (y - g[1]) * w];
+}
+const grid = (latDeg, lonDeg) => gridOn(latDeg, lonDeg - Math.round((lonDeg - LON0) / 360) * 360);
 // And back: the latitude and longitude of a point of the map, to a centimeter all over New Zealand (guess, see where
 // that is, correct)
 function ungrid(x, y) {
-  let lat = -39, lon = 175.5;
-  for (let i = 0; i < 9; i++) {
-    const g = grid(lat, lon);
-    lat += (y - g[1]) / 110950;
-    lon += (x - g[0]) / (111320 * Math.cos(lat * Math.PI / 180));
+  x -= Math.round((x - HX) / AROUND) * AROUND;
+  let lat = Math.atan(Math.sinh((y - HOME_Y) / KM)) * 180 / Math.PI, lon = LON0 + (x - HX) / KM * 180 / Math.PI;
+  if (off(lat, lon - LON0) < FAR + 5) for (let i = 0; i < 50; i++) {
+    const g = grid(lat, lon), dx = x - g[0], dy = y - g[1];
+    lat += dy / 110950;
+    lon += dx / (111320 * Math.cos(lat * Math.PI / 180));
+    if (Math.abs(dx) + Math.abs(dy) < 1e-4) break;
   }
-  return [lat, lon];
+  return [lat, lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon];
+}
+// How many meters on the ground one of the map's is there: one in New Zealand
+function meters(x, y) {
+  const a = ungrid(x - 500, y), b = ungrid(x + 500, y), k = Math.PI / 180, d = ((b[1] - a[1] + 540) % 360 - 180) * k * Math.cos((a[0] + b[0]) / 2 * k);
+  return Math.hypot(d, (b[0] - a[0]) * k) * 6371.0088;
 }
 
 // --- The basemap (navigate.md 7.2): its lines, named points and spot heights ---
@@ -571,6 +603,258 @@ class Pack {
 class SeaFloor extends Pack { constructor() { super("sea"); } }
 const SEA = new SeaFloor(), AERIAL = new Pack("aerial"), PACKS = { sea: SEA, aerial: AERIAL };
 
+// --- The world under it all (maps/world.map, which Tropo Deck's tools/world makes): the land in the colours satellites
+// see it in, and as lines the coasts, lakes, rivers and countries' borders. No names, no roads. A tile of the map has it
+// drawn on first, as sharp as the tile is: the colours get soft from close by, a coast stays a line.
+//
+// The file, of which only what is in sight is fetched: "TWM1", how many pieces it has, how long the text is, and for each
+// piece its key (what << 28 | zoom << 24 | y << 12 | x), where it begins and how long it is; the text (whose it all is);
+// the pieces, those near each other on the map near each other there. They are web maps' tiles. What 0 is a picture, of
+// zooms 0 to 6, where there is land; it goes on a way into the sea, as a coast is sharper than its dots. What 1 is
+// lines, of zooms 0, 2, 4, 6 and, for New Zealand, 9, each for the zooms up to the next: groups of a byte (0: all of it is
+// land; 1 land, 2 lakes, 3 to 5 rivers, the great ones first, 6 borders, 7 those in dispute) and how many bytes; then each
+// line's count of points, and the steps from one to the next in 4096ths of the tile, which its lines go a little beyond.
+// Numbers are of 7 bits a byte, the steps zigzag. No such piece, or an empty one: sea
+const LEVELS = [9, 6, 4, 2, 0], COLOUR = 6, AGAIN_MS = 20000;
+const sheet = (w, h) => {
+  const c = typeof document === "undefined" ? new OffscreenCanvas(w, h) : document.createElement("canvas");
+  c.width = w; c.height = h;
+  return c;
+};
+class World {
+  constructor() {
+    this.maps = new Set(); this.at = null; this.off = 0; this.url = null; this.all = null;
+    this.lines = new Map(); this.colours = new Map(); this.coming = new Map(); this.sheets = [];
+  }
+  // The file's list of what there is, once for all the maps of the page; onHere: told when more of it has come
+  load(url) {
+    this.url = this.url || url;
+    if (this.at || this.asking || performance.now() < this.off) return;
+    this.asking = true;
+    (async () => {
+      const b = await this.part(0, 131072), v = new DataView(b), n = v.getUint32(4, true), end = 12 + 12 * n;
+      if (v.getUint32(0, true) !== 0x314D5754 || n > 100000) throw new Error("that isn't a map of the world");
+      const w = end <= b.byteLength ? v : new DataView(await this.part(0, end)), at = new Map();
+      for (let i = 0, p = 12; i < n; i++, p += 12) at.set(w.getUint32(p, true), [w.getUint32(p + 4, true), w.getUint32(p + 8, true)]);
+      this.at = at;
+    })().catch(e => this.failed(e)).then(() => { this.asking = false; this.here(); });
+  }
+  here() { for (const m of this.maps) { m.dirty = true; m.kick(); } }
+  // It wouldn't come: the map does without for a while, then asks again
+  failed(e) {
+    console.warn("The map of the world:", e);
+    this.off = performance.now() + AGAIN_MS;
+    setTimeout(() => { for (const m of this.maps) m.flush(); }, AGAIN_MS + 50);
+  }
+  async part(a, b) {
+    if (this.all) return this.all.slice(a, b);
+    const r = await fetch(this.url, { headers: { Range: "bytes=" + a + "-" + (b - 1) } });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const got = await r.arrayBuffer();
+    if (r.status === 206) return got;
+    this.all = got;                     // (a server that gives nothing less than all of it)
+    return got.slice(a, b);
+  }
+  piece(what, z, x, y) { return this.at.get(what * 2 ** 28 + z * 2 ** 24 + y * 4096 + x); }
+
+  // What a tile of the map needs of it (box: its [x0, y0, x1, y1] on the grid; r: meters a pixel of the screen's own): the
+  // lines' tiles, and the colours'. Their columns go on past the ends of the map of the world, as gridOn()'s degrees do
+  under(box, r) {
+    let W = Infinity, E = -Infinity, N = -Infinity, S = Infinity;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) {
+      if (i % 8 && j % 8 && (i % 4 || j % 4)) continue;
+      const x = box[0] + (box[2] - box[0]) * i / 8, [lat, lon] = ungrid(x, box[1] + (box[3] - box[1]) * j / 8);
+      const l = LON0 + (lon - LON0 + 540) % 360 - 180 + 360 * Math.round((x - HX) / AROUND);
+      W = Math.min(W, l); E = Math.max(E, l); N = Math.max(N, lat); S = Math.min(S, lat);
+    }
+    const o = r / 111e3, z = Math.max(0, Math.round(Math.log2(AROUND / 256 / r))), cut = v => Math.max(-85.05, Math.min(85.05, v));
+    const rows = (q, edge) => {
+      const n = 2 ** q, out = [], y0 = tileY(cut(N + o), q) - edge, y1 = tileY(cut(S - o), q) + edge;
+      if (N < -85.05 || S > 85.05) return out;
+      for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(n - 1, Math.floor(y1)); y++)
+        for (let x = Math.floor(tileX(W - o, q) - edge); x <= Math.floor(tileX(E + o, q) + edge); x++) out.push([x, y]);
+      return out;
+    };
+    let q = LEVELS.find(q => q <= z), lines = rows(q, 0);
+    const n = 2 ** q;
+    if (q === LEVELS[0] && lines.some(([x, y]) => !this.piece(1, q, (x % n + n) % n, y))) lines = rows(q = LEVELS[1], 0);      // (not New Zealand)
+    const c = Math.min(z, COLOUR);
+    return { z, q, lines, c, colours: rows(c, 1.5 / 256) };
+  }
+  // Is all of that here? What isn't is fetched
+  ready(u) {
+    const want = [], had = (what, kept, z, [x, y]) => {
+      const n = 2 ** z, X = (x % n + n) % n, key = z + "/" + X + "/" + y, k = kept.get(key);
+      if (k !== undefined) { kept.delete(key); kept.set(key, k); return true; }       // (the ones used last are kept longest)
+      const at = this.piece(what, z, X, y);
+      if (!at) return true;
+      if (!this.coming.has(what + "/" + key)) want.push({ what, z, x: X, y, key, at });
+      return false;
+    };
+    let all = true;
+    for (const t of u.lines) all = had(1, this.lines, u.q, t) && all;
+    if (all) for (const t of u.colours) all = had(0, this.colours, u.c, t) && all; else for (const t of u.colours) had(0, this.colours, u.c, t);
+    this.fetch(want);
+    return all;
+  }
+  fetch(want) {
+    want.sort((a, b) => a.at[0] - b.at[0]);
+    for (let i = 0; i < want.length;) {
+      const run = [want[i]], from = want[i].at[0];
+      let to = from + want[i++].at[1];
+      while (i < want.length && want[i].at[0] - to < 6000 && want[i].at[0] - from < 300000) { to = want[i].at[0] + want[i].at[1]; run.push(want[i++]); }
+      for (const w of run) this.coming.set(w.what + "/" + w.key, 1);
+      this.part(from, to).then(b => Promise.all(run.map(async w => {
+        const own = new Uint8Array(b, w.at[0] - from, w.at[1]);
+        if (w.what) this.keep(this.lines, w.key, this.read(own, w.z, w.x, w.y), 90);
+        else this.keep(this.colours, w.key, await createImageBitmap(new Blob([own])), 60);
+      }))).catch(e => this.failed(e)).then(() => { for (const w of run) this.coming.delete(w.what + "/" + w.key); this.here(); });
+    }
+  }
+  keep(kept, key, v, most) {
+    kept.set(key, v);
+    if (kept.size > most) { const [k, old] = kept.entries().next().value; kept.delete(k); if (old && old.close) old.close(); }
+  }
+  // A tile's lines on the map's grid, from its first corner: { x, y (that corner), land (all of it is), 1 .. 7: [{ xy, box }] }
+  read(b, z, x, y) {
+    const n = 2 ** z, [ox, oy] = gridOn(tileLat(y, z), tileLon(x, z)), d = { x: ox, y: oy, land: false };
+    let p = 0;
+    const count = () => { let v = 0, s = 0, a; do { a = b[p++]; v |= (a & 127) << s; s += 7; } while (a > 127); return v; };
+    const step = () => { const v = count(); return v >> 1 ^ -(v & 1); };
+    while (p < b.length) {
+      const what = b[p++];
+      if (!what) { d.land = true; continue; }
+      const end = count() + p, runs = d[what] = [];
+      for (let px = 0, py = 0; p < end;) {
+        const m = count(), xy = new Float32Array(2 * m), box = [Infinity, Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < m; i++) {
+          px += step(); py += step();
+          const g = gridOn(tileLat(y + py / 4096, z), tileLon(x + px / 4096, z)), X = g[0] - ox, Y = g[1] - oy;
+          xy[2 * i] = X; xy[2 * i + 1] = Y;
+          if (X < box[0]) box[0] = X; if (X > box[2]) box[2] = X;
+          if (Y < box[1]) box[1] = Y; if (Y > box[3]) box[3] = Y;
+        }
+        runs.push({ xy, box });
+      }
+    }
+    return d;
+  }
+  // It on a canvas (px dots a side) that has this box of the map; look: LOOKS' colours. Only once ready(u)
+  paint(ctx, px, box, u, look) {
+    const k = px / (box[2] - box[0]), X0 = box[0], Y1 = box[3], dot = px / 256, n = 2 ** u.q, parts = [];
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = look.water; ctx.fillRect(0, 0, px, px);
+    for (const [x, y] of u.lines) {
+      const d = this.lines.get(u.q + "/" + (x % n + n) % n + "/" + y);
+      if (d) parts.push({ x, y, d, ox: (d.x + Math.floor(x / n) * AROUND - X0) * k, oy: (Y1 - d.y) * k });
+    }
+    // Each tile's lines count only as far as it goes, and a dot more: they end a little beyond it
+    const edge = ({ x, y }) => {
+      const p = new Path2D(), at = [], m = 12, o = 1.2 / k / (AROUND / n), y0 = y ? y - o : y - 0.01, y1 = y < n - 1 ? y + 1 + o : y + 1.01;
+      for (let i = 0; i < m; i++) at.push([x - o + (1 + 2 * o) * i / m, y0]);
+      for (let i = 0; i < m; i++) at.push([x + 1 + o, y0 + (y1 - y0) * i / m]);
+      for (let i = m; i > 0; i--) at.push([x - o + (1 + 2 * o) * i / m, y1]);
+      for (let i = m; i > 0; i--) at.push([x - o, y0 + (y1 - y0) * i / m]);
+      at.forEach(([a, b], i) => { const g = gridOn(tileLat(b, u.q), tileLon(a, u.q)); p[i ? "lineTo" : "moveTo"]((g[0] - X0) * k, (Y1 - g[1]) * k); });
+      p.closePath();
+      return p;
+    };
+    const path = (part, what, close, by) => {
+      const runs = part.d[what], { ox, oy } = part;
+      if (!runs) return null;
+      const p = new Path2D(), a = (-by - ox) / k, b = (px + by - ox) / k, c = (oy - px - by) / k, d = (oy + by) / k;
+      let any = false;
+      for (const { xy, box } of runs) {
+        if (box[0] > b || box[2] < a || box[1] > d || box[3] < c) continue;
+        p.moveTo(ox + xy[0] * k, oy - xy[1] * k);
+        for (let i = 2; i < xy.length; i += 2) p.lineTo(ox + xy[i] * k, oy - xy[i + 1] * k);
+        if (close) p.closePath();
+        any = true;
+      }
+      return any ? p : null;
+    };
+    for (const p of parts) if (parts.length > 1 || u.lines.length > 1) p.edge = edge(p);
+    const each = (c, draw) => { for (const p of parts) { c.save(); if (p.edge) c.clip(p.edge); draw(p, c); c.restore(); } };
+    // The land: its shape on a sheet of its own, the colours only where that is
+    const land = this.sheets[0] = this.sheets[0] || sheet(px, px), g = land.getContext("2d", { willReadFrequently: ctx.getContextAttributes && ctx.getContextAttributes().willReadFrequently });
+    if (land.width !== px) land.width = land.height = px;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, px, px);
+    let any = false;
+    each(g, p => {
+      const s = p.d.land ? 1 : path(p, 1, true, 4);
+      if (!s) return;
+      any = true; g.fillStyle = look.land;
+      if (s === 1) g.fillRect(0, 0, px, px); else g.fill(s, "evenodd");
+    });
+    if (any) {
+      g.globalCompositeOperation = "source-atop";
+      this.colour(g, px, box, u, k);
+      if (look.veil) { g.globalAlpha = look.veil[1]; g.fillStyle = look.veil[0]; g.fillRect(0, 0, px, px); g.globalAlpha = 1; }
+      ctx.drawImage(land, 0, 0);
+    }
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    const line = (c, p, color, width, dash) => { c.strokeStyle = color; c.lineWidth = width * dot; c.setLineDash((dash || []).map(v => v * dot)); c.stroke(p); };
+    each(ctx, (p, c) => {
+      const lakes = path(p, 2, true, 4), shore = path(p, 1, true, 4);
+      if (lakes) { c.fillStyle = look.water; c.fill(lakes, "evenodd"); }
+      if (u.z >= 3) for (const [what, w] of [[5, 0.5], [4, 0.8], [3, 1.2]]) {
+        const r = (what < 5 || u.z >= 7) && path(p, what, false, 4);
+        if (r) line(c, r, look.river, w * (u.z < 6 ? 0.8 : 1));
+      }
+      if (shore) line(c, shore, look.shore, 0.9);
+      if (lakes) line(c, lakes, look.shore, 0.6);
+    });
+    each(ctx, (p, c) => {
+      for (const what of [6, 7]) {
+        const b = path(p, what, false, 6), w = u.z < 3 ? 0.7 : u.z < 5 ? 1 : 1.4;
+        if (!b) continue;
+        line(c, b, look.edge, w + 1.6);
+        line(c, b, look.border, w, what === 7 ? [4, 3] : null);
+      }
+    });
+    ctx.setLineDash([]);
+    // Past its ends, near the poles, there is nothing
+    ctx.fillStyle = look.nodata;
+    const top = Math.round((Y1 - ENDS[1]) * k), foot = Math.round((Y1 - ENDS[0]) * k);
+    if (top > 0) ctx.fillRect(0, 0, px, top);
+    if (foot < px) ctx.fillRect(0, foot, px, px - foot);
+  }
+  // The satellites' colours laid on it, in pieces small enough that the grid's bend doesn't show
+  colour(g, px, box, u, k) {
+    const xs = u.colours.map(t => t[0]), ys = u.colours.map(t => t[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), n = 2 ** u.c;
+    const w = Math.max(...xs) - x0 + 1, h = Math.max(...ys) - y0 + 1;
+    if (!xs.length || w * h > 64) return;
+    const all = this.sheets[1] = this.sheets[1] || sheet(256, 256), c = all.getContext("2d");
+    if (all.width !== w * 256 || all.height !== h * 256) { all.width = w * 256; all.height = h * 256; } else c.clearRect(0, 0, all.width, all.height);
+    for (const [x, y] of u.colours) {
+      const i = this.colours.get(u.c + "/" + (x % n + n) % n + "/" + y);
+      if (i) c.drawImage(i, (x - x0) * 256, (y - y0) * 256);
+    }
+    const m = 8, P = px / m, at = (i, j) => {
+      const x = box[0] + i * P / k, [lat, lon] = ungrid(x, box[3] - j * P / k);
+      const l = LON0 + (lon - LON0 + 540) % 360 - 180 + 360 * Math.round((x - HX) / AROUND);
+      return [(tileX(l, u.c) - x0) * 256, (tileY(Math.max(-85.05, Math.min(85.05, lat)), u.c) - y0) * 256];
+    };
+    const pts = [];
+    for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) pts.push(at(i, j));
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+      const [a, b] = pts[j * (m + 1) + i], [c1, d1] = pts[j * (m + 1) + i + 1], [e, f] = pts[(j + 1) * (m + 1) + i];
+      const xa = Math.round(i * P), xb = Math.round((i + 1) * P), ya = Math.round(j * P), yb = Math.round((j + 1) * P);
+      // from the sheet to the tile: the other way round than those three corners say
+      const A = (c1 - a) / P, B = (d1 - b) / P, C = (e - a) / P, D = (f - b) / P, det = A * D - B * C;
+      if (!(Math.abs(det) > 1e-14)) continue;
+      const q = [D / det, -B / det, -C / det, A / det];
+      g.save();
+      g.beginPath(); g.rect(xa, ya, xb - xa, yb - ya); g.clip();
+      g.setTransform(q[0], q[1], q[2], q[3], i * P - (q[0] * a + q[2] * b), j * P - (q[1] * a + q[3] * b));
+      g.drawImage(all, 0, 0);
+      g.restore();
+    }
+  }
+}
+const WORLD = new World();
+
 // --- The map ---
 const COL = {
   nodata: "#0b0f12", land: "#151b18", water: "#10304a", shore: "#2d6e9c", river: "#3d8fd1", highway: "#d7d2c4",
@@ -585,7 +869,31 @@ const LIGHT = Object.assign({}, COL, {
   road: "#6f6b62", track: "#3c3c38", text: "#17211d", dim: "#51605a", halo: "rgba(255,255,255,0.92)", peak: "#33342f",
   hut: "#a24f00", town: "#10161a", trk: "#e0245e", wpt: "#8a5d00", fix: "#1c78d8",
 });
-const TILE = 256, RES0 = 0.5, ZMAX = 13;     // a tile's side in CSS pixels; meters a pixel at zoom 0
+// Is this box of the map wholly inside what the basemap is of? (round that it has nothing, and there the world is seen)
+function covers(B, box) {
+  const [x0, y0, x1, y1] = box, rings = B ? B.rings.filter(g => g.outline) : [];
+  for (const { xy } of rings) for (let i = 0; i < xy.length; i += 2) if (xy[i] >= x0 && xy[i] <= x1 && xy[i + 1] >= y0 && xy[i + 1] <= y1) return false;
+  const inside = (x, y) => rings.some(({ xy }) => {
+    let odd = false;
+    for (let i = 0, j = xy.length - 2; i < xy.length; j = i, i += 2) {
+      if ((xy[i + 1] > y) !== (xy[j + 1] > y) && x < (xy[j] - xy[i]) * (y - xy[i + 1]) / (xy[j + 1] - xy[i + 1]) + xy[i]) odd = !odd;
+    }
+    return odd;
+  });
+  return inside(x0, y0) && inside(x1, y0) && inside(x0, y1) && inside(x1, y1);
+}
+
+// How the world looks: under the dark map a little darker than the satellites see it, under the light one paler, and round
+// the aerial photos as it is
+const LOOKS = {
+  dark: c => ({ nodata: c.nodata, water: c.water, land: c.land, shore: c.shore, river: c.shore, veil: ["#10181a", 0.32], border: "#f1e4c3", edge: "rgba(8,12,14,0.55)" }),
+  light: c => ({ nodata: c.nodata, water: c.water, land: c.land, shore: c.shore, river: c.river, veil: [c.land, 0.55], border: "#5a3f33", edge: "rgba(255,255,255,0.6)" }),
+  aerial: c => ({ nodata: c.nodata, water: c.water, land: c.land, shore: c.shore, river: c.shore, veil: null, border: "#ffe9a8", edge: "rgba(0,0,0,0.5)" }),
+};
+const TILE = 256, RES0 = 0.5, ZMAX = 17;     // a tile's side in CSS pixels; meters a pixel at zoom 0; at the last, the world
+// From so many meters a pixel New Zealand is the world map's as well: from BARE its land has the satellites' colours under
+// its own lines, from ALONE there is nothing on the world but the towns, and those up to NAMED
+const BARE = 362, ALONE = 1448, NAMED = 4200;
 // The places put on the map by hand (the Pi's places_store.py): each kind's colour. A disc of it, ringed in white, with a
 // white picture in it (placeMark()): seen on the dark map, the light one and both of the sea floor's
 const PLACE = { spot: "#8e44d6", fish: "#0a8f6a", dive: "#f4f6f7", rock: "#6b4f35", anchor: "#1f55d0", camp: "#d96f00",
@@ -593,7 +901,6 @@ const PLACE = { spot: "#8e44d6", fish: "#0a8f6a", dive: "#f4f6f7", rock: "#6b4f3
 const PLACE_R = 10, PLACE_HIT = 22, HOLD_MS = 550;      // a pin's size; how near a tap is one; how long a hold is
 const PIN = '<svg viewBox="0 0 24 24"><path d="M12 21.5s-6.5-6.6-6.5-11.6a6.5 6.5 0 1113 0c0 5-6.5 11.6-6.5 11.6z"/>' +
   '<path d="M12 7v6M9 10h6"/></svg>';
-const NORTH_ISLAND = [-300000, -500000, 450000, 450000];  // where the view may go (its middle), on the map's grid
 // The two files, fetched and read once for every map on the page (the height map is 6 MB)
 const FILES = new Map();
 function once(key, make) {
@@ -614,7 +921,7 @@ class TropoMap {
   // key (where the view is kept between visits), bounds ([x0, y0, x1, y1]: where its middle may go)
   constructor(el, opts = {}) {
     this.el = el; this.opts = opts;
-    this.key = opts.key || "tmap.view"; this.bounds = opts.bounds || NORTH_ISLAND;
+    this.key = opts.key || "tmap.view"; this.bounds = opts.bounds || null;
     el.classList.add("tmap");
     el.innerHTML = '<canvas></canvas><div class="tm-btns"><button data-a="in" aria-label="Zoom in">+</button>' +
       '<button data-a="out" aria-label="Zoom out">−</button><button data-a="me" aria-label="The radio">◎</button>' +
@@ -652,7 +959,9 @@ class TropoMap {
 
   // The two files: the basemap first (the map is there at once), then the height map's 6 MB (the contour lines)
   async load(baseUrl, topoUrl) {
+    this.worldUrl = baseUrl.replace(/[^/]*$/, "world.map");
     for (const k in PACKS) PACKS[k].maps.add(this);
+    WORLD.maps.add(this);
     TropoMap.packs().catch(() => { /* a map without its button */ });
     this.say("Loading the map…");
     try {
@@ -739,6 +1048,7 @@ class TropoMap {
     this.layerId = P ? id : "topo"; this.pack = P; this.seaOn = sea;
     const o = SEA.other;                // round the dark sea floor the page's own dark map, on the tiles' land and sea
     this.c = !sea ? COL : o ? Object.assign({}, COL, { land: o.land, water: o.sea }) : LIGHT;
+    this.look = LOOKS[P === AERIAL ? "aerial" : this.c === LIGHT ? "light" : "dark"](this.c);
     this.drawLayers();
     this.flush();
   }
@@ -841,12 +1151,12 @@ class TropoMap {
     if (o.waypoints) this.over.waypoints = o.waypoints.map(w => { const g = grid(w.lat * 1e-7, w.lon * 1e-7); return { x: g[0], y: g[1], name: w.name }; });
     if ("fix" in o) this.over.fix = o.fix ? grid(o.fix.lat, o.fix.lon) : null;
     if (o.stations) {
-      const on = g => isFinite(g[0]) && isFinite(g[1]) && Math.abs(g[0]) < 3e6 && Math.abs(g[1]) < 3e6;
+      const on = g => isFinite(g[0]) && isFinite(g[1]);
       this.over.stations = [];
       for (const st of o.stations) {
         if (st.lat === null || st.lat === undefined) continue;
         const g = grid(st.lat, st.lon), xy = [];
-        if (!on(g)) continue;           // far off the map (the grid is New Zealand's)
+        if (!on(g)) continue;
         for (const p of st.trail || []) { const q = grid(p[0], p[1]); if (on(q)) xy.push(q[0], q[1]); }
         this.over.stations.push(Object.assign({}, st, { x: g[0], y: g[1], xy }));
       }
@@ -907,7 +1217,7 @@ class TropoMap {
     const add = (x, y) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); };
     for (const t of this.over.tracks) { add(t.box[0], t.box[1]); add(t.box[2], t.box[3]); }
     for (const w of this.over.waypoints) add(w.x, w.y);
-    const st = this.over.stations;
+    const st = this.over.stations.filter(s => Math.abs(s.x) < 3e6 && Math.abs(s.y) < 3e6);     // (one on the other side of the world doesn't take the map there)
     for (const s of st) add(s.x, s.y);
     if ((x0 === Infinity || st.length) && this.over.fix) add(...this.over.fix);
     if (x0 === Infinity) return false;
@@ -946,19 +1256,27 @@ class TropoMap {
   kick() { if (!this.frame) this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw(); }); }
   moved() {
     const v = this.view;
-    v.r = Math.min(Math.max(v.r, RES0), RES0 * Math.pow(2, ZMAX));
-    const b = this.bounds;
-    v.x = Math.min(Math.max(v.x, b[0]), b[2]); v.y = Math.min(Math.max(v.y, b[1]), b[3]);
+    v.r = this.within(v.r);
+    const b = this.bounds, half = (this.h || 400) / 2 * v.r;
+    if (b) { v.x = Math.min(Math.max(v.x, b[0]), b[2]); v.y = Math.min(Math.max(v.y, b[1]), b[3]); }
+    else {                              // round the world as often as one likes; up and down to its ends
+      v.x -= Math.round((v.x - HX) / AROUND) * AROUND;
+      v.y = ENDS[1] - ENDS[0] < 2 * half ? (ENDS[0] + ENDS[1]) / 2 : Math.min(Math.max(v.y, ENDS[0] + half), ENDS[1] - half);
+    }
     this.dirty = true; this.kick();
     clearTimeout(this.saveT); this.saveT = setTimeout(() => this.save(), 500);
   }
+  // As close as it goes, and as far out: until the world is as wide as the map
+  within(r) { return Math.min(Math.max(r, RES0), this.bounds ? 4096 : AROUND / Math.max(this.w || 360, 240)); }
   save() { try { localStorage.setItem(this.key, JSON.stringify(this.view)); } catch (e) { /* no storage here */ } }
   restore() {
     try { const v = JSON.parse(localStorage.getItem(this.key)); return v && isFinite(v.x) && isFinite(v.r) ? v : null; }
     catch (e) { return null; }
   }
   // Screen pixels (CSS) of a point on the map, and back
-  sx(x) { return (x - this.view.x) / this.view.r + this.w / 2; }
+  at(x) { return (x - this.view.x) / this.view.r + this.w / 2; }
+  // (what lies on the map: what is nearer the other way round the world is there)
+  sx(x) { const d = x - this.view.x; return (Math.abs(d) > AROUND / 2 ? d - Math.round(d / AROUND) * AROUND : d) / this.view.r + this.w / 2; }
   sy(y) { return (this.view.y - y) / this.view.r + this.h / 2; }
   mx(px) { return this.view.x + (px - this.w / 2) * this.view.r; }
   my(py) { return this.view.y - (py - this.h / 2) * this.view.r; }
@@ -1003,13 +1321,13 @@ class TropoMap {
   }
   clipTo(tx, ty, T) {
     const ctx = this.ctx, d = this.dpr;
-    const xa = Math.round(this.sx(tx * T) * d), xb = Math.round(this.sx((tx + 1) * T) * d);
+    const xa = Math.round(this.at(tx * T) * d), xb = Math.round(this.at((tx + 1) * T) * d);
     const ya = Math.round(this.sy((ty + 1) * T) * d), yb = Math.round(this.sy(ty * T) * d);
     ctx.beginPath(); ctx.rect(xa, ya, xb - xa, yb - ya); ctx.clip();
   }
   blit(t, tx, ty, T) {
     const d = this.dpr;
-    const xa = Math.round(this.sx(tx * T) * d), xb = Math.round(this.sx((tx + 1) * T) * d);
+    const xa = Math.round(this.at(tx * T) * d), xb = Math.round(this.at((tx + 1) * T) * d);
     const ya = Math.round(this.sy((ty + 1) * T) * d), yb = Math.round(this.sy(ty * T) * d);
     this.ctx.drawImage(t.cv, xa, ya, xb - xa, yb - ya);
   }
@@ -1027,30 +1345,45 @@ class TropoMap {
       if (t && !t.done) this.tiles.delete(k);     // gone from view before it was drawn
       return false;
     });
-    const t0 = performance.now();
+    const t0 = performance.now(), later = [];
     let drawn = 0;
     while (this.queue.length && performance.now() - t0 < 14) {
       const key = this.queue.shift(), t = this.tiles.get(key);
-      if (t) { this.render(t); drawn++; }
+      if (!t) continue;
+      const u = this.under(t);
+      if (u === null) { later.push(key); continue; }        // its part of the world is on its way: it calls
+      this.render(t, u); drawn++;
     }
+    const more = this.queue.length;
+    this.queue.push(...later);
     const now = performance.now();
     for (const k of inView) { const t = this.tiles.get(k); if (t) t.used = now; }
     if (this.tiles.size > 120) {
       const old = [...this.tiles.entries()].filter(e => e[1].done).sort((a, b) => a[1].used - b[1].used);
       for (const [k] of old.slice(0, this.tiles.size - 100)) this.tiles.delete(k);
     }
-    if (this.queue.length || drawn) this.kick();
+    if (more || drawn) this.kick();
   }
 
-  // --- A tile: the water, the contour lines (the topo map's only), then the lines, as the radio draws them ---
-  render(t) {
+  // What of the world goes under a tile: nothing (false) where the island's own map covers it, or the world's can't be had;
+  // null: that isn't here yet
+  under(t) {
+    const r = RES0 * Math.pow(2, t.z), T = TILE * r, box = [t.tx * T, t.ty * T, (t.tx + 1) * T, (t.ty + 1) * T];
+    if (performance.now() < WORLD.off || (r <= BARE && covers(this.base, box))) return false;
+    if (!WORLD.at) { WORLD.load(this.worldUrl); return null; }
+    const u = WORLD.under(box, r / this.tdpr);
+    return WORLD.ready(u) ? u : null;
+  }
+  // --- A tile: the world, the water, the contour lines (the topo map's only), then the lines, as the radio draws them ---
+  render(t, u) {
     const r = RES0 * Math.pow(2, t.z), T = TILE * r, d = this.tdpr, px = Math.round(TILE * d);
     const cv = t.cv || (t.cv = document.createElement("canvas"));
     cv.width = cv.height = px;
     const ctx = cv.getContext("2d"), k = d / r, X0 = t.tx * T, Y1 = (t.ty + 1) * T;
     const box = [X0, Y1 - T, X0 + T, Y1], pad = 30 * r;
     const near = b => b[2] >= box[0] - pad && b[0] <= box[2] + pad && b[3] >= box[1] - pad && b[1] <= box[3] + pad;
-    ctx.fillStyle = this.c.nodata; ctx.fillRect(0, 0, px, px);
+    if (u) WORLD.paint(ctx, px, box, u, this.look); else { ctx.fillStyle = this.c.nodata; ctx.fillRect(0, 0, px, px); }
+    if (r > ALONE && u) { t.done = true; this.dirty = true; return; }
     ctx.setTransform(k, 0, 0, -k, -X0 * k, Y1 * k);
     const lc = lineClass(r), B = this.base;
     // The water: the region's outline is land, then the sea, the lakes and the wide rivers inside an odd number of
@@ -1066,8 +1399,9 @@ class TropoMap {
       return p;
     };
     const outline = rings.filter(g => g.outline);
-    if (outline.length) { ctx.fillStyle = this.c.land; ctx.fill(ringPath(outline), "nonzero"); }
+    if (outline.length && !(u && r > BARE)) { ctx.fillStyle = this.c.land; ctx.fill(ringPath(outline), "nonzero"); }
     if (rings.length) { ctx.fillStyle = this.c.water; ctx.fill(ringPath(rings), "evenodd"); }
+    if (u && outline.length) { ctx.strokeStyle = this.c.water; ctx.lineWidth = 1.6 * r; ctx.stroke(ringPath(outline)); }     // (its edge runs through the sea, and isn't seen there)
     // The contour lines, over the land and under everything else (not round the sea floor, whose map is bare, nor under
     // the photos, which cover them)
     const every = this.topo && !this.pack ? contourEvery(r) : 0;
@@ -1196,7 +1530,7 @@ class TropoMap {
     // The map's own marks in view. With stations on it their places are kept first, so no station's name goes over
     // one (the GPS page's waypoint names may: they come first there)
     const shows = p => (p.kind === BM.TOWN ? p.cls <= lc : p.cls <= mc) && inView(p) && !this.underSea(p);
-    const pts = B ? B.points.filter(shows) : [];
+    const pts = B && this.view.r <= NAMED ? B.points.filter(shows) : [];
     const box = p => [this.sx(p.x) - 5, this.sy(p.y) - 5, this.sx(p.x) + 5, this.sy(p.y) + 5];
     if (this.over.stations.length) for (const p of pts) placed.push(box(p));
     // The stations' names first, each beside its picture, none over another's. Where two want the same room, which
@@ -1514,9 +1848,9 @@ class TropoMap {
     }
   }
   scale() {
-    const ctx = this.ctx, r = this.view.r;
-    const nice = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000];
-    const m = nice.find(n => n / r >= 60) || 200000, px = m / r, x = 12, y = this.h - 14;
+    const ctx = this.ctx, r = this.view.r, g = r * meters(this.view.x, this.view.y);        // (on the ground, in the middle of the map)
+    const nice = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000];
+    const m = nice.find(n => n / g >= 60) || 5000000, px = m / g, x = 12, y = this.h - 14;
     ctx.lineWidth = 4; ctx.strokeStyle = this.c.halo; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + px, y); ctx.stroke();
     ctx.lineWidth = 2; ctx.strokeStyle = this.c.text; ctx.stroke();
     ctx.font = "600 11px system-ui, sans-serif"; ctx.lineWidth = 3; ctx.strokeStyle = this.c.halo;
@@ -1653,15 +1987,15 @@ class TropoMap {
   }
   zoomAt(px, py, k) {
     const v = this.view, mx = this.mx(px), my = this.my(py);
-    v.r = Math.min(Math.max(v.r * k, RES0), RES0 * Math.pow(2, ZMAX));
+    v.r = this.within(v.r * k);
     v.x = mx - (px - this.w / 2) * v.r; v.y = my + (py - this.h / 2) * v.r;
     this.moved();
   }
 }
 
 // A map's colours and its layer, the topo map, until setLayer()
-Object.assign(TropoMap.prototype, { c: COL, layerId: "topo", pack: null, seaOn: false });
-TropoMap.lib = { grid, ungrid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY, Pack, SeaFloor, SEA, AERIAL,
+Object.assign(TropoMap.prototype, { c: COL, look: LOOKS.dark(COL), layerId: "topo", pack: null, seaOn: false });
+TropoMap.lib = { gridOn, meters, AROUND, World, WORLD, LOOKS, BARE, ALONE, NAMED, covers, grid, ungrid, walkBasemap, readBasemap, Topo, decodeTile, contours, OX, OY, Pack, SeaFloor, SEA, AERIAL,
   PACKS, tileX, tileY, tileLon, tileLat, PLACE };
 root.TropoMap = TropoMap;
 if (typeof module !== "undefined") module.exports = TropoMap;

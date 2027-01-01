@@ -1936,7 +1936,7 @@ def index():
 # The GPS page's map: map.js draws it on the phone from the radio's own two map files, kept in maps/ (install.sh puts
 # them beside the panel). They change only with an update, so a phone asks each time whether its copy is current
 MAPS = os.environ.get("TROPO_MAPS", os.path.join(HERE, "maps"))
-MAP_FILES = ("basemap.bin", "north-island.topo")
+MAP_FILES = ("basemap.bin", "north-island.topo", "world.map")
 
 
 @app.route("/map.js")

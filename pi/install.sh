@@ -127,7 +127,7 @@ install -m 644 radio_link.py radio_sstv.py radio_packet.py gps_store.py packet_s
 	sat_calc.py places_store.py radio_power.py radio_lily.py wifi_adapter.py hotspot_awake.py camera.py chat.py /opt/tropo-pi/
 install -m 755 tropo-usb.sh /usr/local/bin/tropo-usb    # names the radio's cable and sound card (usb_choice.py)
 install -d /opt/tropo-pi/maps             # the GPS page's map: the radio's own basemap and height map
-install -m 644 maps/basemap.bin maps/north-island.topo maps/sea3d.json /opt/tropo-pi/maps/
+install -m 644 maps/basemap.bin maps/north-island.topo maps/world.map maps/sea3d.json /opt/tropo-pi/maps/
 install -d /opt/tropo-pi/sea3d            # the 3D sea floor's page; its map, 128 MB, comes with the first fetch below
 install -m 644 sea3d/*.html sea3d/*.js /opt/tropo-pi/sea3d/
 [ -x /opt/tropo-pi/venv/bin/python ] || python3 -m venv --system-site-packages /opt/tropo-pi/venv

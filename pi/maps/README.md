@@ -1,15 +1,17 @@
 # The GPS page's map
 
-The GPS page draws the radio's own map, from the same two files the radio uses. The Pi serves them to the page, so the
-map works in the field with no internet.
+The GPS page draws the radio's own map, from the same two files the radio uses, and round it the rest of the world, from
+a third. The Pi serves them to the page, so the map works in the field with no internet.
 
 | File | What it is | Size |
 |---|---|---|
 | `basemap.bin` | The radio's built-in basemap: the coast, lakes, rivers and streams, roads, DOC tracks, huts, peaks, spot heights and towns of the North Island. The bytes of `nav_basemap` in Tramper Nav Basic's `core/navigate/basemap_data.c` (format: `docs/spec/navigate.md` section 7) | 203 KB |
 | `north-island.topo` | The height map the radio draws its contour lines from: a height every 160 m everywhere, every 32 m within about 2 km of a DOC track or hut. The same file the contour map loader puts in the radio (format: `docs/spec/navigate.md` section 9) | 6.5 MB |
 
-Both are from Tramper Nav Basic at 357ffa1. `tests/test_map_js.py` checks that `map.js` reads them exactly as the
-radio's readers do.
+| `world.map` | The world: the land in the colours satellites see it in, the coasts, lakes, rivers and countries' borders. No names and no roads. The colours are 2.4 km a dot at the equator, the lines those of a map of 1:10 million; New Zealand's coast and larger lakes are right to some 40 m. The page fetches only the pieces in sight (the comment over `World` in `map.js` says what is where in it) | 8.1 MB |
+
+The first two are from Tramper Nav Basic at 357ffa1. `tests/test_map_js.py` checks that `map.js` reads them exactly as the
+radio's readers do, and `tests/test_world_map.py` what is in the third.
 
 ## Sources and licenses
 
@@ -23,6 +25,9 @@ corner; tapping it shows the whole of this.
 | Lakes, streams near the tracks, wide rivers | Toitū Te Whenua LINZ: NZ Lake Polygons (Topo, 1:50k), NZ River Name Lines and Polygons (Pilot) | CC BY 4.0 |
 | Huts and tracks | Department of Conservation Te Papa Atawhai: DOC Huts, DOC Walking Experiences | CC BY 4.0 |
 | Rivers away from the tracks, roads, the larger towns | Natural Earth | public domain |
+| The world's coasts, lakes, rivers and borders | Natural Earth, 1:10 million and coarser | public domain |
+| New Zealand's coast and larger lakes in it | Toitū Te Whenua LINZ | CC BY 4.0 |
+| The colour of its land | NASA's Blue Marble: Next Generation (Reto Stöckli, NASA Earth Observatory), the month of summer on either half | free to use, with the credit |
 
 The credits, in the words the sources ask for:
 
@@ -36,6 +41,9 @@ Changed from the originals: simplified, cut to the North Island, put on the NZTM
 map formats; the contour lines and spot heights are worked out from the heights. Neither LINZ nor DOC endorses this
 map. The license: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). LINZ's own page on credits:
 [Attributing LINZ data](https://www.linz.govt.nz/products-services/data/licensing-and-using-data/attributing-linz-data).
+
+Borders are where Natural Earth has them, which is who holds the ground, not who claims it; those in dispute are dashed.
+That is no opinion of ours.
 
 The map is an overview, not a topographic map. The coast and the larger rivers away from the tracks can be a few
 hundred meters out, and the contour lines are no better than the 1:50,000 map they were made from. Huts and tracks

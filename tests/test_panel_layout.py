@@ -105,8 +105,10 @@ class TestPanelPage(unittest.TestCase):
 
     def test_map(self):
         self.assertIn('<script src="/map.js"></script>', self.html)
-        for name in tropo_pi.MAP_FILES:
+        for name in tropo_pi.MAP_FILES[:2]:
             self.assertIn('"/maps/%s"' % name, self.js)
+        with open(os.path.join(HERE, "..", "pi", "map.js"), encoding="utf-8") as f:
+            self.assertIn('"%s"' % tropo_pi.MAP_FILES[2], f.read())     # (the world's: from where the first of them is)
 
 
 class TestPanelStatus(unittest.TestCase):
