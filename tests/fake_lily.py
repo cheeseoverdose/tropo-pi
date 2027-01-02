@@ -13,6 +13,7 @@ import binascii
 import copy
 import json
 import os
+import select
 import struct
 import sys
 import termios
@@ -203,10 +204,11 @@ class Board:
         if self.dead:
             raise NoAnswer("no answer")
         if q[0] == radio_lily.B_GET:
-            text = json.dumps([self.settings, self.state, self.sky][q[1]]).encode()
             at = struct.unpack_from("<I", q, 2)[0]
-            self.gets += [q[1]] if at == 0 else []
-            return struct.pack("<I", len(text)) + text[at:at + 100]
+            if at == 0:                 # (made once, and the rest is of that one, as in the firmware: what changes in between is in the next)
+                self.text = json.dumps([self.settings, self.state, self.sky][q[1]]).encode()
+                self.gets.append(q[1])
+            return struct.pack("<I", len(self.text)) + self.text[at:at + 100]
         if q[0] == radio_lily.B_PUT:
             assert len(q) <= 1024
             new = json.loads(q[1:])
@@ -248,13 +250,16 @@ class FakeLily(Board):
         self.master, self.slave = os.openpty()
         tty.setraw(self.slave)
         self.port, self.stopped = os.ttyname(self.slave), False
-        threading.Thread(target=self._listen, daemon=True).start()
+        self.listener = threading.Thread(target=self._listen, daemon=True)
+        self.listener.start()
 
     # --- the port ---
     def _listen(self):
         buf = bytearray()
         while not self.stopped:
             try:
+                if not select.select([self.master], [], [], 0.1)[0]:
+                    continue
                 buf += self.hears(os.read(self.master, 4096))
             except OSError:
                 return
@@ -301,9 +306,13 @@ class FakeLily(Board):
     answered = heard
 
     def close(self):
+        """Its thread is through first: the number of a closed file is the next one's that is opened, and an answer that came
+        after that went into another test's database"""
         self.stopped = True
-        for fd in (self.slave, self.master):
-            os.close(fd)
+        self.listener.join(5)
+        os.close(self.slave)
+        self.listener.join(5)               # (one whose answer nobody reads ends with that)
+        os.close(self.master)
 
     def __enter__(self):
         return self
